@@ -63,6 +63,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.data.CanonicalResolver
+import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
@@ -144,7 +145,8 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         value = manga.toWorkRef(resolver.resolve(manga))
     }
     val mine = diary.firstOrNull { it.work.canonicalId == work.canonicalId }
-    val reviews by produceState<List<WorkReview>?>(null, work.canonicalId, user?.uid, mine) {
+    val blocked by remember { Injekt.get<MokuStore>() }.blocked.collectAsState()
+    val reviews by produceState<List<WorkReview>?>(null, work.canonicalId, user?.uid, mine, blocked) {
         value = social.reviews(work.canonicalId)
     }
     val chapters = state.processedChapters
@@ -277,7 +279,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         )
                     }
                 }
-                reviewItems(social, reviews, user?.uid, showAllReviews, { showAllReviews = true }) { isLogging = true }
+                reviewItems(social, reviews, user?.uid, work.canonicalId, showAllReviews, { showAllReviews = true }) { isLogging = true }
                 val related = state.relatedMangasSorted?.filterIsInstance<RelatedManga.Success>()
                     ?.flatMap { it.mangaList }?.distinctBy { it.id }?.take(12).orEmpty()
                 if (related.isNotEmpty()) {
@@ -699,6 +701,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(
     social: SocialRepository,
     reviews: List<WorkReview>?,
     uid: String?,
+    canonicalId: String,
     showAll: Boolean,
     onShowAll: () -> Unit,
     onWrite: () -> Unit,
@@ -734,7 +737,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(
             }
         }
     }
-    items(if (showAll) others else others.take(4), key = { "r" + it.uid }) { ReviewRow(it) }
+    items(if (showAll) others else others.take(4), key = { "r" + it.uid }) { review ->
+        ReviewRow(
+            review,
+            onReport = if (uid == null) null else { reason -> social.report(review, canonicalId, reason) },
+            onBlock = { social.block(Friend(review.uid, review.author)) },
+        )
+    }
     if (!showAll && others.size > 4) {
         item("morereviews") {
             TextAction(stringResource(R.string.moku_see_all), onShowAll, Modifier.padding(horizontal = MokuGutter))
@@ -743,17 +752,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.reviewItems(
 }
 
 @Composable
-private fun ReviewRow(review: WorkReview) {
+private fun ReviewRow(review: WorkReview, onReport: ((String) -> Unit)?, onBlock: () -> Unit) {
     val navigator = LocalNavigator.currentOrThrow
     var isHidden by rememberSaveable(review.uid) { mutableStateOf(review.spoiler) }
+    val name = review.author.ifBlank { stringResource(R.string.moku_reader) }
     Column(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 12.dp)) {
         Row(
             Modifier.clickable { navigator.push(FriendScreen(review.uid)) },
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val name = review.author.ifBlank { stringResource(R.string.moku_reader) }
-            Seal(name.take(1).uppercase(), size = 38.dp)
+            Avatar(review.uid, name, size = 38.dp)
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -761,6 +770,7 @@ private fun ReviewRow(review: WorkReview) {
                     if (review.reread) Icon(MokuIcons.Reread, stringResource(R.string.moku_reread), Modifier.size(15.dp))
                 }
             }
+            if (onReport != null) PersonMenu(name, onReport, onBlock)
         }
         if (isHidden) {
             SpoilerVeil { isHidden = false }

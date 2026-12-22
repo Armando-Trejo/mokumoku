@@ -1,0 +1,48 @@
+# Aviso de privacidad
+
+Vigente desde la versión 1.2.0 de MokuMoku.
+
+## Sin cuenta
+
+Todo se queda en tu teléfono: biblioteca, avance, diario, listas y viñetas. La app no tiene anuncios, estadísticas de uso ni rastreadores.
+
+## Con cuenta
+
+La cuenta es opcional. Si la creas, se guarda en Firebase, un servicio de Google:
+
+| Dato | Para qué | Quién lo ve |
+|---|---|---|
+| Correo | Iniciar sesión | Nadie más en la app |
+| Nombre, foto, usuario, presentación y favoritas | Tu perfil | Cualquiera |
+| Diario completo | Tu perfil | Quien tenga cuenta |
+| Estrellas y reseñas | La página de cada obra | Cualquiera |
+| Lecturas compartidas | Comunidad | Cualquiera |
+| Comentarios y respuestas | Conversar | Cualquiera |
+| Listas públicas | Compartirlas | Cualquiera |
+| A quién sigues y a quién bloqueas | Mostrarte su actividad u ocultarla | Solo tú |
+| Quién te sigue | Tu perfil | Quien tenga cuenta |
+| Biblioteca y avance de lectura | Recuperarlos en otro teléfono | Solo tú |
+
+Con el **diario privado** los demás solo ven tu nombre, tu foto, tu usuario y tus comentarios.
+
+De la foto de perfil se guarda únicamente el recorte, reducido a 256 píxeles y sin los datos del original, como el lugar o la fecha. La app no puede ver el resto de tu galería.
+
+Quien administra el proyecto puede acceder a lo guardado para mantener el servicio y atender reportes. Los datos no se venden ni se usan para publicidad.
+
+## Otros servicios
+
+Las obras y portadas llegan de MangaDex y de las fuentes que actives; las actualizaciones, de GitHub. Como cualquier página, reciben tu dirección IP.
+
+## Borrar tus datos
+
+En la app: **Ajustes → Cuenta → Borrar cuenta**. Se eliminan del servidor tu cuenta, perfil, foto, usuario, diario, reseñas, comentarios, listas, seguidores y la copia de tu biblioteca. Lo que está en tu teléfono se queda.
+
+Permanece sin tu nombre: tus me gusta en publicaciones de otras personas y los reportes que enviaste, ligados a un identificador que ya no corresponde a ninguna cuenta. Quien te haya bloqueado conserva tu nombre en su lista privada.
+
+## Edad
+
+Para tener una cuenta necesitas 13 años o más.
+
+## Contacto
+
+[Abre un tema en GitHub](https://github.com/Armando-Trejo/mokumoku/issues). Es público: no escribas ahí datos personales.

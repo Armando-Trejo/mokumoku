@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -138,15 +139,8 @@ data object PerfilTab : Tab {
         var isEditing by remember { mutableStateOf(false) }
         var favoriteSlot by remember { mutableStateOf<Int?>(null) }
         var isPickingBanner by remember { mutableStateOf(false) }
-        val clock = WindowInsets.statusBars.getTop(LocalDensity.current)
-        // The wavy edge of the header hands over to the solid band before it reaches the clock.
-        val isPastHeader by remember(clock) {
-            derivedStateOf {
-                val header = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                list.firstVisibleItemIndex > 0 ||
-                    (header != null && header.index == 0 && header.offset + header.size < clock * 5 / 2)
-            }
-        }
+        var isPickingPhoto by remember { mutableStateOf(false) }
+        val isPastHeader = isPastHeader(list)
         StatusBarArt.Effect(!isPastHeader)
         LaunchedEffect(Unit) { toTop.receiveAsFlow().collect { list.animateScrollToItem(0) } }
 
@@ -157,7 +151,9 @@ data object PerfilTab : Tab {
                         profile,
                         name = profile.name.ifBlank { user?.name.orEmpty() }.ifBlank { stringResource(R.string.moku_reader) },
                         banner = profile.bannerPath?.let(::File) ?: profile.bannerUrl,
+                        photo = profile.avatarPath?.let(::File),
                         onBanner = { isPickingBanner = true },
+                        onPhoto = { isPickingPhoto = true },
                     ) {
                         MokuIconButton(MokuIcons.Edit, stringResource(R.string.moku_edit_profile), { isEditing = true }, style = IconStyle.OnImage)
                         MokuIconButton(
@@ -234,7 +230,7 @@ data object PerfilTab : Tab {
         }
 
         if (isPastHeader) StatusBarBand()
-        if (isEditing) EditProfileSheet(profile, { isPickingBanner = true }) { isEditing = false }
+        if (isEditing) EditProfileSheet(profile, { isPickingPhoto = true }, { isPickingBanner = true }) { isEditing = false }
         favoriteSlot?.let { slot ->
             val current = profile.favorites.getOrNull(slot)
             FavoriteSheet(
@@ -255,8 +251,23 @@ data object PerfilTab : Tab {
                 onDismiss = { favoriteSlot = null },
             )
         }
+        if (isPickingPhoto) PhotoSheet { isPickingPhoto = false }
         if (isPickingBanner) BannerSheet(panels, profile.bannerPath) { isPickingBanner = false }
     }
+}
+
+/** The wavy edge of the header hands over to the solid band before it reaches the clock. */
+@Composable
+fun isPastHeader(list: LazyListState): Boolean {
+    val clock = WindowInsets.statusBars.getTop(LocalDensity.current)
+    val isPast by remember(clock, list) {
+        derivedStateOf {
+            val header = list.layoutInfo.visibleItemsInfo.firstOrNull()
+            list.firstVisibleItemIndex > 0 ||
+                (header != null && header.index == 0 && header.offset + header.size < clock * 5 / 2)
+        }
+    }
+    return isPast
 }
 
 /** Panel in ink, closed by a curved line. */
@@ -265,7 +276,9 @@ fun ProfileHeader(
     profile: MokuProfile,
     name: String,
     banner: Any?,
+    photo: File? = null,
     onBanner: (() -> Unit)? = null,
+    onPhoto: (() -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
     val page = colors.background
@@ -319,18 +332,25 @@ fun ProfileHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) { actions() }
         Column(Modifier.align(Alignment.BottomStart).padding(start = MokuGutter, end = MokuGutter, bottom = 50.dp)) {
-            Text(
-                name,
-                style = MaterialTheme.typography.displaySmall,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (profile.handle.isNotBlank()) Text("@${profile.handle}", style = MokuMeta, color = Color.White.copy(alpha = .8f), maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                HeaderAvatar(photo, onPhoto)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (profile.handle.isNotBlank()) {
+                        Text("@${profile.handle}", style = MokuMeta, color = Color.White.copy(alpha = .8f), maxLines = 1)
+                    }
+                }
+            }
             if (profile.bio.isNotBlank()) {
                 Text(
                     profile.bio,
-                    Modifier.padding(top = 6.dp),
+                    Modifier.padding(top = 10.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = .88f),
                     maxLines = 3,
@@ -464,7 +484,7 @@ private fun PanelRail(panels: List<PanelCrop>, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun EditProfileSheet(profile: MokuProfile, onBanner: () -> Unit, onDismiss: () -> Unit) {
+private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner: () -> Unit, onDismiss: () -> Unit) {
     val social = remember { Injekt.get<SocialRepository>() }
     var name by rememberSaveable { mutableStateOf(profile.name) }
     var handle by rememberSaveable { mutableStateOf(profile.handle) }
@@ -512,13 +532,8 @@ private fun EditProfileSheet(profile: MokuProfile, onBanner: () -> Unit, onDismi
                 )
             }
             MokuTextField(bio, { bio = it }, stringResource(R.string.moku_bio), singleLine = false, minLines = 2, maxLength = 280, isLabelled = true)
-            MokuPill(
-                stringResource(R.string.moku_change_banner),
-                onBanner,
-                Modifier.fillMaxWidth(),
-                icon = MokuIcons.Image,
-                filled = false,
-            )
+            MokuPill(stringResource(R.string.moku_change_photo), onPhoto, Modifier.fillMaxWidth(), filled = false)
+            MokuPill(stringResource(R.string.moku_change_banner), onBanner, Modifier.fillMaxWidth(), filled = false)
             MokuPill(
                 stringResource(R.string.moku_save),
                 {

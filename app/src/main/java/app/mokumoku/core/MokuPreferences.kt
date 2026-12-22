@@ -69,6 +69,21 @@ class MokuPreferences(
     /** The diary also appears in the community feed. */
     val shareDiary: Preference<Boolean> = preferenceStore.getBoolean("moku_share_diary", true)
 
+    /** When this device last exchanged its data with the account, and when it last compared everything. */
+    val syncedAt: Preference<Long> = preferenceStore.getLong("moku_synced_at", 0)
+    val fullSyncAt: Preference<Long> = preferenceStore.getLong("moku_full_sync_at", 0)
+
+    /** When the community and the people one follows were last asked for. */
+    val feedAt: Preference<Long> = preferenceStore.getLong("moku_feed_at", 0)
+    val feedFullAt: Preference<Long> = preferenceStore.getLong("moku_feed_full_at", 0)
+    val activityAt: Preference<Long> = preferenceStore.getLong("moku_activity_at", 0)
+    val activityFullAt: Preference<Long> = preferenceStore.getLong("moku_activity_full_at", 0)
+
+    /** Account whose deletion started and has not finished: nothing of it may be uploaded again. */
+    val deletingAccount: Preference<String> = preferenceStore.getString("moku_deleting_account", "")
+
+    fun forgetSync() = listOf(syncedAt, fullSyncAt, activityAt, activityFullAt).forEach { it.set(0) }
+
     /** Time of the latest notice already seen. */
     val noticesSeen: Preference<Long> = preferenceStore.getLong("moku_notices_seen", 0)
 

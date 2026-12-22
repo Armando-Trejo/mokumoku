@@ -10,12 +10,8 @@ class GetApplicationRelease(
     /**
      * Checks for a release newer than the installed version.
      *
-     * An update is available when any release is newer than the installed version. The returned
-     * release is the smallest version above the installed one, so the app updates one version at a
-     * time. Only the first page of releases (30) is fetched: if the installed version is older than
-     * all of them, the oldest release in that page is returned.
-     *
-     * With [Arguments.peek], all newer releases are returned combined.
+     * An update is available when any release is newer than the installed version. The newest one is
+     * returned, with the notes of every release after the installed one.
      */
     // KMK <--
     suspend fun await(arguments: Arguments): Result {
@@ -31,13 +27,8 @@ class GetApplicationRelease(
                     ?.let { release to it }
             }
         if (newerReleases.isEmpty()) return Result.NoNewUpdate
-        if (arguments.peek) {
-            // "What's coming" lists every upcoming release, not only the next one
-            return Result.NewUpdate(newerReleases.sortedByVersionDescending().getLatest()!!)
-        }
-
-        val next = newerReleases.minWith { a, b -> compareReleaseVersions(a.second, b.second) }.first
-        return Result.NewUpdate(listOf(next).getLatest()!!)
+        // MOKU: straight to the newest version, with the notes of those in between
+        return Result.NewUpdate(newerReleases.sortedByVersionDescending().getLatest()!!)
         // KMK <--
     }
 

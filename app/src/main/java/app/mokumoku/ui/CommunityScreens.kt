@@ -100,13 +100,17 @@ class CommunityScreen : Screen() {
         var isLoading by remember { mutableStateOf(true) }
         var isOffline by remember { mutableStateOf(false) }
 
-        suspend fun load() {
+        var hasOlder by remember { mutableStateOf(true) }
+        var isLoadingOlder by remember { mutableStateOf(false) }
+
+        suspend fun load(isForced: Boolean) {
             isLoading = true
-            if (showFriends) friends = social.friendsFeed() else isOffline = !social.refreshFeed()
+            if (showFriends) friends = social.friendsFeed(isForced) else isOffline = !social.refreshFeed(isForced)
+            if (isForced) hasOlder = true
             isLoading = false
         }
-        LaunchedEffect(showFriends, user?.uid, following.size) { load() }
-        LaunchedEffect(user?.uid) { social.refreshNotices() }
+        LaunchedEffect(showFriends, user?.uid, following.size) { load(isForced = false) }
+        LaunchedEffect(user?.uid) { social.refreshNotices(5 * SocialRepository.MINUTE) }
 
         MokuPage(
             stringResource(R.string.moku_community_title),
@@ -126,7 +130,7 @@ class CommunityScreen : Screen() {
                 val list = rememberLazyListState()
                 // The list holds on to what it was showing, which would leave the newest one hidden above.
                 LaunchedEffect(posts?.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
-                PullToRefreshBox(isLoading && !posts.isNullOrEmpty(), { scope.launch { load() } }, Modifier.fillMaxSize()) {
+                PullToRefreshBox(isLoading && !posts.isNullOrEmpty(), { scope.launch { load(isForced = true) } }, Modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
                         if (posts.isNullOrEmpty()) {
                             item {
@@ -151,7 +155,7 @@ class CommunityScreen : Screen() {
                                         stringResource(R.string.moku_offline_title),
                                         stringResource(R.string.moku_offline_text),
                                         action = stringResource(R.string.moku_try_again),
-                                        onAction = { scope.launch { load() } },
+                                        onAction = { scope.launch { load(isForced = true) } },
                                     )
                                     else -> EmptyState(
                                         "話",
@@ -167,6 +171,24 @@ class CommunityScreen : Screen() {
                                     friends = friends?.mapNotNull { if (it.id == post.id) changed else it }
                                 }
                                 BrushLine(Modifier.padding(horizontal = MokuGutter))
+                            }
+                        }
+                        if (!showFriends && hasOlder && !posts.isNullOrEmpty()) {
+                            item("older") {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
+                                    MokuPill(
+                                        stringResource(R.string.moku_older_posts),
+                                        {
+                                            scope.launch {
+                                                isLoadingOlder = true
+                                                social.olderFeed()?.let { hasOlder = it }
+                                                isLoadingOlder = false
+                                            }
+                                        },
+                                        filled = false,
+                                        busy = isLoadingOlder,
+                                    )
+                                }
                             }
                         }
                     }
@@ -257,14 +279,14 @@ fun PostCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Seal(name.take(1).uppercase(), size = 40.dp)
+                Avatar(post.uid, name, size = 40.dp)
                 Column {
                     Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Tag(relativeTime(entry.updatedAt))
                 }
             }
             if (!isMine && user != null) {
-                PersonMenu(name, { social.report(post) }) {
+                PersonMenu(name, { social.report(post, it) }) {
                     social.block(Friend(post.uid, name))
                     onChange(null)
                 }
@@ -363,37 +385,51 @@ fun LikeButton(isLiked: Boolean, count: Int, onClick: () -> Unit) {
 
 /** Report and block, for anything written by somebody else. */
 @Composable
-fun PersonMenu(name: String, onReport: (() -> Unit)?, onBlock: () -> Unit) {
+fun PersonMenu(name: String, onReport: (String) -> Unit, onBlock: (() -> Unit)?) {
     val context = LocalContext.current
     var isOpen by remember { mutableStateOf(false) }
+    var isReporting by remember { mutableStateOf(false) }
     var askBlock by remember { mutableStateOf(false) }
     MokuIconButton(MokuIcons.More, stringResource(R.string.moku_more), { isOpen = true })
     if (isOpen) {
-        val sent = stringResource(R.string.moku_report_sent)
         MokuSheet({ isOpen = false }, name) {
-            if (onReport != null) {
+            MokuRow(
+                stringResource(R.string.moku_report),
+                icon = MokuIcons.Flag,
+                summary = stringResource(R.string.moku_report_text),
+                onClick = {
+                    isOpen = false
+                    isReporting = true
+                },
+            )
+            if (onBlock != null) {
                 MokuRow(
-                    stringResource(R.string.moku_report),
-                    icon = MokuIcons.Flag,
-                    summary = stringResource(R.string.moku_report_text),
+                    stringResource(R.string.moku_block),
+                    icon = MokuIcons.Lock,
                     onClick = {
-                        onReport()
                         isOpen = false
+                        askBlock = true
+                    },
+                )
+            }
+        }
+    }
+    if (isReporting) {
+        val sent = stringResource(R.string.moku_report_sent)
+        MokuSheet({ isReporting = false }, stringResource(R.string.moku_report_why)) {
+            SocialRepository.REPORT_REASONS.forEach { reason ->
+                MokuRow(
+                    stringResource(reportReason(reason)),
+                    onClick = {
+                        onReport(reason)
+                        isReporting = false
                         context.toast(sent)
                     },
                 )
             }
-            MokuRow(
-                stringResource(R.string.moku_block),
-                icon = MokuIcons.Lock,
-                onClick = {
-                    isOpen = false
-                    askBlock = true
-                },
-            )
         }
     }
-    if (askBlock) {
+    if (askBlock && onBlock != null) {
         MokuDialog(
             stringResource(R.string.moku_block_title, name),
             stringResource(R.string.moku_block_text),
@@ -405,6 +441,15 @@ fun PersonMenu(name: String, onReport: (() -> Unit)?, onBlock: () -> Unit) {
             { askBlock = false },
         )
     }
+}
+
+fun reportReason(reason: String): Int = when (reason) {
+    "abuse" -> R.string.moku_reason_abuse
+    "sexual" -> R.string.moku_reason_sexual
+    "spam" -> R.string.moku_reason_spam
+    "spoiler" -> R.string.moku_reason_spoiler
+    "rights" -> R.string.moku_reason_rights
+    else -> R.string.moku_reason_other
 }
 
 // region Notices
@@ -481,7 +526,7 @@ class NoticesScreen : Screen() {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Seal(name.take(1).uppercase(), size = 42.dp, filled = isNew)
+            Avatar(notice.from, name, size = 42.dp, filled = isNew)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     stringResource(
@@ -520,7 +565,7 @@ class BlockedScreen : Screen() {
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 items(blocked, key = { it.uid }) { person ->
-                    PersonRow(person.name.ifBlank { stringResource(R.string.moku_reader) }, null, null) {
+                    PersonRow(person.uid, person.name.ifBlank { stringResource(R.string.moku_reader) }, null, null) {
                         MokuPill(stringResource(R.string.moku_unblock), { social.unblock(person.uid) }, filled = false)
                     }
                 }
@@ -530,7 +575,7 @@ class BlockedScreen : Screen() {
 }
 
 @Composable
-fun PersonRow(name: String, handle: String?, onClick: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
+fun PersonRow(uid: String, name: String, handle: String?, onClick: (() -> Unit)?, trailing: @Composable () -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -538,7 +583,7 @@ fun PersonRow(name: String, handle: String?, onClick: (() -> Unit)?, trailing: @
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Seal(name.trimStart('@').take(1).uppercase(), size = 44.dp)
+        Avatar(uid, name, size = 44.dp)
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (handle != null) Text(handle, style = MokuMeta, color = colors.onSurfaceVariant, maxLines = 1)

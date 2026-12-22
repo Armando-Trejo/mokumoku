@@ -28,6 +28,10 @@ data class MokuProfile(
     /** File on this device; [bannerUrl] is its public copy. */
     val bannerPath: String? = null,
     val bannerUrl: String? = null,
+    /** Small file on this device; the account has a copy in its own document. */
+    val avatarPath: String? = null,
+    /** When it was set or removed. */
+    val avatarAt: Long = 0,
     val languages: List<String> = emptyList(),
     val streak: Int = 0,
     val bestStreak: Int = 0,
@@ -36,6 +40,8 @@ data class MokuProfile(
     val lastReadDay: Long = 0,
     /** Account this device's data belongs to. */
     val ownerUid: String? = null,
+    /** Only the name and the username can be seen by others. */
+    val isPrivate: Boolean = false,
     val updatedAt: Long = 0,
 )
 
@@ -157,6 +163,19 @@ data class PublicProfile(
     val lists: List<MokuList> = emptyList(),
     val followers: Int? = null,
 )
+
+/** Something a person asked to review. What it says is read from [path]: the report itself cannot be trusted. */
+@Immutable
+data class Report(
+    val id: String,
+    val path: String,
+    val reason: String,
+    val createdAt: Long,
+)
+
+/** What is behind a report now. */
+@Immutable
+data class ReportedContent(val uid: String, val name: String, val text: String)
 
 fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 

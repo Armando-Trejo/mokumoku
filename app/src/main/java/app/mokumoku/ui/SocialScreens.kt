@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,12 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,11 +49,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
@@ -202,7 +207,7 @@ class FriendsScreen : Screen() {
                     }
                 }
                 items(following, key = { it.uid }) { friend ->
-                    PersonRow(friend.name.ifBlank { stringResource(R.string.moku_reader) }, null, { navigator.push(FriendScreen(friend.uid)) })
+                    PersonRow(friend.uid, friend.name.ifBlank { stringResource(R.string.moku_reader) }, null, { navigator.push(FriendScreen(friend.uid)) })
                 }
                 item {
                     Spacer(Modifier.height(16.dp))
@@ -218,7 +223,7 @@ class FriendsScreen : Screen() {
                 }
                 items(followers.orEmpty(), key = { "f" + it.uid }) { person ->
                     val name = person.name.ifBlank { stringResource(R.string.moku_reader) }
-                    PersonRow(name, null, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
+                    PersonRow(person.uid, name, null, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
                 }
             }
         }
@@ -230,7 +235,7 @@ private fun Person(person: PublicProfile) {
     val navigator = LocalNavigator.currentOrThrow
     val handle = person.profile.handle.takeIf { it.isNotBlank() }?.let { "@$it" }
     val name = person.profile.name.ifBlank { handle.orEmpty() }
-    PersonRow(name, handle, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
+    PersonRow(person.uid, name, handle, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
 }
 
 class FriendScreen(private val uid: String) : Screen() {
@@ -271,10 +276,13 @@ class FriendScreen(private val uid: String) : Screen() {
             val match = remember(mine, person) { SocialRepository.tasteMatch(mine, person.diary) }
             var posts by remember(person) { mutableStateOf(person.diary.map { FeedPost(uid, name, it, isOpen = false) }) }
             LaunchedEffect(person) { posts = social.postsOf(person, name) }
-            LazyColumn(Modifier.fillMaxSize().grain(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            val list = rememberLazyListState()
+            val isPastHeader = isPastHeader(list)
+            StatusBarArt.Effect(!isPastHeader)
+            LazyColumn(Modifier.fillMaxSize().grain(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
                 item {
                     Box {
-                        ProfileHeader(person.profile, name, person.profile.bannerUrl) {}
+                        ProfileHeader(person.profile, name, person.profile.bannerUrl, rememberAvatar(uid, person.profile.avatarAt)) {}
                         MokuIconButton(
                             MokuIcons.Back,
                             stringResource(R.string.moku_back),
@@ -283,30 +291,47 @@ class FriendScreen(private val uid: String) : Screen() {
                             IconStyle.OnImage,
                         )
                     }
-                    Row(
+                    // On a narrow screen or with large type, the buttons go below the text.
+                    FlowRow(
                         Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        val text = with(LocalDensity.current) { 150.sp.toDp() }
+                        Column(Modifier.weight(1f).widthIn(min = text)) {
                             if (match != null) Text("$match %", style = MaterialTheme.typography.displaySmall)
-                            Text(
-                                stringResource(if (match != null) R.string.moku_taste_match else R.string.moku_taste_unknown),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                            if (!person.profile.isPrivate) {
+                                Text(
+                                    stringResource(if (match != null) R.string.moku_taste_match else R.string.moku_taste_unknown),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
                             person.followers?.takeIf { it > 0 }?.let {
                                 Tag(plural(R.string.moku_one_follower, R.string.moku_many_followers, it), Modifier.padding(top = 4.dp))
                             }
                         }
-                        FollowButton(uid, name)
-                        if (user != null && user?.uid != uid) {
-                            PersonMenu(name, null) {
-                                social.block(Friend(uid, name))
-                                navigator.pop()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FollowButton(uid, name)
+                            if (user != null && user?.uid != uid) {
+                                PersonMenu(name, { social.reportPerson(Friend(uid, name), it) }) {
+                                    social.block(Friend(uid, name))
+                                    navigator.pop()
+                                }
                             }
                         }
                     }
+                }
+                if (person.profile.isPrivate) {
+                    item {
+                        EmptyState(
+                            "秘",
+                            stringResource(R.string.moku_private_profile),
+                            stringResource(R.string.moku_private_profile_text),
+                        )
+                    }
+                    return@LazyColumn
                 }
                 if (person.profile.favorites.isNotEmpty()) {
                     item {
@@ -344,6 +369,7 @@ class FriendScreen(private val uid: String) : Screen() {
                     BrushLine(Modifier.padding(horizontal = MokuGutter))
                 }
             }
+            Box(Modifier.fillMaxSize()) { if (isPastHeader) StatusBarBand() }
         }
     }
 }
@@ -421,6 +447,7 @@ class ListScreen(private val listId: String, private val shared: MokuList? = nul
         val navigator = LocalNavigator.currentOrThrow
         val social = remember { Injekt.get<SocialRepository>() }
         val lists by remember { Injekt.get<MokuStore>() }.lists.collectAsState()
+        val user by social.user.collectAsState()
         val own = lists.firstOrNull { it.id == listId }
         val list = own ?: shared
         val open = rememberWorkNavigator()
@@ -448,6 +475,11 @@ class ListScreen(private val listId: String, private val shared: MokuList? = nul
                     }
                     MokuIconButton(MokuIcons.Edit, stringResource(R.string.moku_edit_list), { isEditing = true })
                     MokuIconButton(MokuIcons.Trash, stringResource(R.string.moku_delete), { askDelete = true })
+                } else if (user != null) {
+                    PersonMenu(list.ownerName.ifBlank { stringResource(R.string.moku_reader) }, { social.report(list, it) }) {
+                        social.block(Friend(list.ownerUid, list.ownerName))
+                        navigator.pop()
+                    }
                 }
             },
         ) {
@@ -651,6 +683,8 @@ class PanelsScreen : Screen() {
         val context = LocalContext.current
         val open = rememberWorkNavigator()
         var askDelete by remember { mutableStateOf(false) }
+        var isCropping by remember { mutableStateOf(false) }
+        val photoSet = stringResource(R.string.moku_photo_set)
         Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -687,6 +721,14 @@ class PanelsScreen : Screen() {
                         social.setBanner(panel)
                         context.toast(done)
                     }, Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape), style, size = 52.dp)
+                    MokuIconButton(
+                        MokuIcons.Profile,
+                        stringResource(R.string.moku_use_as_photo),
+                        { isCropping = true },
+                        Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape),
+                        style,
+                        size = 52.dp,
+                    )
                     MokuIconButton(MokuIcons.Share, stringResource(R.string.moku_share), {
                         val uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".provider", File(panel.path))
                         context.startActivity(
@@ -705,6 +747,12 @@ class PanelsScreen : Screen() {
                         style,
                         size = 52.dp,
                     )
+                }
+            }
+            if (isCropping) {
+                PhotoCropper(File(panel.path), { isCropping = false }) {
+                    isCropping = false
+                    context.toast(photoSet)
                 }
             }
             if (askDelete) {

@@ -1,6 +1,7 @@
 package app.mokumoku.core
 
 import android.app.Application
+import app.mokumoku.data.Avatars
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
 import app.mokumoku.data.LibrarySync
@@ -18,9 +19,10 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { MokuPreferences(get(), get(), get()) }
         addSingletonFactory { MokuStore(app, get()) }
         addSingletonFactory { Cloud(app) }
+        addSingletonFactory { Avatars(app, get()) }
         addSingletonFactory { CanonicalResolver(get(), get()) }
         addSingletonFactory { SocialRepository(get(), get(), get()) }
-        addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     }

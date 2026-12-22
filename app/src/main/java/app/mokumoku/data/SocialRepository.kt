@@ -3,22 +3,25 @@ package app.mokumoku.data
 import android.content.Context
 import android.graphics.Bitmap
 import app.mokumoku.core.MokuPreferences
+import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -27,8 +30,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -40,26 +45,65 @@ class SocialRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // The free plan has a daily number of reads for everybody together, so nothing is asked for twice in a row.
+    private class Seen(val value: Any, val at: Long)
+    private val seen = ConcurrentHashMap<String, Seen>()
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Any> remembered(key: String, maxAge: Long, load: suspend () -> T?): T? {
+        seen[key]?.takeIf { System.currentTimeMillis() - it.at < maxAge }?.let { return it.value as T }
+        return load()?.also { seen[key] = Seen(it, System.currentTimeMillis()) }
+    }
+
+    private fun isRecent(time: Long, maxAge: Long) = System.currentTimeMillis() - time in 0 until maxAge
+
+    private val _notices = MutableStateFlow<List<Notice>>(emptyList())
+    val notices: StateFlow<List<Notice>> = _notices.asStateFlow()
+    private val _isModerator = MutableStateFlow(false)
+    val isModerator: StateFlow<Boolean> = _isModerator.asStateFlow()
+    private val _pendingReports = MutableStateFlow(0)
+    val pendingReports: StateFlow<Int> = _pendingReports.asStateFlow()
+
+    /** Can read, but the server refuses whatever this account publishes. */
+    private val _isSuspended = MutableStateFlow(false)
+    val isSuspended: StateFlow<Boolean> = _isSuspended.asStateFlow()
+
     val user get() = cloud.user
-    private val uid get() = cloud.user.value?.uid
+    /** Nobody while the account is being deleted: nothing of it may be written again. */
+    private val uid get() = cloud.user.value?.uid?.takeIf { it != preferences.deletingAccount.get() }
+
+    /** The deletion started and was interrupted. */
+    val isDeletionPending get() = cloud.user.value?.uid.let { it != null && it == preferences.deletingAccount.get() }
     val authorName: String
         get() = store.profile.value.name.ifBlank { cloud.user.value?.name.orEmpty() }.take(60)
 
     init {
-        cloud.user.map { it?.uid }.distinctUntilChanged().filterNotNull().onEach { id ->
-            attempt("sign-in") { onSignedIn(id) }
+        cloud.user.map { it?.uid }.distinctUntilChanged().onEach { id ->
+            seen.clear()
+            _notices.value = emptyList()
+            _isModerator.value = false
+            _isSuspended.value = false
+            _pendingReports.value = 0
+            // What is written without an account is compared with it on the next sign-in.
+            if (id == null) preferences.forgetSync() else attempt("sign-in") { onSignedIn(id) }
         }.launchIn(scope)
     }
 
     // region Account
 
     private suspend fun onSignedIn(uid: String) {
-        val firstTime = store.profile.value.ownerUid == null
-        if (!firstTime && store.profile.value.ownerUid != uid) store.resetFor(uid)
+        if (preferences.deletingAccount.get() == uid) return
+        val owner = store.profile.value.ownerUid
+        val firstTime = owner == null
+        if (!firstTime && owner != uid) store.resetFor(uid)
+        val now = System.currentTimeMillis()
+        val lastSync = preferences.syncedAt.get()
+        val isFull = owner != uid || lastSync == 0L || !isRecent(preferences.fullSyncAt.get(), WEEK)
 
-        val remote = cloud.read("users/$uid")?.toProfile()
-        store.updateProfile { local ->
-            val remoteWins = remote != null && (firstTime || remote.updatedAt > local.updatedAt)
+        val localDate = store.profile.value.updatedAt
+        val remote = remoteProfile(uid)
+        val remoteWins = remote != null && (firstTime || remote.updatedAt > localDate)
+        store.receiveProfile { local ->
             local.copy(
                 ownerUid = uid,
                 name = pick(remote?.name, local.name, remoteWins).ifBlank { cloud.user.value?.name.orEmpty() },
@@ -69,27 +113,57 @@ class SocialRepository(
                 bannerUrl = if (local.bannerPath == null) remote?.bannerUrl ?: local.bannerUrl else local.bannerUrl,
                 bestStreak = maxOf(local.bestStreak, remote?.bestStreak ?: 0),
                 chaptersRead = maxOf(local.chaptersRead, remote?.chaptersRead ?: 0),
+                // The account decides: another device must not make public what was hidden from this one.
+                isPrivate = remote?.isPrivate ?: local.isPrivate,
+                updatedAt = maxOf(local.updatedAt, remote?.updatedAt ?: now),
             )
         }
-        val diary = cloud.query("diary/$uid/logs").mapNotNull { it.toDiaryEntry() }
-        val lists = cloud.query("lists") { it.whereEqualTo("ownerUid", uid) }.mapNotNull { it.toMokuList() }
-        val following = cloud.query("users/$uid/following").map { Friend(it.id, it.getString("name").orEmpty()) }
-        store.merge(diary, lists, following)
-        store.setBlocked(cloud.query("users/$uid/blocked").map { Friend(it.id, it.getString("name").orEmpty()) })
-        val handle = store.profile.value.handle
-        // Chosen without an account, and meanwhile somebody else took it.
-        if (handle.isNotBlank() && claimHandle(handle) == HandleResult.Taken) store.updateProfile { it.copy(handle = "") }
-
-        // Whatever was made without an account is published now.
-        val remoteDiary = diary.associateBy { it.id }
-        store.diary.value.filter { (remoteDiary[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushEntry)
-        val remoteLists = lists.associateBy { it.id }
-        store.lists.value.filter { (remoteLists[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushList)
+        attempt("photo") { syncAvatar(uid, remote, isFirstTime = firstTime, isFull = isFull) }
+        val diary = cloud.query("diary/$uid/logs", Source.SERVER) {
+            // With a margin for clocks that do not agree.
+            if (isFull) it else it.whereGreaterThan("updatedAt", lastSync - HOUR)
+        }.mapNotNull { it.toDiaryEntry() }
+        if (isFull || !isRecent(lastSync, DAY)) {
+            val lists = cloud.query("lists", Source.SERVER) { it.whereEqualTo("ownerUid", uid) }.mapNotNull { it.toMokuList() }
+            val following = cloud.query("users/$uid/following", Source.SERVER).map { it.toFriend() }
+            store.merge(diary, if (store.profile.value.isPrivate) lists.keepingVisibility() else lists, following)
+            store.setBlocked(cloud.query("users/$uid/blocked", Source.SERVER).map { it.toFriend() })
+            if (isFull) publishMissing(diary, lists)
+        } else {
+            store.merge(diary, emptyList(), emptyList())
+        }
         store.comments.value.forEach { publishComment(it) }
-        pushProfile()
+        if (isFull || remote == null || localDate > remote.updatedAt) pushProfile()
+        preferences.syncedAt.set(now)
+        if (isFull) preferences.fullSyncAt.set(now)
+
+        _isSuspended.value = attempt("suspended") { cloud.read("banned/$uid") } != null
+        _isModerator.value = attempt("moderator") { cloud.read("moderators/$uid") } != null
         uploadPendingImages()
         refreshActivity()
         refreshNotices()
+    }
+
+    /** While the profile is private the account only has hidden copies: which ones were public is known here. */
+    private fun List<MokuList>.keepingVisibility() = map { list ->
+        list.copy(isPublic = store.lists.value.firstOrNull { it.id == list.id }?.isPublic ?: list.isPublic)
+    }
+
+    /** Whatever was made without an account. */
+    private suspend fun publishMissing(remoteDiary: List<DiaryEntry>, remoteLists: List<MokuList>) {
+        val handle = store.profile.value.handle
+        // Chosen without an account, and meanwhile somebody else took it.
+        if (handle.isNotBlank() && claimHandle(handle) == HandleResult.Taken) store.updateProfile { it.copy(handle = "") }
+        val entries = remoteDiary.associateBy { it.id }
+        store.diary.value.filter { (entries[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushEntry)
+        val lists = remoteLists.associateBy { it.id }
+        store.lists.value.filter { (lists[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushList)
+    }
+
+    private suspend fun remoteProfile(uid: String): MokuProfile? {
+        val visible = cloud.read("users/$uid")?.toProfile() ?: return null
+        if (!visible.isPrivate) return visible
+        return cloud.read("users/$uid/private/profile")?.toProfile()?.copy(isPrivate = true) ?: visible
     }
 
     enum class HandleResult { Saved, Taken, Offline }
@@ -123,30 +197,110 @@ class SocialRepository(
         pushProfile()
     }
 
+    private var profilePush: Job? = null
+
     fun pushProfile() {
         val id = uid ?: return
+        profilePush?.cancel()
         val profile = store.profile.value
-        cloud.write(
-            "users/$id",
-            mapOf(
-                "name" to authorName,
-                "nameKey" to searchKey(authorName),
-                "handle" to profile.handle.lowercase().take(30),
-                "bio" to profile.bio.take(300),
-                "favorites" to profile.favorites.take(4).map { it.toMap() },
-                "bannerUrl" to profile.bannerUrl,
-                "languages" to preferences.languages.map { it.code },
-                "streak" to profile.currentStreak(),
-                "bestStreak" to profile.bestStreak,
-                "chaptersRead" to profile.chaptersRead,
-                "updatedAt" to profile.updatedAt,
-            ),
+        val whole = mapOf(
+            "name" to authorName,
+            "nameKey" to searchKey(authorName),
+            "handle" to profile.handle.lowercase().take(30),
+            "bio" to profile.bio.take(300),
+            "favorites" to profile.favorites.take(4).map { it.toMap() },
+            "bannerUrl" to profile.bannerUrl,
+            "avatarAt" to profile.avatarAt,
+            "languages" to preferences.languages.map { it.code },
+            "streak" to profile.currentStreak(),
+            "bestStreak" to profile.bestStreak,
+            "chaptersRead" to profile.chaptersRead,
+            "updatedAt" to profile.updatedAt,
+            "isPrivate" to profile.isPrivate,
         )
+        if (profile.isPrivate) {
+            cloud.write("users/$id/private/profile", whole)
+            cloud.write("users/$id", whole.filterKeys { it in PRIVATE_FIELDS })
+        } else {
+            cloud.write("users/$id", whole)
+        }
     }
 
     fun registerChapterRead() {
         store.registerReadingDay()
-        pushProfile()
+        // Several chapters in a row are one write. If the app closes before, the next start sends it.
+        profilePush?.cancel()
+        profilePush = scope.launch {
+            delay(5 * 60_000L)
+            profilePush = null
+            pushProfile()
+        }
+    }
+
+    private val isShared get() = preferences.shareDiary.get() && !store.profile.value.isPrivate
+
+    /** Takes everything out of sight, or brings back what was public before. Comments are always public. */
+    fun setPrivate(isPrivate: Boolean) {
+        val id = uid ?: return
+        saveProfile { it.copy(isPrivate = isPrivate) }
+        val entries = store.diary.value
+        if (isPrivate) {
+            entries.forEach { cloud.delete("feed/${it.id}") }
+            entries.map { it.work.canonicalId }.distinct().forEach { cloud.delete("manga/$it/reviews/$id") }
+            store.setFeed(store.feed.value.filterNot { it.uid == id })
+            // Posts written on another device that this one does not know yet.
+            scope.launch {
+                attempt("hide") { cloud.query("feed") { it.whereEqualTo("uid", id) }.forEach { cloud.delete(it.reference.path) } }
+            }
+        } else {
+            cloud.delete("users/$id/private/profile")
+            if (isShared) entries.forEach { pushPost(id, it) }
+            entries.filter { it.isReview() }.distinctBy { it.work.canonicalId }.forEach { pushReview(id, it) }
+        }
+        store.lists.value.filter { it.isPublic }.forEach(::pushList)
+    }
+
+    /**
+     * Deletes the account and everything it wrote, with the identity just confirmed. First it finds it all, so that
+     * without a connection nothing is left half done. The diary stays on this device.
+     */
+    suspend fun deleteAccount() {
+        val id = cloud.user.value?.uid ?: return
+        // Goes on when the screen is left: half an account is worse than any of the two.
+        scope.async { eraseAccount(id) }.await()
+    }
+
+    private suspend fun eraseAccount(id: String) {
+        profilePush?.cancel()
+        cloud.flush()
+        suspend fun all(collection: String) = cloud.query(collection, Source.SERVER)
+        suspend fun own(collection: String, field: String) =
+            cloud.query(collection, Source.SERVER) { it.whereEqualTo(field, id) }
+
+        val written = cloud.queryEverywhere("comments") { it.whereEqualTo("uid", id) } +
+            cloud.queryEverywhere("inbox") { it.whereEqualTo("from", id) } +
+            own("feed", "uid") + own("lists", "ownerUid")
+        val diary = all("diary/$id/logs")
+        val following = all("users/$id/following")
+        val followers = all("users/$id/followers")
+        val personal = diary + following + followers + all("library/$id/entries") +
+            all("users/$id/blocked") + all("users/$id/inbox") + all("users/$id/private")
+        val reviews = (diary.mapNotNull { it.getString("canonicalId") } + store.diary.value.map { it.work.canonicalId })
+            .distinct().map { "manga/$it/reviews/$id" }
+        val handles = own("handles", "uid")
+        val images = (diary.mapNotNull { it.getString("panelUrl") } + store.panels.value.mapNotNull { it.url }).distinct()
+
+        preferences.deletingAccount.set(id)
+        images.forEach { cloud.deleteImage(it) }
+        cloud.deleteNow(
+            written.map { it.reference.path } + reviews +
+                following.map { "users/${it.id}/followers/$id" } + followers.map { "users/${it.id}/following/$id" },
+        )
+        cloud.deleteNow(personal.map { it.reference.path } + "users/$id" + "avatars/$id" + handles.map { it.reference.path })
+        cloud.deleteUser()
+        store.unlink()
+        store.setFeed(store.feed.value.filterNot { it.uid == id })
+        preferences.deletingAccount.set("")
     }
 
     // endregion
@@ -191,23 +345,30 @@ class SocialRepository(
         if (latest?.id == entry.id) pushReview(id, entry)
     }
 
-    private fun pushReview(uid: String, entry: DiaryEntry) = cloud.write(
-        "manga/${entry.work.canonicalId}/reviews/$uid",
-        mapOf(
-            "uid" to uid,
-            "author" to authorName,
-            "rating" to entry.rating,
-            "text" to entry.review.take(4000),
-            "spoiler" to entry.spoiler,
-            "reread" to entry.reread,
-            "panelUrl" to entry.panelUrl,
-            "updatedAt" to entry.updatedAt,
-            "postId" to entry.id.takeIf { preferences.shareDiary.get() },
-        ),
-    )
+    private fun pushReview(uid: String, entry: DiaryEntry) {
+        if (store.profile.value.isPrivate) return
+        cloud.write(
+            "manga/${entry.work.canonicalId}/reviews/$uid",
+            mapOf(
+                "uid" to uid,
+                "author" to authorName,
+                "rating" to entry.rating,
+                "text" to entry.review.take(4000),
+                "spoiler" to entry.spoiler,
+                "reread" to entry.reread,
+                "panelUrl" to entry.panelUrl,
+                "updatedAt" to entry.updatedAt,
+                "postId" to entry.id.takeIf { isShared },
+            ),
+        )
+    }
 
     /** What other people wrote about a work. The reader's own review comes from the diary. */
-    suspend fun reviews(canonicalId: String): List<WorkReview> = attempt("reviews") {
+    suspend fun reviews(canonicalId: String): List<WorkReview> = remembered("reviews/$canonicalId", 10 * MINUTE) {
+        attempt("reviews") { loadReviews(canonicalId) }
+    }.orEmpty().filter { it.uid != uid && !isBlocked(it.uid) }
+
+    private suspend fun loadReviews(canonicalId: String) =
         cloud.query("manga/$canonicalId/reviews") {
             it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(40)
         }.map { doc ->
@@ -222,8 +383,7 @@ class SocialRepository(
                 updatedAt = doc.getLong("updatedAt") ?: 0,
                 postId = doc.getString("postId"),
             )
-        }.filter { it.uid != uid && !isBlocked(it.uid) }
-    }.orEmpty()
+        }
 
     // endregion
 
@@ -237,7 +397,7 @@ class SocialRepository(
     suspend fun comments(canonicalId: String, chapter: String): List<ChapterComment>? {
         val remote = attempt("comments") {
             cloud.query(thread(canonicalId, chapter)) {
-                it.orderBy("createdAt", Query.Direction.DESCENDING).limit(150)
+                it.orderBy("createdAt", Query.Direction.DESCENDING).limit(100)
             }.map { doc ->
                 ChapterComment(
                     id = doc.id,
@@ -325,24 +485,56 @@ class SocialRepository(
     // region Community
 
     /** What everybody logged lately. Open to people without an account too. */
-    suspend fun refreshFeed(): Boolean {
+    suspend fun refreshFeed(isForced: Boolean = true): Boolean {
+        val now = System.currentTimeMillis()
+        if (!isForced && isRecent(preferences.feedAt.get(), 5 * MINUTE)) return true
+        // Between whole ones, only what is new: each post on the screen counts towards the daily allowance.
+        val newest = store.feed.value.maxOfOrNull { it.entry.updatedAt }
+            ?.takeIf { !isForced && isRecent(preferences.feedFullAt.get(), 6 * HOUR) }
         val posts = attempt("feed") {
-            cloud.query("feed") { it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(60) }.mapNotNull { it.toPost() }
+            cloud.query("feed", Source.SERVER) {
+                val latest = it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(FEED_PAGE)
+                if (newest == null) latest else latest.whereGreaterThan("updatedAt", newest)
+            }.mapNotNull { it.toPost() }
         } ?: return false
-        store.setFeed(posts.filterNot { isBlocked(it.uid) })
+        // With a whole page of new ones there may be others in between.
+        val isWhole = newest == null || posts.size >= FEED_PAGE
+        val visible = posts.filterNot { isBlocked(it.uid) }
+        store.setFeed(if (isWhole) visible else (visible + store.feed.value).distinctBy { it.id }.take(100))
+        preferences.feedAt.set(now)
+        if (isWhole) preferences.feedFullAt.set(now)
         return true
+    }
+
+    /** The posts before the last one on the screen. False when there are no more, null when it could not ask. */
+    suspend fun olderFeed(): Boolean? {
+        val shown = store.feed.value
+        val last = shown.minOfOrNull { it.entry.updatedAt } ?: return false
+        val posts = attempt("feed") {
+            cloud.query("feed", Source.SERVER) {
+                it.orderBy("updatedAt", Query.Direction.DESCENDING).whereLessThan("updatedAt", last).limit(FEED_PAGE)
+            }.mapNotNull { it.toPost() }
+        } ?: return null
+        store.setFeed((shown + posts.filterNot { isBlocked(it.uid) }).distinctBy { it.id })
+        return posts.size >= FEED_PAGE
     }
 
     suspend fun post(id: String): FeedPost? = cloud.read("feed/$id")?.toPost()?.takeUnless { isBlocked(it.uid) }
 
     /** Friends' entries with their likes. Those that are not in the community can only be read. */
-    suspend fun friendsFeed(): List<FeedPost> {
-        refreshActivity()
+    suspend fun friendsFeed(force: Boolean = false): List<FeedPost> {
+        if (force) seen.remove(FRIENDS)
+        refreshActivity(if (force) 0 else HOUR)
+        return remembered(FRIENDS, 5 * MINUTE) { friendsWithLikes() }.orEmpty()
+    }
+
+    private suspend fun friendsWithLikes(): List<FeedPost> {
         return withLikes(store.activity.value.filterNot { isBlocked(it.uid) }.map { FeedPost(it.uid, it.name, it.entry) })
     }
 
     suspend fun postsOf(person: PublicProfile, name: String): List<FeedPost> =
-        withLikes(person.diary.map { FeedPost(person.uid, name, it) })
+        remembered("posts/${person.uid}", 5 * MINUTE) { withLikes(person.diary.map { FeedPost(person.uid, name, it) }) }
+            .orEmpty()
 
     private suspend fun withLikes(posts: List<FeedPost>): List<FeedPost> {
         val open = postsById(posts.map { it.id })
@@ -363,6 +555,8 @@ class SocialRepository(
         val id = uid ?: return null
         val liked = id !in post.likedBy
         cloud.setLiked("feed/${post.id}", id, liked)
+        seen.remove("posts/${post.uid}")
+        seen.remove(FRIENDS)
         if (liked) notify(post.uid, "like", post.id, "", post.id, post.entry.work)
         val updated = post.copy(likedBy = if (liked) post.likedBy + id else post.likedBy - id)
         store.setFeed(store.feed.value.map { if (it.id == post.id) updated else it })
@@ -370,7 +564,7 @@ class SocialRepository(
     }
 
     private fun pushPost(uid: String, entry: DiaryEntry) {
-        if (!preferences.shareDiary.get()) return
+        if (!isShared) return
         // Merged, so an edit keeps the likes.
         cloud.write(
             "feed/${entry.id}",
@@ -397,7 +591,7 @@ class SocialRepository(
     fun setSharing(isShared: Boolean) {
         preferences.shareDiary.set(isShared)
         val id = uid ?: return
-        store.diary.value.forEach { if (isShared) pushPost(id, it) else cloud.delete("feed/${it.id}") }
+        store.diary.value.forEach { if (this.isShared) pushPost(id, it) else cloud.delete("feed/${it.id}") }
         if (!isShared) store.setFeed(store.feed.value.filterNot { it.uid == id })
     }
 
@@ -419,27 +613,37 @@ class SocialRepository(
         )
     }
 
-    private val _notices = MutableStateFlow<List<Notice>>(emptyList())
-    val notices: StateFlow<List<Notice>> = _notices.asStateFlow()
-
-    suspend fun refreshNotices(): Boolean {
+    /** The ones already on the device are not asked for again. */
+    suspend fun refreshNotices(maxAge: Long = 0): Boolean {
         val id = uid ?: return true
-        _notices.value = attempt("notices") {
-            cloud.query("users/$id/inbox") { it.orderBy("createdAt", Query.Direction.DESCENDING).limit(60) }.map { doc ->
-                Notice(
-                    id = doc.id,
-                    type = doc.getString("type").orEmpty(),
-                    from = doc.getString("from").orEmpty(),
-                    name = doc.getString("name").orEmpty(),
-                    text = doc.getString("text").orEmpty(),
-                    postId = doc.getString("postId").orEmpty(),
-                    work = (doc.get("work") as? Map<*, *>)?.toWorkRef(),
-                    createdAt = doc.getLong("createdAt") ?: 0,
-                )
+        if (seen[NOTICES]?.let { isRecent(it.at, maxAge) } == true) return true
+        if (_isModerator.value) attempt("reports") { cloud.count("reports") }?.let { _pendingReports.value = it }
+        val path = "users/$id/inbox"
+        val known = attempt("notices") {
+            cloud.query(path, Source.CACHE) { it.orderBy("createdAt", Query.Direction.DESCENDING).limit(NOTICES_SHOWN) }
+        }.orEmpty()
+        val latest = known.firstOrNull()?.getLong("createdAt") ?: 0
+        val fresh = attempt("notices") {
+            cloud.query(path, Source.SERVER) {
+                it.orderBy("createdAt", Query.Direction.DESCENDING).whereGreaterThan("createdAt", latest).limit(NOTICES_SHOWN)
             }
-        }?.filterNot { isBlocked(it.from) } ?: return false
+        }
+        _notices.value = (fresh.orEmpty() + known).distinctBy { it.id }.map { it.toNotice() }.filterNot { isBlocked(it.from) }
+        if (fresh == null) return false
+        seen[NOTICES] = Seen(Unit, System.currentTimeMillis())
         return true
     }
+
+    private fun DocumentSnapshot.toNotice() = Notice(
+        id = id,
+        type = getString("type").orEmpty(),
+        from = getString("from").orEmpty(),
+        name = getString("name").orEmpty(),
+        text = getString("text").orEmpty(),
+        postId = getString("postId").orEmpty(),
+        work = (get("work") as? Map<*, *>)?.toWorkRef(),
+        createdAt = getLong("createdAt") ?: 0,
+    )
 
     fun isBlocked(person: String) = store.blocked.value.any { it.uid == person }
 
@@ -447,6 +651,7 @@ class SocialRepository(
         val id = uid ?: return
         unfollow(person.uid)
         store.setBlocked(store.blocked.value + person)
+        seen.clear()
         store.setFeed(store.feed.value.filterNot { it.uid == person.uid })
         _notices.update { all -> all.filterNot { it.from == person.uid } }
         cloud.write(
@@ -461,24 +666,87 @@ class SocialRepository(
         uid?.let { cloud.delete("users/$it/blocked/$person") }
     }
 
-    fun report(author: String, path: String, text: String) {
+    private fun report(author: String, path: String, text: String, reason: String) {
         val id = uid ?: return
         cloud.write(
-            "reports/${newId()}",
+            // The same person reporting the same thing twice is one report.
+            "reports/${id}_${path.replace('/', '_').takeLast(200)}",
             mapOf(
                 "from" to id,
                 "author" to author,
                 "path" to path.take(300),
                 "text" to text.take(1000),
+                "reason" to reason,
                 "createdAt" to System.currentTimeMillis(),
             ),
         )
     }
 
-    fun report(comment: ChapterComment) =
-        report(comment.uid, "${thread(comment.canonicalId, comment.chapter)}/${comment.id}", comment.text)
+    fun report(comment: ChapterComment, reason: String) =
+        report(comment.uid, "${thread(comment.canonicalId, comment.chapter)}/${comment.id}", comment.text, reason)
 
-    fun report(post: FeedPost) = report(post.uid, "feed/${post.id}", post.entry.review)
+    fun report(post: FeedPost, reason: String) =
+        // What is not in the community was read in the diary of its author.
+        report(post.uid, if (post.isOpen) "feed/${post.id}" else "users/${post.uid}", post.entry.review, reason)
+
+    fun report(review: WorkReview, canonicalId: String, reason: String) =
+        report(review.uid, "manga/$canonicalId/reviews/${review.uid}", review.text, reason)
+
+    fun report(list: MokuList, reason: String) = report(list.ownerUid, "lists/${list.id}", list.title, reason)
+
+    fun reportPerson(person: Friend, reason: String) = report(person.uid, "users/${person.uid}", person.name, reason)
+
+    // endregion
+
+    // region Moderation, refused by the server to anybody else
+
+    /** What was reported, each with everybody's reports on it. Null when they could not be loaded. */
+    suspend fun reports(): List<List<Report>>? = attempt("reports") {
+        cloud.query("reports", Source.SERVER) { it.orderBy("createdAt", Query.Direction.DESCENDING).limit(100) }.map { doc ->
+            Report(
+                id = doc.id,
+                path = doc.getString("path").orEmpty(),
+                reason = doc.getString("reason").orEmpty(),
+                createdAt = doc.getLong("createdAt") ?: 0,
+            )
+        }.also { _pendingReports.value = it.size }.groupBy { it.path }.values.toList()
+    }
+
+    /** Null when it is no longer there. */
+    suspend fun reported(path: String): ReportedContent? = attempt("reported") {
+        val doc = cloud.read(path) ?: return@attempt null
+        ReportedContent(
+            uid = doc.getString("uid") ?: doc.getString("ownerUid") ?: doc.id,
+            name = (doc.getString("author") ?: doc.getString("ownerName") ?: doc.getString("name")).orEmpty(),
+            text = listOf("text", "review", "title", "description", "bio").mapNotNull { doc.getString(it) }
+                .filter { it.isNotBlank() }.joinToString("\n"),
+        )
+    }
+
+    /** False when it did not reach the server: the report stays to try again. */
+    suspend fun resolve(reports: List<Report>, removeContent: Boolean): Boolean = attempt("resolve") {
+        if (removeContent) {
+            // Of a profile only the photo is removed: for the rest the account is suspended.
+            val path = reports.first().path.replace(Regex("^users/"), "avatars/")
+            cloud.deleteNow(listOf(path))
+            store.setFeed(store.feed.value.filterNot { path == "feed/${it.id}" })
+        }
+        cloud.deleteNow(reports.map { "reports/${it.id}" })
+        _pendingReports.update { (it - reports.size).coerceAtLeast(0) }
+        true
+    } ?: false
+
+    suspend fun suspended(): List<Friend>? = attempt("suspended") { cloud.query("banned").map { it.toFriend() } }
+
+    suspend fun setSuspended(person: Friend, isSuspended: Boolean): Boolean = attempt("suspend") {
+        val path = "banned/${person.uid}"
+        if (isSuspended) {
+            cloud.writeNow(path, mapOf("name" to person.name.take(60), "since" to System.currentTimeMillis(), "by" to uid))
+        } else {
+            cloud.deleteNow(listOf(path))
+        }
+        true
+    } ?: false
 
     // endregion
 
@@ -515,18 +783,20 @@ class SocialRepository(
                 "ownerName" to authorName,
                 "title" to list.title.take(100),
                 "description" to list.description.take(500),
-                "isPublic" to list.isPublic,
+                "isPublic" to (list.isPublic && !store.profile.value.isPrivate),
                 "items" to list.items.map { it.toMap() },
                 "updatedAt" to list.updatedAt,
             ),
         )
     }
 
-    suspend fun publicLists(): List<MokuList> = attempt("lists") {
-        cloud.query("lists") { it.whereEqualTo("isPublic", true).limit(40) }
-            .mapNotNull { it.toMokuList() }
-            .filter { it.ownerUid != uid && !isBlocked(it.ownerUid) && it.items.isNotEmpty() }
-            .sortedByDescending { it.updatedAt }
+    suspend fun publicLists(): List<MokuList> = remembered("lists", 10 * MINUTE) {
+        attempt("lists") {
+            cloud.query("lists") { it.whereEqualTo("isPublic", true).limit(40) }
+                .mapNotNull { it.toMokuList() }
+                .filter { it.ownerUid != uid && !isBlocked(it.ownerUid) && it.items.isNotEmpty() }
+                .sortedByDescending { it.updatedAt }
+        }
     }.orEmpty()
 
     // endregion
@@ -547,11 +817,11 @@ class SocialRepository(
     }
 
     /** Who has been around lately and is not followed yet. */
-    suspend fun suggestions(): List<PublicProfile> = attempt("people") {
-        cloud.query("users") { it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(40) }.toPeople()
-            .filter { person -> store.following.value.none { it.uid == person.uid } }
-            .take(12)
-    }.orEmpty()
+    suspend fun suggestions(): List<PublicProfile> = remembered("people", 30 * MINUTE) {
+        attempt("people") {
+            cloud.query("users") { it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(30) }.toPeople()
+        }
+    }.orEmpty().filter { person -> !person.profile.isPrivate && store.following.value.none { it.uid == person.uid } }.take(12)
 
     private fun List<DocumentSnapshot>.toPeople() = distinctBy { it.id }
         .map { PublicProfile(it.id, it.toProfile()) }
@@ -560,22 +830,26 @@ class SocialRepository(
     suspend fun followers(): List<Friend>? {
         val id = uid ?: return emptyList()
         return attempt("followers") {
-            cloud.query("users/$id/followers") { it.orderBy("since", Query.Direction.DESCENDING).limit(200) }
-                .map { Friend(it.id, it.getString("name").orEmpty()) }
+            cloud.query("users/$id/followers") { it.orderBy("since", Query.Direction.DESCENDING).limit(100) }
+                .map { it.toFriend() }
         }
     }
 
-    suspend fun profileOf(friendUid: String): PublicProfile? = coroutineScope {
-        val diary = async { attempt("diary") { diaryOf(friendUid, 100) }.orEmpty() }
+    suspend fun profileOf(friendUid: String): PublicProfile? =
+        remembered("profile/$friendUid", 5 * MINUTE) { loadProfile(friendUid) }
+
+    private suspend fun loadProfile(friendUid: String): PublicProfile? = coroutineScope {
+        val profile = cloud.read("users/$friendUid")?.toProfile() ?: return@coroutineScope null
+        val followers = async { attempt("followers") { cloud.count("users/$friendUid/followers") } }
+        if (profile.isPrivate) return@coroutineScope PublicProfile(friendUid, profile, followers = followers.await())
+        val diary = async { attempt("diary") { diaryOf(friendUid, 40) }.orEmpty() }
         val lists = async {
             attempt("lists") {
                 cloud.query("lists") { it.whereEqualTo("ownerUid", friendUid).whereEqualTo("isPublic", true) }
                     .mapNotNull { it.toMokuList() }
             }.orEmpty()
         }
-        val followers = async { attempt("followers") { cloud.count("users/$friendUid/followers") } }
-        val profile = cloud.read("users/$friendUid")?.toProfile()
-        profile?.let { PublicProfile(friendUid, it, diary.await(), lists.await(), followers.await()) }
+        PublicProfile(friendUid, profile, diary.await(), lists.await(), followers.await())
     }
 
     fun follow(friend: Friend) {
@@ -586,39 +860,65 @@ class SocialRepository(
             cloud.write("users/${friend.uid}/followers/$it", mapOf("name" to authorName, "since" to now))
             notify(friend.uid, "follow", "", "", "", null)
         }
-        scope.launch { refreshActivity() }
+        seen.remove(FRIENDS)
+        seen.remove("profile/${friend.uid}")
+        scope.launch {
+            val latest = attempt("activity") { diaryOf(friend.uid, 8) }.orEmpty()
+            addActivity(latest.map { FriendActivity(friend.uid, friend.name, it) })
+        }
     }
 
     fun unfollow(friendUid: String) {
         store.setFollowing(store.following.value.filterNot { it.uid == friendUid })
+        seen.remove(FRIENDS)
+        seen.remove("profile/$friendUid")
         uid?.let {
             cloud.delete("users/$it/following/$friendUid")
             cloud.delete("users/$friendUid/followers/$it")
         }
     }
 
-    suspend fun refreshActivity() {
-        if (uid == null) return
+    /** Once a day everything again; in between, only what is new. */
+    suspend fun refreshActivity(maxAge: Long = HOUR) {
+        if (uid == null || isRecent(preferences.activityAt.get(), maxAge)) return
+        val now = System.currentTimeMillis()
+        val since = preferences.activityAt.get().takeIf { isRecent(preferences.activityFullAt.get(), DAY) }
         val friends = store.following.value.take(30)
         val items = coroutineScope {
             friends.map { friend ->
                 async {
-                    attempt("activity") { diaryOf(friend.uid, 8) }?.map { FriendActivity(friend.uid, friend.name, it) }
+                    attempt("activity") { diaryOf(friend.uid, 8, since) }?.map { FriendActivity(friend.uid, friend.name, it) }
                 }
             }.awaitAll()
         }
         // Offline: what was already on the screen stays.
         if (friends.isNotEmpty() && items.all { it == null }) return
-        store.setActivity(
-            items.filterNotNull().flatten()
-                .sortedWith(compareByDescending<FriendActivity> { it.entry.day }.thenByDescending { it.entry.updatedAt })
-                .take(40),
-        )
+        if (since == null) store.setActivity(emptyList())
+        addActivity(items.filterNotNull().flatten())
+        preferences.activityAt.set(now)
+        if (since == null) preferences.activityFullAt.set(now)
     }
 
-    private suspend fun diaryOf(friendUid: String, limit: Long) = cloud.query("diary/$friendUid/logs") {
-        it.orderBy("day", Query.Direction.DESCENDING).limit(limit)
-    }.mapNotNull { it.toDiaryEntry() }
+    private fun addActivity(items: List<FriendActivity>) = store.setActivity(
+        (items + store.activity.value).distinctBy { it.entry.id }
+            .sortedWith(compareByDescending<FriendActivity> { it.entry.day }.thenByDescending { it.entry.updatedAt })
+            .take(40),
+    )
+
+    /** The latest ones, or those written after [since]. Empty when their author made the profile private. */
+    private suspend fun diaryOf(friendUid: String, limit: Long, since: Long? = null): List<DiaryEntry> = try {
+        cloud.query("diary/$friendUid/logs") {
+            if (since == null) {
+                it.orderBy("day", Query.Direction.DESCENDING).limit(limit)
+            } else {
+                it.orderBy("updatedAt", Query.Direction.DESCENDING).whereGreaterThan("updatedAt", since - HOUR / 4).limit(limit)
+            }
+        }.mapNotNull { it.toDiaryEntry() }
+    } catch (e: FirebaseFirestoreException) {
+        if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+        store.setActivity(store.activity.value.filterNot { it.uid == friendUid })
+        emptyList()
+    }
 
     // endregion
 
@@ -657,6 +957,48 @@ class SocialRepository(
         pushProfile()
     }
 
+    /** Without where or with what it was taken: only the pixels are kept. */
+    suspend fun setAvatar(bitmap: Bitmap) = withContext(Dispatchers.IO) {
+        val image = listOf(88, 75, 60, 40).firstNotNullOf { quality ->
+            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+                .takeIf { it.size <= MAX_AVATAR || quality == 40 }
+        }
+        saveAvatar(image)
+    }
+
+    fun removeAvatar() = saveAvatar(null)
+
+    private fun saveAvatar(image: ByteArray?) {
+        store.setAvatar(image, System.currentTimeMillis())
+        uid?.let { pushAvatar(it, image) }
+        saveProfile { it }
+    }
+
+    private fun pushAvatar(id: String, image: ByteArray?) {
+        if (image == null) {
+            cloud.delete("avatars/$id")
+        } else {
+            cloud.write("avatars/$id", mapOf("image" to Blob.fromBytes(image), "updatedAt" to store.profile.value.avatarAt))
+        }
+    }
+
+    /** The last change wins, on this device or on another. */
+    private suspend fun syncAvatar(id: String, remote: MokuProfile?, isFirstTime: Boolean, isFull: Boolean) {
+        val local = store.profile.value
+        val there = remote?.avatarAt ?: 0
+        val file = local.avatarPath?.let(::File)?.takeIf { it.exists() }
+        when {
+            there > local.avatarAt || (isFirstTime && there > 0) -> receiveAvatar(id, there)
+            local.avatarAt > there -> pushAvatar(id, file?.readBytes())
+            // Once a week: a moderator may have removed it.
+            isFull && file != null -> receiveAvatar(id, there)
+        }
+    }
+
+    private suspend fun receiveAvatar(id: String, at: Long) {
+        store.setAvatar(cloud.read("avatars/$id")?.getBlob("image")?.toBytes(), at)
+    }
+
     fun setBanner(panel: PanelCrop?) = saveProfile { it.copy(bannerPath = panel?.path, bannerUrl = panel?.url) }
 
     // endregion
@@ -691,6 +1033,8 @@ class SocialRepository(
             url = this["url"] as? String ?: "",
         )
     }
+
+    private fun DocumentSnapshot.toFriend() = Friend(id, getString("name").orEmpty())
 
     private fun DocumentSnapshot.likedBy() = (get("likedBy") as? List<*>).orEmpty().filterIsInstance<String>()
 
@@ -736,16 +1080,36 @@ class SocialRepository(
         bio = getString("bio").orEmpty(),
         favorites = (get("favorites") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toWorkRef() },
         bannerUrl = getString("bannerUrl"),
+        avatarAt = getLong("avatarAt") ?: 0,
         languages = (get("languages") as? List<*>).orEmpty().filterIsInstance<String>(),
         streak = getLong("streak")?.toInt() ?: 0,
         bestStreak = getLong("bestStreak")?.toInt() ?: 0,
         chaptersRead = getLong("chaptersRead")?.toInt() ?: 0,
+        isPrivate = getBoolean("isPrivate") ?: false,
         updatedAt = getLong("updatedAt") ?: 0,
     )
 
     companion object {
         /** Stands for a chapter in the comments of a post. */
         const val POST = "post"
+
+        /** What can be told apart in a report. */
+        val REPORT_REASONS = listOf("abuse", "sexual", "spam", "spoiler", "rights", "other")
+
+        const val MINUTE = 60_000L
+        private const val HOUR = 60 * MINUTE
+        private const val DAY = 24 * HOUR
+        private const val WEEK = 7 * DAY
+
+        /** The rules accept a little more. */
+        private const val MAX_AVATAR = 30_000
+        private const val FEED_PAGE = 30L
+        private const val NOTICES_SHOWN = 60L
+        private const val FRIENDS = "friends"
+        private const val NOTICES = "notices"
+
+        /** All that is known of a private profile. */
+        private val PRIVATE_FIELDS = setOf("name", "nameKey", "handle", "avatarAt", "updatedAt", "isPrivate")
 
         /** "Ángela Ruiz" is found with "angela". */
         fun searchKey(name: String) =

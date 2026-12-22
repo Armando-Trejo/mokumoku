@@ -43,6 +43,38 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/handles/$(data.handle)).data.uid == uid;
     }
 
+    // Only the owner of the project appoints moderators, by hand, in the Firebase console.
+    function isModerator() {
+      return signedIn() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
+    }
+    function notBanned() {
+      return !exists(/databases/$(database)/documents/banned/$(request.auth.uid));
+    }
+    // Deleting what is no longer there does no harm.
+    function ownOrGone(field) {
+      return signedIn() && (resource == null || resource.data[field] == request.auth.uid);
+    }
+
+    match /moderators/{uid} {
+      allow read: if isOwner(uid);
+    }
+
+    // They can still read; nothing they publish is accepted.
+    match /banned/{uid} {
+      allow get: if isOwner(uid) || isModerator();
+      allow list, delete: if isModerator();
+      allow create, update: if isModerator() && uid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['name', 'since', 'by']);
+    }
+
+    // What the author of each comment and notice needs to find them all when deleting the account.
+    match /{path=**}/comments/{commentId} {
+      allow list: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+    match /{path=**}/inbox/{itemId} {
+      allow list, delete: if signedIn() && resource.data.from == request.auth.uid;
+    }
+
     // One document per username, so nobody can take somebody else's.
     match /handles/{handle} {
       allow read: if true;
@@ -51,7 +83,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == request.auth.uid
         && (resource == null || resource.data.uid == request.auth.uid);
-      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow delete: if ownOrGone('uid');
     }
 
     // Public profile. Never holds the email address.
@@ -59,9 +91,12 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
-          'name', 'nameKey', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl',
-          'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt'
+          'name', 'nameKey', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl', 'avatarAt',
+          'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt', 'isPrivate'
         ])
+        && request.resource.data.get('isPrivate', false) is bool
+        // Versions that do not know about private profiles cannot open one by accident.
+        && (resource == null || !('isPrivate' in resource.data) || 'isPrivate' in request.resource.data)
         && shortText(request.resource.data.name, 60)
         && optionalText(request.resource.data, 'nameKey', 60)
         && optionalText(request.resource.data, 'handle', 30)
@@ -69,11 +104,19 @@ service cloud.firestore {
         && optionalText(request.resource.data, 'bio', 300)
         && optionalText(request.resource.data, 'bannerUrl', 1000)
         && optionalText(request.resource.data, 'avatarUrl', 1000)
+        && request.resource.data.get('avatarAt', 0) is int
         && (!('favorites' in request.resource.data) || request.resource.data.favorites.size() <= 4);
       allow delete: if isOwner(uid);
 
+      // The whole profile of who keeps it private.
+      match /private/{document} {
+        allow read, write: if isOwner(uid);
+      }
+
       match /following/{otherUid} {
-        allow read, delete: if isOwner(uid);
+        allow read: if isOwner(uid);
+        // An account that is deleted leaves the lists of those who followed it.
+        allow delete: if isOwner(uid) || isOwner(otherUid);
         allow create, update: if isOwner(uid) && uid != otherUid
           && request.resource.data.keys().hasOnly(['name', 'since']);
       }
@@ -84,7 +127,7 @@ service cloud.firestore {
         allow create, update: if isOwner(followerUid) && uid != followerUid
           && request.resource.data.keys().hasOnly(['name', 'since'])
           && shortText(request.resource.data.name, 60)
-          && notBlockedBy(uid);
+          && notBlockedBy(uid) && notBanned();
         allow delete: if isOwner(followerUid) || isOwner(uid);
       }
 
@@ -104,8 +147,19 @@ service cloud.firestore {
           && optionalText(request.resource.data, 'text', 200)
           && optionalText(request.resource.data, 'postId', 40)
           && request.resource.data.createdAt is int
-          && notBlockedBy(uid);
+          && notBlockedBy(uid) && notBanned();
       }
+    }
+
+    // The profile photo, on its own so that nobody downloads it twice. Public also with a private diary, like the name.
+    match /avatars/{uid} {
+      allow get: if true;
+      allow create, update: if isOwner(uid) && notBanned()
+        && request.resource.data.keys().hasOnly(['image', 'updatedAt'])
+        && request.resource.data.image is bytes
+        && request.resource.data.image.size() <= 40000
+        && request.resource.data.updatedAt is int;
+      allow delete: if isOwner(uid) || isModerator();
     }
 
     // Reading progress is private to its owner.
@@ -113,9 +167,10 @@ service cloud.firestore {
       allow read, write: if isOwner(uid);
     }
 
-    // The diary is what friends see on their home feed.
+    // The diary is what friends see on their home feed, unless its owner keeps the profile private.
     match /diary/{uid}/logs/{logId} {
-      allow read: if signedIn();
+      allow read: if isOwner(uid) || (signedIn()
+        && get(/databases/$(database)/documents/users/$(uid)).data.get('isPrivate', false) == false);
       allow create, update: if isOwner(uid)
         && validRating(request.resource.data.rating)
         && shortText(request.resource.data.title, 300)
@@ -132,26 +187,28 @@ service cloud.firestore {
           && validRating(request.resource.data.rating)
           && shortText(request.resource.data.text, 4000)
           && shortText(request.resource.data.author, 60)
-          && request.resource.data.spoiler is bool;
-        allow delete: if isOwner(reviewId);
+          && request.resource.data.spoiler is bool
+          && notBanned();
+        allow delete: if isOwner(reviewId) || isModerator();
       }
 
       match /chapters/{chapterNum}/comments/{commentId} {
         allow read: if true;
-        allow create: if signedIn() && validComment();
+        allow create: if signedIn() && validComment() && notBanned();
         allow update: if onlyOwnLike();
-        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+        allow delete: if ownOrGone('uid') || isModerator();
       }
     }
 
     // The community feed: one post per diary entry, with the same id.
     match /feed/{postId} {
       allow read: if true;
-      allow create: if signedIn() && validPost() && !('likedBy' in request.resource.data);
+      allow create: if signedIn() && validPost() && !('likedBy' in request.resource.data) && notBanned();
       allow update: if onlyOwnLike() || (signedIn() && validPost()
         && resource.data.uid == request.auth.uid
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['likedBy']));
-      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['likedBy'])
+        && notBanned());
+      allow delete: if ownOrGone('uid') || isModerator();
 
       function validPost() {
         let data = request.resource.data;
@@ -173,31 +230,35 @@ service cloud.firestore {
 
       match /comments/{commentId} {
         allow read: if true;
-        allow create: if signedIn() && validComment();
+        allow create: if signedIn() && validComment() && notBanned();
         allow update: if onlyOwnLike();
-        allow delete: if signedIn() && (resource.data.uid == request.auth.uid
-          || get(/databases/$(database)/documents/feed/$(postId)).data.uid == request.auth.uid);
+        allow delete: if ownOrGone('uid') || isModerator()
+          || (signedIn() && get(/databases/$(database)/documents/feed/$(postId)).data.uid == request.auth.uid);
       }
     }
 
-    // Only read from the Firebase console.
+    // Sent by anybody with an account, read only by moderators.
     match /reports/{reportId} {
+      allow read, delete: if isModerator();
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['from', 'author', 'path', 'text', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['from', 'author', 'path', 'text', 'reason', 'createdAt'])
         && request.resource.data.from == request.auth.uid
         && shortText(request.resource.data.author, 128)
         && shortText(request.resource.data.path, 300)
-        && shortText(request.resource.data.text, 1000);
+        && shortText(request.resource.data.text, 1000)
+        && optionalText(request.resource.data, 'reason', 20);
     }
 
     match /lists/{listId} {
       allow read: if resource == null || resource.data.isPublic == true
         || (signedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if signedIn() && validList() && request.resource.data.ownerUid == request.auth.uid;
+      allow create: if signedIn() && validList() && request.resource.data.ownerUid == request.auth.uid
+        && (request.resource.data.isPublic == false || notBanned());
       allow update: if signedIn() && validList()
         && resource.data.ownerUid == request.auth.uid
-        && request.resource.data.ownerUid == request.auth.uid;
-      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+        && request.resource.data.ownerUid == request.auth.uid
+        && (request.resource.data.isPublic == false || notBanned());
+      allow delete: if ownOrGone('ownerUid') || isModerator();
 
       function validList() {
         return shortText(request.resource.data.title, 100)

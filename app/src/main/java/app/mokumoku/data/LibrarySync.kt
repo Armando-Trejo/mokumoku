@@ -1,5 +1,6 @@
 package app.mokumoku.data
 
+import app.mokumoku.core.MokuPreferences
 import eu.kanade.domain.manga.interactor.UpdateManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -7,7 +8,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -29,6 +32,7 @@ import tachiyomi.domain.source.service.SourceManager
 class LibrarySync(
     private val cloud: Cloud,
     private val store: MokuStore,
+    private val preferences: MokuPreferences,
     private val canonical: CanonicalResolver,
     private val sourceManager: SourceManager,
     private val getLibraryManga: GetLibraryManga,
@@ -51,7 +55,12 @@ class LibrarySync(
                 store.profile.first { it.ownerUid == uid }
                 val restored = guarded("restore") { restore(uid) }
                 if (restored == null) return@collectLatest
-                getLibraryManga.subscribe().debounce(4_000).collect { guarded("push") { push(uid, it) } }
+                // One write per chapter read would use up the daily allowance everybody shares: whatever changes
+                // meanwhile goes together, and what is left when the app closes goes on the next start.
+                getLibraryManga.subscribe().debounce(20_000).conflate().collect {
+                    if (preferences.deletingAccount.get() != uid) guarded("push") { push(uid, it) }
+                    delay(PUSH_INTERVAL)
+                }
             }
         }
     }
@@ -119,6 +128,10 @@ class LibrarySync(
     } catch (e: Exception) {
         logcat(LogPriority.WARN, e) { "Library: $what" }
         null
+    }
+
+    private companion object {
+        const val PUSH_INTERVAL = 10 * 60_000L
     }
 }
 

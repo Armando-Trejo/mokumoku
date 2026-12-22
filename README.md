@@ -4,9 +4,15 @@ Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
 
 - **Lee desde el primer minuto.** El catálogo de MangaDex viene integrado: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
 - **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
-- **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil o en una reseña.
+- **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil, en una reseña o como tu foto.
 - **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
 - **Tres modos.** OLED, Papel Tinta y Kindle.
+
+## Instalar
+
+Descarga `MokuMoku-….apk` desde [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y ábrelo en tu teléfono (Android 8 o posterior). El archivo sin nombre de procesador sirve en todos; los demás pesan menos. La app avisa cuando hay una versión nueva.
+
+[Aviso de privacidad](PRIVACIDAD.md) · [Reglas de la comunidad](REGLAS.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
 
 ## Compilar
 
@@ -24,6 +30,17 @@ Los APK quedan en `app/build/outputs/apk/debug/`. Sin configurar Firebase la app
 2. Guarda el archivo en `app/google-services.json`. Git lo ignora.
 3. Activa el acceso con correo y con Google en Authentication, y crea la base de Firestore.
 4. Publica las reglas de `firestore.rules` y, si usas Storage, las de `storage.rules`.
+5. Crea los índices de `firestore.indexes.json`. Sin ellos no se puede borrar una cuenta.
+
+```bash
+npx firebase-tools deploy --only firestore
+```
+
+Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebase permite 50 000 lecturas al día, y la app guarda en el teléfono lo que ya leyó para no agotarlas.
+
+**Moderación.** Para que una cuenta atienda reportes, crea en Firestore el documento `moderators/{uid}`, con el identificador que aparece en Authentication. Verá «Moderación» en Ajustes.
+
+**Actualizaciones.** La app busca versiones nuevas si se compila con `-Penable-updater`. El repositorio se define en `AppUpdateChecker.kt`; cada versión se publica con la etiqueta `v1.2.3`.
 
 ### Firma
 

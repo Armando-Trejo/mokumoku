@@ -103,7 +103,8 @@ fun getGithubRepo(peekIntoPreview: Boolean = false): String =
     if (isPreviewBuildType || peekIntoPreview) {
         "komikku-app/komikku-preview"
     } else {
-        "komikku-app/komikku"
+        // MOKU: versions are published in the project's own repository
+        "Armando-Trejo/mokumoku"
     }
 
 val RELEASE_TAG: String by lazy { getReleaseTag() }

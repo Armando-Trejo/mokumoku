@@ -11,6 +11,8 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.AuthCredential
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -22,6 +24,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storageMetadata
 import eu.kanade.tachiyomi.BuildConfig
@@ -45,7 +48,7 @@ class Cloud(private val context: Application) {
     private val emulator = BuildConfig.FIREBASE_EMULATOR
 
     private val app: FirebaseApp? = runCatching {
-        if (emulator.isEmpty()) FirebaseApp.initializeApp(context) else FirebaseApp.initializeApp(context, demo)
+        if (emulator.isEmpty()) FirebaseApp.initializeApp(context) else FirebaseApp.initializeApp(context, demo, "demo")
     }.getOrNull()
     val isAvailable = app != null
 
@@ -55,7 +58,11 @@ class Cloud(private val context: Application) {
     private val db by lazy {
         app?.let(FirebaseFirestore::getInstance)?.apply { if (emulator.isNotEmpty()) useEmulator(emulator, 8080) }
     }
-    private val storage by lazy { app?.let { runCatching { FirebaseStorage.getInstance(it) }.getOrNull() } }
+    /** Null also when the project has no bucket, as asking for a file would then throw. */
+    private val storage by lazy {
+        app?.takeUnless { it.options.storageBucket.isNullOrEmpty() }
+            ?.let { runCatching { FirebaseStorage.getInstance(it) }.getOrNull() }
+    }
 
     private val _user = MutableStateFlow(auth?.currentUser?.toCloudUser())
     val user: StateFlow<CloudUser?> = _user.asStateFlow()
@@ -97,6 +104,30 @@ class Cloud(private val context: Application) {
     }
 
     suspend fun signInWithGoogle(activity: Context) {
+        requireAuth().signInWithCredential(googleCredential(activity)).result()
+    }
+
+    /** What has to be asked again before deleting the account. */
+    val hasPassword get() = auth?.currentUser?.providerData.orEmpty().any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+
+    suspend fun confirmWithPassword(password: String) {
+        val user = requireUser()
+        user.reauthenticate(EmailAuthProvider.getCredential(user.email.orEmpty(), password)).result()
+    }
+
+    suspend fun confirmWithGoogle(activity: Context) {
+        requireUser().reauthenticate(googleCredential(activity)).result()
+    }
+
+    /** Only the account itself: everything it wrote must be gone before. */
+    suspend fun deleteUser() {
+        requireUser().delete().result()
+        signOut()
+    }
+
+    private fun requireUser() = requireAuth().currentUser ?: error("Nobody is signed in")
+
+    private suspend fun googleCredential(activity: Context): AuthCredential {
         val option = GetSignInWithGoogleOption.Builder(webClientId ?: error("Google sign-in is not configured")).build()
         val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
         val credential = CredentialManager.create(activity).getCredential(activity, request).credential
@@ -105,7 +136,7 @@ class Cloud(private val context: Application) {
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL,
         ) { "Unexpected credential" }
         val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
-        requireAuth().signInWithCredential(GoogleAuthProvider.getCredential(token, null)).result()
+        return GoogleAuthProvider.getCredential(token, null)
     }
 
     suspend fun resetPassword(email: String) {
@@ -150,9 +181,34 @@ class Cloud(private val context: Application) {
     suspend fun read(path: String): DocumentSnapshot? =
         withTimeout(TIMEOUT) { document(path)?.get()?.result() }?.takeIf { it.exists() }
 
-    suspend fun query(collection: String, block: (Query) -> Query = { it }): List<DocumentSnapshot> {
+    suspend fun query(
+        collection: String,
+        from: Source = Source.DEFAULT,
+        block: (Query) -> Query = { it },
+    ): List<DocumentSnapshot> {
         val reference = db?.collection(collection) ?: return emptyList()
-        return withTimeout(TIMEOUT) { block(reference).get().result() }.documents
+        return withTimeout(TIMEOUT) { block(reference).get(from).result() }.documents
+    }
+
+    /** Every collection with this name, wherever it is. */
+    suspend fun queryEverywhere(name: String, block: (Query) -> Query): List<DocumentSnapshot> {
+        val group = db?.collectionGroup(name) ?: return emptyList()
+        return withTimeout(TIMEOUT) { block(group).get(Source.SERVER).result() }.documents
+    }
+
+    /** Waits until everything written on this device has been delivered. */
+    suspend fun flush() {
+        withTimeout(TIMEOUT) { db?.waitForPendingWrites()?.result() }
+    }
+
+    /** Waits for the server, and fails when something could not be deleted. */
+    suspend fun deleteNow(paths: Collection<String>) {
+        val db = db ?: return
+        paths.distinct().chunked(BATCH).forEach { some ->
+            val batch = db.batch()
+            some.forEach { batch.delete(db.document(it)) }
+            withTimeout(UPLOAD_TIMEOUT) { batch.commit().result() }
+        }
     }
 
     suspend fun count(collection: String): Int? {
@@ -178,6 +234,14 @@ class Cloud(private val context: Application) {
         }
     }
 
+    suspend fun deleteImage(url: String) {
+        try {
+            withTimeout(TIMEOUT) { storage?.getReferenceFromUrl(url)?.delete()?.result() }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Could not delete an image" }
+        }
+    }
+
     private suspend fun <T> Task<T>.result(): T = suspendCancellableCoroutine { continuation ->
         addOnCompleteListener { task ->
             val error = task.exception
@@ -191,6 +255,7 @@ class Cloud(private val context: Application) {
 
     private companion object {
         const val TIMEOUT = 15_000L
+        const val BATCH = 200
         const val UPLOAD_TIMEOUT = 60_000L
     }
 }

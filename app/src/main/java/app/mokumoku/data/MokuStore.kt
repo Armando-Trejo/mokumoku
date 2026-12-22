@@ -29,6 +29,7 @@ class MokuStore(context: Application, private val json: Json) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val folder = File(context.filesDir, "moku").apply { mkdirs() }
     val panelFolder = File(folder, "panels").apply { mkdirs() }
+    private val avatarFolder = File(folder, "avatar").apply { mkdirs() }
 
     private val _profile = persisted("profile", MokuProfile.serializer(), MokuProfile())
     private val _diary = persisted("diary", ListSerializer(DiaryEntry.serializer()), emptyList())
@@ -62,6 +63,16 @@ class MokuStore(context: Application, private val json: Json) {
 
     fun updateProfile(block: (MokuProfile) -> MokuProfile) =
         _profile.update { block(it).copy(updatedAt = System.currentTimeMillis()) }
+
+    /** What came from the account keeps its own date, so the next change can be told from it. */
+    fun receiveProfile(block: (MokuProfile) -> MokuProfile) = _profile.update(block)
+
+    /** A new name each time, so that the previous photo is not shown from memory. */
+    fun setAvatar(image: ByteArray?, at: Long) {
+        val file = image?.let { File(avatarFolder, "$at.jpg").apply { writeBytes(it) } }
+        _profile.update { it.copy(avatarPath = file?.path, avatarAt = at) }
+        avatarFolder.listFiles().orEmpty().filter { it != file }.forEach { it.delete() }
+    }
 
     fun saveEntry(entry: DiaryEntry) = _diary.update { list ->
         (list.filterNot { it.id == entry.id } + entry).newestFirst()
@@ -136,6 +147,7 @@ class MokuStore(context: Application, private val json: Json) {
     /** Another account signed in on this device: its data must not mix with the previous one's. */
     fun resetFor(uid: String) {
         _panels.value.forEach { File(it.path).delete() }
+        avatarFolder.listFiles().orEmpty().forEach { it.delete() }
         _panels.value = emptyList()
         _diary.value = emptyList()
         _lists.value = emptyList()
@@ -145,6 +157,19 @@ class MokuStore(context: Application, private val json: Json) {
         _blocked.value = emptyList()
         _pushedLibrary.value = emptyMap()
         _profile.value = MokuProfile(ownerUid = uid)
+    }
+
+    /** The account no longer exists. What was read and written stays on this device, without an owner. */
+    fun unlink() {
+        _following.value = emptyList()
+        _activity.value = emptyList()
+        _blocked.value = emptyList()
+        _comments.value = emptyList()
+        _pushedLibrary.value = emptyMap()
+        _panels.update { all -> all.map { it.copy(url = null) } }
+        _diary.update { all -> all.map { it.copy(panelUrl = null) } }
+        _lists.update { all -> all.map { it.copy(ownerUid = "") } }
+        _profile.update { it.copy(ownerUid = null, handle = "", bannerUrl = null, isPrivate = false) }
     }
 
     fun registerReadingDay(today: Long = LocalDate.now().toEpochDay()) = _profile.update { current ->

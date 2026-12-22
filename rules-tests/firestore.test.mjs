@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, test } from 'node:test'
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc } from 'firebase/firestore'
+import { arrayRemove, arrayUnion, Bytes, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 let env, ana, beto, caro, guest
 before(async () => {
@@ -106,10 +106,114 @@ test('followers, inbox and blocking', async () => {
   await no(setDoc(doc(beto, 'users/ana/inbox/beto_like'), notice('beto', { type: 'like' })))
 })
 
-test('reports can be sent and never read; the library stays private', async () => {
+test('reports can be sent but not read; the library stays private', async () => {
   await yes(setDoc(doc(ana, 'reports/r1'), { from: 'ana', author: 'beto', path: 'feed/p1', text: 'spam', createdAt: now() }))
   await no(getDoc(doc(ana, 'reports/r1')))
   await no(setDoc(doc(guest, 'reports/r2'), { from: 'x', author: 'beto', path: 'feed/p1', text: '', createdAt: now() }))
   await yes(setDoc(doc(ana, 'library/ana/entries/w1'), { title: 'x' }))
   await no(getDoc(doc(beto, 'library/ana/entries/w1')))
+})
+
+const asAdmin = (path, data) => env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), path), data))
+
+test('a private profile hides the diary, and only its owner opens it', async () => {
+  const profile = (more = {}) => ({ name: 'Ana', nameKey: 'ana', handle: '', updatedAt: now(), ...more })
+  await yes(setDoc(doc(ana, 'users/ana'), profile()))
+  await yes(setDoc(doc(ana, 'diary/ana/logs/e1'), { title: 'Obra', day: 20000, rating: 4, review: '', updatedAt: 5 }))
+  const diary = (db) => getDocs(query(collection(db, 'diary/ana/logs'), orderBy('updatedAt', 'desc'), where('updatedAt', '>', 1), limit(8)))
+  await yes(diary(beto))
+  await no(diary(guest))
+  await yes(setDoc(doc(ana, 'users/ana'), profile({ isPrivate: true })))
+  await yes(setDoc(doc(ana, 'users/ana/private/profile'), { bio: 'solo mía' }))
+  await no(diary(beto))
+  await no(getDoc(doc(beto, 'diary/ana/logs/e1')))
+  await no(getDoc(doc(beto, 'users/ana/private/profile')))
+  await yes(diary(ana))
+  // An older version of the app saves the profile without the new field.
+  await no(setDoc(doc(ana, 'users/ana'), profile()))
+  await no(setDoc(doc(beto, 'users/ana'), profile({ isPrivate: false })))
+  await yes(setDoc(doc(ana, 'users/ana'), profile({ isPrivate: false })))
+  await yes(diary(beto))
+})
+
+test('moderators read reports and remove what was reported', async () => {
+  await no(setDoc(doc(ana, 'moderators/ana'), { since: 1 }))
+  await asAdmin('moderators/ana', { since: 1 })
+  await yes(getDoc(doc(ana, 'moderators/ana')))
+  await no(getDoc(doc(beto, 'moderators/ana')))
+  await yes(setDoc(doc(beto, 'feed/p1'), post('beto')))
+  await yes(setDoc(doc(beto, 'feed/p1/comments/c1'), comment('beto')))
+  await yes(setDoc(doc(beto, 'manga/w1/chapters/1/comments/c1'), comment('beto')))
+  await yes(setDoc(doc(beto, 'manga/w1/reviews/beto'), { uid: 'beto', author: 'b', rating: 1, text: 'x', spoiler: false }))
+  await yes(setDoc(doc(beto, 'lists/l1'), { ownerUid: 'beto', title: 'x', isPublic: true, items: [] }))
+  await yes(setDoc(doc(caro, 'reports/r1'), { from: 'caro', author: 'beto', path: 'feed/p1', text: '', reason: 'spam', createdAt: now() }))
+  await no(getDocs(collection(caro, 'reports')))
+  await yes(getDocs(query(collection(ana, 'reports'), orderBy('createdAt', 'desc'), limit(100))))
+  const targets = ['feed/p1/comments/c1', 'manga/w1/chapters/1/comments/c1', 'manga/w1/reviews/beto', 'lists/l1', 'feed/p1', 'reports/r1']
+  for (const path of targets) {
+    await no(deleteDoc(doc(caro, path)))
+    await yes(deleteDoc(doc(ana, path)))
+  }
+  // Moderating is not writing in somebody else's name.
+  await no(setDoc(doc(ana, 'feed/p9'), post('beto')))
+})
+
+test('a suspended account reads but does not publish', async () => {
+  await asAdmin('moderators/ana', { since: 1 })
+  await yes(setDoc(doc(beto, 'feed/p1'), post('beto')))
+  await no(setDoc(doc(caro, 'banned/beto'), { name: 'Beto', since: now(), by: 'caro' }))
+  await yes(setDoc(doc(ana, 'banned/beto'), { name: 'Beto', since: now(), by: 'ana' }))
+  await yes(getDoc(doc(beto, 'banned/beto')))
+  await no(getDoc(doc(caro, 'banned/beto')))
+  await yes(getDoc(doc(caro, 'banned/caro')))
+  await yes(getDocs(collection(ana, 'banned')))
+  await no(getDocs(collection(caro, 'banned')))
+  await no(setDoc(doc(beto, 'feed/p2'), post('beto')))
+  await no(setDoc(doc(beto, 'feed/p1'), post('beto', { review: 'otra' }), { merge: true }))
+  await no(setDoc(doc(beto, 'feed/p1/comments/c1'), comment('beto')))
+  await no(setDoc(doc(beto, 'lists/l1'), { ownerUid: 'beto', title: 'x', isPublic: true, items: [] }))
+  await yes(setDoc(doc(beto, 'lists/l1'), { ownerUid: 'beto', title: 'x', isPublic: false, items: [] }))
+  await yes(setDoc(doc(beto, 'diary/beto/logs/e1'), { title: 'x', day: 1, rating: 0 }))
+  await yes(getDocs(collection(beto, 'feed')))
+  await no(deleteDoc(doc(beto, 'banned/beto')))
+  await yes(deleteDoc(doc(ana, 'banned/beto')))
+  await yes(setDoc(doc(beto, 'feed/p2'), post('beto')))
+})
+
+test('an account can find and delete everything it wrote', async () => {
+  await yes(setDoc(doc(ana, 'feed/p1'), post('ana')))
+  for (const path of ['feed/p1/comments', 'manga/w1/chapters/3/comments']) {
+    await yes(setDoc(doc(beto, `${path}/b`), comment('beto')))
+    await yes(setDoc(doc(caro, `${path}/c`), comment('caro')))
+  }
+  await yes(setDoc(doc(beto, 'users/ana/inbox/beto_follow_'), { type: 'follow', from: 'beto', name: 'B', createdAt: now() }))
+  await yes(setDoc(doc(ana, 'users/ana/following/beto'), { name: 'B', since: 1 }))
+  const comments = await yes(getDocs(query(collectionGroup(beto, 'comments'), where('uid', '==', 'beto'))))
+  const notices = await yes(getDocs(query(collectionGroup(beto, 'inbox'), where('from', '==', 'beto'))))
+  if (comments.size !== 2 || notices.size !== 1) throw new Error(`${comments.size} ${notices.size}`)
+  await no(getDocs(query(collectionGroup(beto, 'inbox'), where('from', '==', 'caro'))))
+  await no(getDocs(collectionGroup(beto, 'inbox')))
+  await no(deleteDoc(doc(caro, 'users/ana/following/beto')))
+  const batch = writeBatch(beto)
+  for (const found of [...comments.docs, ...notices.docs]) batch.delete(found.ref)
+  // More than what a person has: no limit of the rules may stop it. Some are already gone.
+  for (let i = 0; i < 190; i++) batch.delete(doc(beto, i % 2 ? `feed/gone${i}` : `manga/w${i}/reviews/beto`))
+  batch.delete(doc(beto, 'users/ana/following/beto'))
+  await yes(batch.commit())
+})
+
+test('a profile photo belongs to its owner and a moderator can remove it', async () => {
+  const photo = (size = 100) => ({ image: Bytes.fromUint8Array(new Uint8Array(size)), updatedAt: now() })
+  await yes(setDoc(doc(beto, 'avatars/beto'), photo()))
+  await no(setDoc(doc(ana, 'avatars/beto'), photo()))
+  await no(setDoc(doc(beto, 'avatars/beto'), photo(40001)))
+  await no(setDoc(doc(beto, 'avatars/beto'), { image: 'x', updatedAt: now() }))
+  await no(setDoc(doc(beto, 'avatars/beto'), { ...photo(), more: 1 }))
+  await yes(getDoc(doc(caro, 'avatars/beto')))
+  await no(getDocs(collection(caro, 'avatars')))
+  await no(deleteDoc(doc(caro, 'avatars/beto')))
+  await asAdmin('moderators/ana', { since: 1 })
+  await yes(deleteDoc(doc(ana, 'avatars/beto')))
+  await asAdmin('banned/beto', { name: 'Beto' })
+  await no(setDoc(doc(beto, 'avatars/beto'), photo()))
 })

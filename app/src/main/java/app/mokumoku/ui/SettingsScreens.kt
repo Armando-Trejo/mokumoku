@@ -2,6 +2,7 @@ package app.mokumoku.ui
 
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -46,6 +51,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.EmptyState
@@ -59,9 +65,11 @@ import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSwitch
 import app.mokumoku.theme.MokuTextField
+import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.TextAction
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.plural
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.google.firebase.FirebaseNetworkException
@@ -71,24 +79,29 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreen
+import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.system.updaterEnabled
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 @Composable
-private fun SettingsPage(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPage(title: Int, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     MokuPage(stringResource(title), onBack) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()
@@ -106,6 +119,8 @@ class MokuSettingsScreen : Screen() {
         val social = remember { Injekt.get<SocialRepository>() }
         val mode by preferences.mode.collectAsState()
         val user by social.user.collectAsStateFlow()
+        val isModerator by social.isModerator.collectAsStateFlow()
+        val pending by social.pendingReports.collectAsStateFlow()
         SettingsPage(R.string.moku_settings, navigator::pop) {
             MokuRow(
                 stringResource(R.string.moku_language),
@@ -133,7 +148,26 @@ class MokuSettingsScreen : Screen() {
                     onClick = { navigator.push(AccountScreen()) },
                 )
             }
+            if (isModerator) {
+                MokuRow(
+                    stringResource(R.string.moku_moderation),
+                    icon = MokuIcons.Flag,
+                    summary = if (pending == 0) {
+                        stringResource(R.string.moku_reports_none)
+                    } else {
+                        plural(R.string.moku_one_report, R.string.moku_many_reports, pending)
+                    },
+                    onClick = { navigator.push(ModerationScreen()) },
+                )
+            }
             BrushLine(Modifier.padding(horizontal = MokuGutter, vertical = 14.dp))
+            MokuRow(
+                stringResource(R.string.moku_privacy_and_rules),
+                icon = MokuIcons.Lock,
+                summary = stringResource(R.string.moku_privacy_and_rules_summary),
+                onClick = { navigator.push(PrivacyScreen()) },
+            )
+            if (updaterEnabled) UpdateRow()
             MokuRow(
                 stringResource(R.string.moku_other_sources),
                 icon = MokuIcons.Swap,
@@ -154,6 +188,50 @@ class MokuSettingsScreen : Screen() {
             )
         }
     }
+}
+
+/** Asks GitHub for a newer version of the app. */
+@Composable
+private fun UpdateRow() {
+    val navigator = LocalNavigator.currentOrThrow
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val isLatest = stringResource(R.string.moku_update_none)
+    val failed = stringResource(R.string.moku_error_network)
+    MokuRow(
+        stringResource(R.string.moku_update_check),
+        icon = MokuIcons.Download,
+        summary = stringResource(R.string.moku_update_version, BuildConfig.VERSION_NAME),
+        onClick = {
+            if (!busy) {
+                scope.launch {
+                    busy = true
+                    try {
+                        when (val result = AppUpdateChecker().checkForUpdate(context, forceCheck = true, autoUpdate = false)) {
+                            is GetApplicationRelease.Result.NewUpdate -> navigator.push(
+                                NewUpdateScreen(
+                                    versionName = result.release.version,
+                                    changelogInfo = result.release.info,
+                                    releaseLink = result.release.releaseLink,
+                                    downloadLink = result.release.downloadLink,
+                                ),
+                            )
+                            else -> context.toast(isLatest)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logcat(LogPriority.WARN, e) { "Update check failed" }
+                        context.toast(failed)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        },
+        trailing = { if (busy) Spinner(modifier = Modifier.size(22.dp)) },
+    )
 }
 
 class LanguageScreen : Screen() {
@@ -348,13 +426,24 @@ class AccountScreen : Screen() {
         val social = remember { Injekt.get<SocialRepository>() }
         val user by social.user.collectAsStateFlow()
         val preferences = remember { Injekt.get<MokuPreferences>() }
+        val profile by remember { Injekt.get<MokuStore>() }.profile.collectAsStateFlow()
+        val isSuspended by social.isSuspended.collectAsStateFlow()
         var askSignOut by remember { mutableStateOf(false) }
+        var askPrivate by remember { mutableStateOf(false) }
         SettingsPage(R.string.moku_account, navigator::pop) {
             val account = user
             if (account == null) {
                 SignInForm { navigator.pop() }
+            } else if (social.isDeletionPending) {
+                EmptyState(
+                    "消",
+                    stringResource(R.string.moku_delete_pending),
+                    stringResource(R.string.moku_delete_pending_text),
+                    action = stringResource(R.string.moku_delete_account),
+                    onAction = { navigator.push(DeleteAccountScreen()) },
+                )
             } else {
-                EmptyState("友", account.name.ifBlank { social.authorName }, account.email.orEmpty())
+                EmptyState("友", social.authorName.ifBlank { account.name }, account.email.orEmpty())
                 Text(
                     stringResource(R.string.moku_synced),
                     Modifier.fillMaxWidth().padding(horizontal = 36.dp),
@@ -362,18 +451,37 @@ class AccountScreen : Screen() {
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
+                if (isSuspended) {
+                    Text(
+                        stringResource(R.string.moku_suspended_text),
+                        Modifier.fillMaxWidth().padding(start = 36.dp, end = 36.dp, top = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.error,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 Spacer(Modifier.height(18.dp))
                 val isShared by preferences.shareDiary.collectAsState()
+                val isPrivate = profile.isPrivate
                 MokuRow(
-                    stringResource(R.string.moku_share_diary),
-                    icon = MokuIcons.Globe,
-                    summary = stringResource(R.string.moku_share_diary_summary),
-                    onClick = { social.setSharing(!isShared) },
-                    trailing = { MokuSwitch(isShared, social::setSharing) },
+                    stringResource(R.string.moku_private_diary),
+                    icon = MokuIcons.Lock,
+                    summary = stringResource(if (isPrivate) R.string.moku_private_diary_on else R.string.moku_private_diary_off),
+                    onClick = { if (isPrivate) social.setPrivate(false) else askPrivate = true },
+                    trailing = { MokuSwitch(isPrivate, { if (it) askPrivate = true else social.setPrivate(false) }) },
                 )
+                if (!isPrivate) {
+                    MokuRow(
+                        stringResource(R.string.moku_share_diary),
+                        icon = MokuIcons.Globe,
+                        summary = stringResource(R.string.moku_share_diary_summary),
+                        onClick = { social.setSharing(!isShared) },
+                        trailing = { MokuSwitch(isShared, social::setSharing) },
+                    )
+                }
                 MokuRow(
                     stringResource(R.string.moku_blocked_people),
-                    icon = MokuIcons.Lock,
+                    icon = MokuIcons.People,
                     onClick = { navigator.push(BlockedScreen()) },
                 )
                 Spacer(Modifier.height(18.dp))
@@ -383,7 +491,24 @@ class AccountScreen : Screen() {
                     Modifier.fillMaxWidth().padding(horizontal = MokuGutter),
                     filled = false,
                 )
+                TextAction(
+                    stringResource(R.string.moku_delete_account),
+                    { navigator.push(DeleteAccountScreen()) },
+                    Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp),
+                )
             }
+        }
+        if (askPrivate) {
+            MokuDialog(
+                stringResource(R.string.moku_private_diary),
+                stringResource(R.string.moku_private_diary_text),
+                stringResource(R.string.moku_private_diary_confirm),
+                {
+                    askPrivate = false
+                    social.setPrivate(true)
+                },
+                { askPrivate = false },
+            )
         }
         if (askSignOut) {
             MokuDialog(
@@ -483,6 +608,16 @@ class AccountScreen : Screen() {
                 busy = busy,
                 enabled = email.contains('@') && password.length >= 6 && (!isNew || name.isNotBlank()),
             )
+            if (isNew || social.cloud.hasGoogle) {
+                val navigator = LocalNavigator.currentOrThrow
+                Text(
+                    stringResource(R.string.moku_accept_rules),
+                    Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { navigator.push(PrivacyScreen()) }
+                        .padding(vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
             TextAction(
                 stringResource(if (isNew) R.string.moku_have_account else R.string.moku_need_account),
                 {
@@ -506,13 +641,13 @@ class AccountScreen : Screen() {
             }
         }
     }
+}
 
-    private fun Exception.message(): Int = when (this) {
-        is FirebaseAuthWeakPasswordException -> R.string.moku_error_weak_password
-        is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException -> R.string.moku_error_credentials
-        is FirebaseAuthUserCollisionException -> R.string.moku_error_email_used
-        is FirebaseNetworkException -> R.string.moku_error_network
-        is FirebaseTooManyRequestsException -> R.string.moku_error_too_many
-        else -> R.string.moku_error_account
-    }
+internal fun Exception.message(): Int = when (this) {
+    is FirebaseAuthWeakPasswordException -> R.string.moku_error_weak_password
+    is FirebaseAuthInvalidCredentialsException, is FirebaseAuthInvalidUserException -> R.string.moku_error_credentials
+    is FirebaseAuthUserCollisionException -> R.string.moku_error_email_used
+    is FirebaseNetworkException -> R.string.moku_error_network
+    is FirebaseTooManyRequestsException -> R.string.moku_error_too_many
+    else -> R.string.moku_error_account
 }

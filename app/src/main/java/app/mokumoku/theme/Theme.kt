@@ -73,6 +73,15 @@ fun MokuTheme(content: @Composable () -> Unit) {
     }
 }
 
+/** Night colours in any mode, for what is drawn on a black screen. */
+@Composable
+fun NightTheme(content: @Composable () -> Unit) {
+    val tokens = MokuTokens(texture = moku.texture)
+    CompositionLocalProvider(LocalMoku provides tokens) {
+        MaterialTheme(colorScheme = remember { mokuColorScheme(MokuMode.OLED, 0) }, content = content)
+    }
+}
+
 val moku: MokuTokens
     @Composable get() = LocalMoku.current
 

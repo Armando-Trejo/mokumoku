@@ -181,7 +181,7 @@ fun Conversation(
                         social.deleteComment(comment)
                         replace(comment, null)
                     },
-                    onReport = { social.report(comment) },
+                    onReport = { social.report(comment, it) },
                     onBlock = {
                         social.block(Friend(comment.uid, comment.author))
                         comments = comments.orEmpty().filterNot { it.uid == comment.uid }
@@ -249,7 +249,7 @@ private fun CommentRow(
     onLike: () -> Unit,
     onReply: () -> Unit,
     onDelete: () -> Unit,
-    onReport: () -> Unit,
+    onReport: (String) -> Unit,
     onBlock: () -> Unit,
 ) {
     val name = comment.author.ifBlank { stringResource(R.string.moku_reader) }
@@ -264,7 +264,7 @@ private fun CommentRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val open = if (onPerson != null) Modifier.clickable(role = Role.Button, onClick = onPerson) else Modifier
-        Seal(name.take(1).uppercase(), open, size = if (comment.replyTo != null) 30.dp else 36.dp)
+        Avatar(comment.uid, name, open, size = if (comment.replyTo != null) 30.dp else 36.dp)
         Column(Modifier.weight(1f)) {
             Row(open, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
