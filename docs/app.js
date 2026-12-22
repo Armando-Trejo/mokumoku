@@ -174,6 +174,9 @@
     var i = Math.min(scenes.length - 1, Math.max(0, Math.floor(p * scenes.length)));
     // La primera escena es papel, como la portada; al pasar a la segunda cae la noche.
     story.classList.toggle('day', i === 0);
+    // Sobre los fondos de la app, la cabecera toma el que esté elegido.
+    var on = look.getBoundingClientRect(), over = on.top <= 34 && on.bottom > 34;
+    ['--paper', '--ink'].forEach(function (c) { if (over) bar.style.setProperty(c, look.style.getPropertyValue(c)); else bar.style.removeProperty(c); });
     bar.classList.toggle('dark', dark.some(function (s) {
       var q = s.getBoundingClientRect(), night = s === story ? i > 0 : s !== look || look.dataset.dark === 'yes';
       return night && q.top <= 34 && q.bottom > 34;

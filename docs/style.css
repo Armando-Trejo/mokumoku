@@ -69,7 +69,7 @@ a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; 
 @media (max-width: 480px) { .hero .btn { width: 100%; } }
 @media (max-width: 959px) and (max-height: 700px) and (orientation: portrait) {
   .hero .wrap { padding-top: calc(var(--bar) + 34svh); padding-bottom: 28px; gap: 20px; }
-  .js .scene .phone.phone { height: 57svh; }
+  .js .scene .phone.phone { top: calc(var(--bar) + 16px); height: 55svh; border-radius: 16px; }
   .js .scene .say.say { top: calc(var(--bar) + 61svh); }
 }
 html:not(.js) .hero { min-height: 0; }
@@ -132,7 +132,7 @@ html:not(.js) .look { display: none; }
 /* Temas */
 .look { padding: clamp(96px, 13vw, 180px) 0; background: var(--paper); color: var(--ink); transition: background .6s, color .6s; overflow: hidden; }
 .look .wrap { display: grid; gap: 40px; justify-items: center; text-align: center; }
-.look p { color: var(--soft); max-width: 26em; margin-top: 18px; font-size: 20px; }
+.look p { color: var(--soft); max-width: 26em; margin: 18px auto 0; font-size: 20px; }
 .swatches { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .swatches button { appearance: none; border: 0; padding: 6px; width: 84px; background: none; color: inherit; font: 600 14px/1.2 Urbanist, sans-serif; cursor: pointer; display: grid; justify-items: center; gap: 8px; }
 .swatches i { width: 52px; height: 52px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--ink) 40%, var(--paper)); background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); transition: transform .35s var(--ease), box-shadow .35s; }
