@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -132,7 +135,15 @@ data object PerfilTab : Tab {
         var isEditing by remember { mutableStateOf(false) }
         var favoriteSlot by remember { mutableStateOf<Int?>(null) }
         var isPickingBanner by remember { mutableStateOf(false) }
-        val isPastHeader by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+        val clock = WindowInsets.statusBars.getTop(LocalDensity.current)
+        // The wavy edge of the header hands over to the solid band before it reaches the clock.
+        val isPastHeader by remember(clock) {
+            derivedStateOf {
+                val header = list.layoutInfo.visibleItemsInfo.firstOrNull()
+                list.firstVisibleItemIndex > 0 ||
+                    (header != null && header.index == 0 && header.offset + header.size < clock * 5 / 2)
+            }
+        }
         StatusBarArt.Effect(!isPastHeader)
         LaunchedEffect(Unit) { toTop.receiveAsFlow().collect { list.animateScrollToItem(0) } }
 

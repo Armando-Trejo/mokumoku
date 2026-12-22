@@ -104,7 +104,7 @@ class MokuPreferences(
             readerPreferences.colorFilterMode.set(FILTER_MULTIPLY)
             readerPreferences.colorFilterValue.set(MokuPaper.paperArgb(warmth.get()))
             readerPreferences.colorFilter.set(true)
-            readerPreferences.showPageNumber.set(true)
+            readerPreferences.showPageNumber.set(false)
         } else {
             readerPreferences.colorFilter.set(false)
             readerPreferences.colorFilterMode.set(FILTER_DEFAULT)

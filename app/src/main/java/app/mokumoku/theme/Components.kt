@@ -53,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -620,6 +621,11 @@ fun MokuSheet(
         // A tall sheet stops below the clock.
         modifier = Modifier.statusBarsPadding(),
         contentWindowInsets = { WindowInsets(0) },
+        // White clock and icons: the area behind is dimmed in every mode.
+        properties = ModalBottomSheetProperties(
+            isAppearanceLightStatusBars = false,
+            isAppearanceLightNavigationBars = !moku.isDark,
+        ),
         dragHandle = {
             Box(Modifier.padding(top = 12.dp, bottom = 8.dp).size(38.dp, 4.dp).clip(CircleShape).background(colors.outline))
         },

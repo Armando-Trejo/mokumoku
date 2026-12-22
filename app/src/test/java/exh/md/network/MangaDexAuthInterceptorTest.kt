@@ -57,7 +57,7 @@ class MangaDexAuthInterceptorTest {
         tokenRequests shouldBe 1
         val userAgent = lastTokenRequest?.header("User-Agent")
         userAgent shouldBe MangaDexUserAgentInterceptor.defaultUserAgent()
-        userAgent!!.startsWith("Tachiyomi ") shouldBe true
+        userAgent!!.startsWith("MokuMoku ") shouldBe true
     }
 
     @Test

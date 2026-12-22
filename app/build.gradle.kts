@@ -141,6 +141,8 @@ android {
 
     packaging {
         jniLibs {
+            // MOKU: compressed native libraries, the download is about 7 MB lighter
+            useLegacyPackaging = true
             keepDebugSymbols += listOf(
                 "libandroidx.graphics.path",
                 "libarchive-jni",

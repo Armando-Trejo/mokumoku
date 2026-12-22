@@ -286,7 +286,8 @@ fun ReaderAppBars(
                     dualPageSplitEnabled = dualPageSplitEnabled,
                     doublePages = doublePages,
                     onClickChapterList = onClickChapterList,
-                    onClickWebView = onOpenInWebView,
+                    // MOKU: no technical shortcuts in the reader
+                    onClickWebView = null,
                     onClickBrowser = onOpenInBrowser,
                     onClickShare = onShare,
                     onClickPageLayout = onClickPageLayout,

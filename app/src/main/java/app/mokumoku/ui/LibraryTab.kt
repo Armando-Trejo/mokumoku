@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -150,6 +151,8 @@ data object BibliotecaTab : Tab {
                 ) {
                     Shelf.entries.forEach { MokuChip(stringResource(it.label()), state.shelf == it, { model.select(it) }) }
                 }
+                // On a short screen the button must stay above the bar.
+                val emptyTop = if (LocalConfiguration.current.screenHeightDp < 720) 0.dp else 72.dp
                 LazyVerticalGrid(
                     GridCells.Adaptive(104.dp),
                     Modifier.fillMaxSize(),
@@ -167,7 +170,7 @@ data object BibliotecaTab : Tab {
                                     "読",
                                     stringResource(R.string.moku_library_empty_title),
                                     stringResource(R.string.moku_library_empty_text),
-                                    Modifier.padding(top = 72.dp),
+                                    Modifier.padding(top = emptyTop),
                                     action = stringResource(R.string.moku_search_manga),
                                     onAction = { navigator.push(SearchScreen()) },
                                 )
@@ -176,7 +179,7 @@ data object BibliotecaTab : Tab {
                                     "間",
                                     stringResource(R.string.moku_shelf_empty_title),
                                     stringResource(state.shelf.emptyText()),
-                                    Modifier.padding(top = 72.dp),
+                                    Modifier.padding(top = emptyTop),
                                 )
                             }
                         }

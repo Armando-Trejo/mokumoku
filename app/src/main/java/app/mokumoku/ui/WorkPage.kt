@@ -366,8 +366,13 @@ private fun WorkBar(
     Box(Modifier.fillMaxWidth()) {
         if (!isCompact) {
             Box(
-                Modifier.fillMaxWidth().height(120.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .5f), Color.Transparent))),
+                Modifier.fillMaxWidth().height(150.dp).background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .78f),
+                        .55f to Color.Black.copy(alpha = .5f),
+                        1f to Color.Transparent,
+                    ),
+                ),
             )
         }
         AnimatedVisibility(isCompact, enter = fadeIn(), exit = fadeOut()) {

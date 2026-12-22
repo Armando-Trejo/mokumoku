@@ -196,9 +196,11 @@ data object InicioTab : Tab {
         Box {
             // Keeps the clock and the buttons legible over any art.
             Box(
-                Modifier.fillMaxWidth().height(130.dp).background(
+                Modifier.fillMaxWidth().height(150.dp).background(
                     Brush.verticalGradient(
-                        listOf(if (overImage) Color.Black.copy(alpha = .55f) else colors.background, Color.Transparent),
+                        0f to if (overImage) Color.Black.copy(alpha = .78f) else colors.background,
+                        .55f to if (overImage) Color.Black.copy(alpha = .5f) else colors.background.copy(alpha = .7f),
+                        1f to Color.Transparent,
                     ),
                 ),
             )
