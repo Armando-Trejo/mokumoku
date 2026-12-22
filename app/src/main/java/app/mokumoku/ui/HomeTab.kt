@@ -137,6 +137,7 @@ data object InicioTab : Tab {
         val feed by remember { Injekt.get<MokuStore>() }.feed.collectAsStateFlow()
         val navigator = LocalNavigator.currentOrThrow
         val list = rememberLazyListState()
+        val askNotices = rememberNoticePermission()
         var showModes by rememberSaveable { mutableStateOf(false) }
 
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -155,7 +156,10 @@ data object InicioTab : Tab {
                                 heroHeight,
                                 parallax = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset * .35f else 0f },
                                 onOpen = { navigator.push(MangaScreen(it, fromSource = true)) },
-                                onSave = model::toggleSaved,
+                                onSave = {
+                                    if (it !in state.saved) askNotices()
+                                    model.toggleSaved(it)
+                                },
                             )
                             state.isLoading -> Box(Modifier.fillMaxWidth().height(heroHeight).skeleton(0.dp))
                             else -> Box(Modifier.fillMaxWidth().heightIn(min = maxHeight * .8f), Alignment.Center) {
@@ -181,6 +185,9 @@ data object InicioTab : Tab {
                             }
                         }
                     }
+                    if (state.arrived.isNotEmpty()) {
+                        item("arrived") { Rail(stringResource(R.string.moku_arrived), "着", state.arrived, false) }
+                    }
                     if (!state.isEmpty || state.isLoading) {
                         item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
                         item("explore") { ExploreSection() }
@@ -191,6 +198,7 @@ data object InicioTab : Tab {
                         item("popular") {
                             Rail(stringResource(R.string.moku_most_read), "人", state.popularRest, state.isLoading)
                         }
+                        item("free") { Rail(stringResource(R.string.moku_free_comics), "自", state.free, false) }
                         item("rising") { Rail(stringResource(R.string.moku_rising), "新", state.rising, state.isLoading) }
                     }
                 }

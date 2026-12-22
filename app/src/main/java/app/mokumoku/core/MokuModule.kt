@@ -7,7 +7,9 @@ import app.mokumoku.data.Cloud
 import app.mokumoku.data.Discovery
 import app.mokumoku.data.LibrarySync
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.SourceSwitcher
@@ -19,6 +21,7 @@ import uy.kohesive.injekt.api.get
 class MokuModule(private val app: Application) : InjektModule {
     override fun InjektRegistrar.registerInjectables() {
         addSingletonFactory { MokuPreferences(get(), get(), get()) }
+        addSingletonFactory { NewChapters(get(), get()) }
         addSingletonFactory { MokuStore(app, get()) }
         addSingletonFactory { Cloud(app) }
         addSingletonFactory { Avatars(app, get()) }
@@ -28,6 +31,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { SocialRepository(get(), get(), get()) }
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
+        addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     }

@@ -2,7 +2,7 @@
 
 Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
 
-- **Lee desde el primer minuto.** El catálogo de MangaDex viene integrado: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
+- **Lee desde el primer minuto.** El catálogo de MangaDex y cómics con licencia libre vienen integrados: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
 - **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
 - **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil, en una reseña o como tu foto.
 - **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
@@ -13,6 +13,17 @@ Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
 ## Instalar
 
 Descarga `MokuMoku-….apk` desde [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y ábrelo en tu teléfono (Android 8 o posterior). El archivo sin nombre de procesador sirve en todos; los demás pesan menos. La app avisa cuando hay una versión nueva.
+
+### Agregar más fuentes
+
+No hace falta: MangaDex y los cómics libres ya vienen listos. Si usas un repositorio de fuentes compatible con Mihon:
+
+1. **Con su botón.** Si la página del repositorio tiene un enlace de «agregar», tócalo en tu teléfono y elige MokuMoku.
+2. **Con su dirección.** Cópiala y, en la bienvenida o en Ajustes → Otras fuentes, toca «Pegar la dirección».
+
+Después toca «Activar todas». MokuMoku instala lo que ese repositorio tenga en tu idioma, sin pedirte permiso por cada fuente, y omite las de adultos.
+
+Los repositorios son de terceros. MokuMoku no incluye ni recomienda ninguno: agrega solo los que conozcas y que tengan permiso para publicar lo que ofrecen.
 
 [Aviso de privacidad](PRIVACIDAD.md) · [Reglas de la comunidad](REGLAS.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
 
@@ -57,7 +68,7 @@ Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebas
 | Carpeta | Contenido |
 |---|---|
 | `app/src/main/java/app/mokumoku/theme` | Modos, tipografía, iconos y componentes |
-| `app/src/main/java/app/mokumoku/source` | MangaDex y cambio de fuente |
+| `app/src/main/java/app/mokumoku/source` | MangaDex, cómics libres y cambio de fuente |
 | `app/src/main/java/app/mokumoku/data` | Biblioteca, diario, reseñas y sincronización |
 | `app/src/main/java/app/mokumoku/ui` | Pantallas |
 | `app/src/main/java/app/mokumoku/reader` | Recorte de viñetas, comentarios y reseñas en el lector |
@@ -71,5 +82,7 @@ Construido sobre [Komikku](https://github.com/komikku-app/komikku), que parte de
 Copyright 2015 Javier Tomás y quienes colaboran en Mihon, TachiyomiSY y Komikku. Cambios de MokuMoku: 2026.
 
 Licencia Apache 2.0. El texto completo está en [LICENSE](LICENSE).
+
+Cómics libres incluidos, de [David Revoy](https://www.peppercarrot.com) y sin cambios: «Pepper & Carrot» ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) y «MiniFantasyTheater» ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Cada episodio lleva el crédito de quien lo tradujo.
 
 Tipografías Urbanist y Azeret Mono, con licencia SIL Open Font.

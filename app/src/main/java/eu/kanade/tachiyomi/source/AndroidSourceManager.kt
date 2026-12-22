@@ -3,6 +3,7 @@
 package eu.kanade.tachiyomi.source
 
 import android.content.Context
+import app.mokumoku.source.FreeComics
 import app.mokumoku.source.MangaDexNative
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -83,11 +84,12 @@ class AndroidSourceManager(
 
     // MOKU -->
     private val mangaDexNative = MangaDexNative()
+    private val freeComics = FreeComics()
     // MOKU <--
 
     init {
         scope.launch {
-            extensionManager.installedExtensionsFlow
+            extensionManager.loadedExtensionsFlow // MOKU: once they are loaded
                 // SY -->
                 .combine(exhPreferences.enableExhentai.changes()) { extensions, enableExhentai ->
                     extensions to enableExhentai
@@ -126,9 +128,11 @@ class AndroidSourceManager(
                         // SY -->
                         put(MERGED_SOURCE_ID, MergedSource())
                         // SY <--
-                        // MOKU: the built-in catalogue is always there, nothing to install
+                        // MOKU: the built-in catalogues are always there, nothing to install
                         put(mangaDexNative.id, mangaDexNative)
                         registerStubSource(StubSource.from(mangaDexNative))
+                        put(freeComics.id, freeComics)
+                        registerStubSource(StubSource.from(freeComics))
                     }
 
                     extensions.forEach { extension ->

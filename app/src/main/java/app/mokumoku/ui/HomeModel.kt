@@ -5,8 +5,10 @@ import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import app.mokumoku.data.Discovery
+import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkOpener
+import app.mokumoku.source.FreeComics
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -59,6 +61,10 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         /** Title of the last read work and what resembles it. */
         val because: Pair<String, List<Manga>>? = null,
         val saved: Set<Long> = emptySet(),
+        /** Saved works with chapters that arrived since they were last opened. */
+        val arrived: List<Manga> = emptyList(),
+        /** Comics with a free licence, always there. */
+        val free: List<Manga> = emptyList(),
     ) {
         /** What was left half read first, then what everyone is reading. */
         val hero: List<HeroItem> = (
@@ -101,6 +107,18 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             Injekt.get<GetLibraryManga>().subscribe().map { all -> all.map { it.id }.toSet() }.distinctUntilChanged()
                 .collectLatest { ids -> mutableState.update { it.copy(saved = ids) } }
+        }
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            Injekt.get<NewChapters>().worksFlow.distinctUntilChanged().collectLatest { ids ->
+                val works = ids.mapNotNull { getManga.await(it) }.filter { it.favorite }
+                mutableState.update { it.copy(arrived = works) }
+            }
+        }
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            sourceManager.isInitialized.first { it }
+            val comics = sourceManager.get(FreeComics.ID) as? FreeComics ?: return@launch
+            val works = opener.save(comics.works(), FreeComics.ID)
+            mutableState.update { it.copy(free = works) }
         }
         screenModelScope.launch {
             preferences.languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }

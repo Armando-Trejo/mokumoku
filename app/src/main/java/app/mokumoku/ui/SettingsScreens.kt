@@ -55,6 +55,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
@@ -90,7 +91,6 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
-import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreen
 import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
@@ -193,7 +193,7 @@ class MokuSettingsScreen : Screen() {
                 stringResource(R.string.moku_other_sources),
                 icon = MokuIcons.Swap,
                 summary = stringResource(R.string.moku_other_sources_summary),
-                onClick = { navigator.push(ExtensionsScreen()) },
+                onClick = { navigator.push(SourcesScreen()) },
             )
             MokuRow(
                 stringResource(R.string.moku_advanced),
@@ -420,10 +420,17 @@ class AccountScreen : Screen() {
         val isSuspended by social.isSuspended.collectAsStateFlow()
         var askSignOut by remember { mutableStateOf(false) }
         var askPrivate by remember { mutableStateOf(false) }
+        val isNamePending by social.cloud.isNamePending.collectAsStateFlow()
         SettingsPage(R.string.moku_account, navigator::pop) {
             val account = user
             if (account == null) {
-                SignInForm { navigator.pop() }
+                SignInForm { if (!social.cloud.isNamePending.value) navigator.pop() }
+            } else if (isNamePending) {
+                PublicNameForm(profile.name.ifBlank { account.name }) { name ->
+                    social.cloud.nameChosen()
+                    social.saveProfile { it.copy(name = name) }
+                    navigator.pop()
+                }
             } else if (social.isDeletionPending) {
                 EmptyState(
                     "消",
@@ -510,6 +517,28 @@ class AccountScreen : Screen() {
                     social.cloud.signOut()
                 },
                 { askSignOut = false },
+            )
+        }
+    }
+
+    /** After entering with Google for the first time. */
+    @Composable
+    private fun PublicNameForm(suggested: String, onDone: (String) -> Unit) {
+        var name by rememberSaveable { mutableStateOf(suggested) }
+        Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.moku_public_name), style = MaterialTheme.typography.displaySmall)
+            Text(
+                stringResource(R.string.moku_public_name_text),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
+            MokuPill(
+                stringResource(R.string.moku_done),
+                { onDone(name.trim()) },
+                Modifier.fillMaxWidth(),
+                enabled = name.isNotBlank(),
             )
         }
     }
@@ -648,5 +677,6 @@ internal fun Exception.message(): Int = when (this) {
     is FirebaseAuthUserCollisionException -> R.string.moku_error_email_used
     is FirebaseNetworkException -> R.string.moku_error_network
     is FirebaseTooManyRequestsException -> R.string.moku_error_too_many
+    is GetCredentialException -> R.string.moku_error_google
     else -> R.string.moku_error_account
 }

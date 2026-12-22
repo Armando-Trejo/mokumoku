@@ -1,5 +1,7 @@
 package app.mokumoku.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,17 +14,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.SaverImages
+import app.mokumoku.data.ChapterNotices
+import app.mokumoku.data.NewChapters
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuRow
+import app.mokumoku.theme.TextAction
 import app.mokumoku.theme.colors
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -77,6 +87,7 @@ fun DataChoices() {
         MokuChip(stringResource(R.string.moku_wifi_and_mobile), isMobile, { onChange(true) })
     }
 
+    ChapterNoticesChoice()
     DataGroup(R.string.moku_downloads, R.string.moku_downloads_summary) {
         network(!isWifiOnly) {
             downloads.downloadOnlyOverWifi.set(!it)
@@ -104,6 +115,45 @@ fun DataChoices() {
     }
     DataGroup(R.string.moku_saver, R.string.moku_saver_summary) {
         SaverImages.entries.forEach { MokuChip(stringResource(it.label), saver == it, { preferences.saverImages.set(it) }) }
+    }
+}
+
+@Composable
+private fun ChapterNoticesChoice() {
+    val context = LocalContext.current
+    val newChapters = remember { Injekt.get<NewChapters>() }
+    var notices by remember { mutableStateOf(newChapters.notices) }
+    var isBlocked by remember { mutableStateOf(false) }
+    val askPermission = rememberNoticePermission()
+    // Also after coming back from the settings of the phone.
+    LifecycleResumeEffect(Unit) {
+        isBlocked = !NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose {}
+    }
+    DataGroup(R.string.moku_chapter_notices, R.string.moku_chapter_notices_summary) {
+        ChapterNotices.entries.forEach {
+            val label = when (it) {
+                ChapterNotices.OFF -> R.string.moku_off
+                ChapterNotices.WIFI -> R.string.moku_wifi_only
+                ChapterNotices.ANY -> R.string.moku_wifi_and_mobile
+            }
+            MokuChip(stringResource(label), notices == it, {
+                notices = it
+                newChapters.setNotices(context, it)
+                if (it != ChapterNotices.OFF) askPermission()
+            })
+        }
+    }
+    AnimatedVisibility(isBlocked && notices != ChapterNotices.OFF) {
+        TextAction(
+            stringResource(R.string.moku_notices_blocked),
+            {
+                context.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            },
+            Modifier.padding(horizontal = MokuGutter),
+        )
     }
 }
 

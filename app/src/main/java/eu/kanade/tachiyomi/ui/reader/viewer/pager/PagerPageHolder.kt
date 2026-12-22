@@ -215,7 +215,9 @@ class PagerPageHolder(
                         minimumScaleType = viewer.config.imageScaleType,
                         cropBorders = viewer.config.imageCropBorders,
                         zoomStartPosition = viewer.config.imageZoomType,
-                        landscapeZoom = viewer.config.landscapeZoom,
+                        // MOKU: their wide pages are titles and credits, read whole
+                        landscapeZoom = viewer.config.landscapeZoom &&
+                            viewer.activity.viewModel.manga?.source != app.mokumoku.source.FreeComics.ID,
                         // KMK -->
                         disableZoomIn = viewer.config.disableZoomIn,
                         doubleTapZoom = viewer.config.doubleTapZoom,

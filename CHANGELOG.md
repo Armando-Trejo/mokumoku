@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.3.1
+
+- Entra con tu cuenta de Google con un toque y elige el nombre que ven los demás.
+- Avisos de capítulo nuevo de lo que tienes en tu biblioteca. MokuMoku revisa cada 12 horas con Wi‑Fi; cámbialo en Ajustes → Datos y descargas.
+- «Llegó algo nuevo» en Inicio y una marca en Biblioteca, hasta que abras la obra.
+- Cómics libres listos para leer en español: «Pepper & Carrot» y «MiniFantasyTheater», de David Revoy.
+- Si usas un repositorio de fuentes, actívalo completo con un botón: toca su enlace de «agregar» o pega su dirección, en la bienvenida o en Ajustes.
+- Tus favoritos, listas y reseñas también pueden ser de lo que ya leíste en otras fuentes, no solo del catálogo.
+- Corrige el arranque: con muchas fuentes activas la app se quedaba en negro. Además, abrirla ya no espera cinco segundos de más.
+
 ## 1.3.0
 
 - La búsqueda muestra primero lo más leído, con palabras sencillas, errores de dedo, otro idioma o el nombre del autor.

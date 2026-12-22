@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.core.StartGuard
+import app.mokumoku.data.NewChapters
 import app.mokumoku.data.ReadingStatus
 import app.mokumoku.data.status
 import app.mokumoku.theme.Cover
@@ -87,7 +88,7 @@ enum class Shelf { ALL, READING, PENDING, FINISHED, DOWNLOADED }
 
 class LibraryModel : StateScreenModel<LibraryModel.State>(State()) {
     @Immutable
-    data class Item(val entry: LibraryManga, val status: ReadingStatus, val downloads: Int)
+    data class Item(val entry: LibraryManga, val status: ReadingStatus, val downloads: Int, val isNew: Boolean)
 
     @Immutable
     data class State(val isLoading: Boolean = true, val shelf: Shelf = Shelf.ALL, val items: List<Item> = emptyList()) {
@@ -103,10 +104,14 @@ class LibraryModel : StateScreenModel<LibraryModel.State>(State()) {
     init {
         val downloads: DownloadManager = Injekt.get()
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            combine(Injekt.get<GetLibraryManga>().subscribe(), Injekt.get<DownloadCache>().changes) { all, _ -> all }
-                .collectLatest { all ->
+            combine(
+                Injekt.get<GetLibraryManga>().subscribe(),
+                Injekt.get<NewChapters>().worksFlow,
+                Injekt.get<DownloadCache>().changes,
+            ) { all, arrived, _ -> all to arrived }
+                .collectLatest { (all, arrived) ->
                     val items = all.sortedByDescending { maxOf(it.lastRead, it.manga.dateAdded) }
-                        .map { Item(it, it.status(), downloads.getDownloadCount(it.manga)) }
+                        .map { Item(it, it.status(), downloads.getDownloadCount(it.manga), it.id in arrived) }
                     mutableState.update { it.copy(isLoading = false, items = items) }
                 }
         }
@@ -203,7 +208,12 @@ data object BibliotecaTab : Tab {
             ReadingProgress(if (total > 0) item.entry.readCount.toFloat() / total else 0f)
             Spacer(Modifier.height(7.dp))
             Text(manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Tag(if (total > 0) "${item.entry.readCount}/$total" else stringResource(item.status.label()))
+            val progress = if (total > 0) "${item.entry.readCount}/$total" else stringResource(item.status.label())
+            if (item.isNew) {
+                Tag("${stringResource(R.string.moku_new)} · $progress", color = colors.primary)
+            } else {
+                Tag(progress)
+            }
         }
     }
 }

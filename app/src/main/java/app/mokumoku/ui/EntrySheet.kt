@@ -75,7 +75,9 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -233,18 +235,25 @@ fun EntrySheet(
     }
 }
 
-/** Looks for a work in the library first and then in the catalogue. */
+/** How many of the works read without saving them are offered. */
+private const val RECENT = 40
+
+/** Looks for a work in what the person already saved, read or reviewed, and then in the catalogue. */
 @Composable
 fun WorkPickerSheet(title: String, onPick: (WorkRef) -> Unit, onDismiss: () -> Unit) {
     val canonical = remember { Injekt.get<CanonicalResolver>() }
+    val store = remember { Injekt.get<MokuStore>() }
     var query by rememberSaveable { mutableStateOf("") }
     var library by remember { mutableStateOf<List<WorkRef>>(emptyList()) }
     var found by remember { mutableStateOf<List<WorkRef>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        library = Injekt.get<GetLibraryManga>().await().sortedByDescending { it.lastRead }
-            .map { it.manga.toWorkRef(canonical.peek(it.manga)) }
+        val getManga = Injekt.get<GetManga>()
+        val saved = Injekt.get<GetLibraryManga>().await().sortedByDescending { it.lastRead }.map { it.manga }
+        val read = Injekt.get<GetHistory>().subscribe("", null, null, null).first()
+            .map { it.mangaId }.distinct().take(RECENT).mapNotNull { getManga.await(it) }
+        library = (saved + read).map { it.toWorkRef(canonical.peek(it)) } + store.diary.value.map { it.work }
     }
     LaunchedEffect(query) {
         found = emptyList()

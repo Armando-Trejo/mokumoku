@@ -114,8 +114,33 @@ class Cloud(private val context: Application) {
         requireAuth().signInWithEmailAndPassword(email, password).result()
     }
 
+    private val _isNamePending = MutableStateFlow(false)
+
+    /** The account was just created with Google: the person has not chosen the name others see. */
+    val isNamePending = _isNamePending.asStateFlow()
+
+    /** From before Google answers until the name is chosen: meanwhile no profile is published. */
+    @Volatile
+    var holdsProfile = false
+        private set
+
+    fun nameChosen() {
+        _isNamePending.value = false
+        holdsProfile = false
+    }
+
     suspend fun signInWithGoogle(activity: Context) {
-        requireAuth().signInWithCredential(googleCredential(activity)).result()
+        val credential = googleCredential(activity)
+        // The form goes away as soon as there is an account, and must not take this with it.
+        withContext(NonCancellable) {
+            holdsProfile = true
+            try {
+                val result = requireAuth().signInWithCredential(credential).result()
+                _isNamePending.value = result.additionalUserInfo?.isNewUser == true
+            } finally {
+                holdsProfile = _isNamePending.value
+            }
+        }
     }
 
     /** What has to be asked again before deleting the account. */
@@ -156,12 +181,18 @@ class Cloud(private val context: Application) {
 
     fun signOut() {
         newName = ""
+        nameChosen()
         auth?.signOut()
     }
 
     private fun requireAuth() = auth ?: error("Accounts are not available in this build")
 
-    private fun FirebaseUser.toCloudUser() = CloudUser(uid, displayName.orEmpty().ifEmpty { newName }, email)
+    private fun FirebaseUser.toCloudUser(): CloudUser {
+        val name = displayName.orEmpty().ifEmpty { newName }
+        // Google gives the full name, which nobody asked to publish: only the first one is suggested.
+        val hasGoogleName = providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+        return CloudUser(uid, if (hasGoogleName) name.trim().substringBefore(' ') else name, email)
+    }
 
     // endregion
 

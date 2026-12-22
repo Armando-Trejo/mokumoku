@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -161,9 +162,10 @@ internal object ExtensionLoader {
 
         val privateExtPkgs = getPrivateExtensionDir(context)
             .listFiles()
-            ?.asSequence()
             ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
+            // MOKU: several files at a time, and each one only once. As a sequence every file was read again for
+            // each extension: 65 of them froze the start
+            ?.mapParallel {
                 // Just in case, since Android 14+ requires them to be read-only
                 if (it.canWrite()) {
                     it.setReadOnly()
@@ -173,9 +175,10 @@ internal object ExtensionLoader {
                 pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
                     ?.apply { applicationInfo!!.fixBasePaths(path) }
             }
+            ?.filterNotNull()
             ?.filter { isPackageAnExtension(it) }
             ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-            ?: emptySequence()
+            .orEmpty()
 
         val extPkgs = (sharedExtPkgs + privateExtPkgs)
             // Remove duplicates. Shared takes priority than private by default
@@ -196,7 +199,8 @@ internal object ExtensionLoader {
             val extStores = getExtensionStores.get()
             // KMK <--
             val deferred = extPkgs.map {
-                async {
+                // MOKU: on several threads
+                async(Dispatchers.Default) {
                     loadExtension(
                         context,
                         it,
@@ -209,6 +213,12 @@ internal object ExtensionLoader {
             deferred.awaitAll()
         }
     }
+
+    // MOKU -->
+    private fun <T, R> List<T>.mapParallel(transform: (T) -> R): List<R> = runBlocking {
+        map { async(Dispatchers.Default) { transform(it) } }.awaitAll()
+    }
+    // MOKU <--
 
     /**
      * Attempts to load an extension from the given package name. It checks if the extension

@@ -8,11 +8,13 @@ Todo se queda en tu teléfono: biblioteca, avance, diario, listas, viñetas y b�
 
 ## Con cuenta
 
-La cuenta es opcional. Si la creas, se guarda en Firebase, un servicio de Google:
+La cuenta es opcional y puedes crearla con correo y contraseña o con Google. Con Google, MokuMoku recibe tu nombre, tu correo y la dirección de tu foto de Google; no recibe tu contraseña ni acceso a tu correo, tus contactos o tus archivos. Tú eliges el nombre que ven los demás, y la foto de Google no se muestra.
+
+Si la creas, se guarda en Firebase, un servicio de Google:
 
 | Dato | Para qué | Quién lo ve |
 |---|---|---|
-| Correo | Iniciar sesión | Nadie más en la app |
+| Correo y, si entras con Google, los datos que Google comparte | Iniciar sesión | Nadie más en la app |
 | Nombre, foto, usuario, presentación y favoritas | Tu perfil | Cualquiera |
 | Diario completo | Tu perfil | Quien tenga cuenta |
 | Estrellas y reseñas | La página de cada obra | Cualquiera |
@@ -33,7 +35,7 @@ Tus búsquedas recientes nunca se envían a tu cuenta; puedes borrarlas en Busca
 
 ## Otros servicios
 
-Las obras y portadas llegan de MangaDex y de las fuentes que actives; las actualizaciones, de GitHub. Como cualquier página, reciben tu dirección IP.
+Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives; las actualizaciones, de GitHub. Como cualquier página, reciben tu dirección IP.
 
 ## Borrar tus datos
 

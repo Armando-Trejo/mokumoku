@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,16 +142,20 @@ fun ReaderExtrasOverlay(
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Without it they are lost over a page of the same color.
+                    val ring = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onPrimary, CircleShape)
                     MokuIconButton(
                         icon = MokuIcons.Crop,
                         description = stringResource(R.string.moku_crop_panel),
                         onClick = onCrop,
+                        modifier = ring,
                         style = IconStyle.Filled,
                     )
                     MokuIconButton(
                         icon = MokuIcons.Comment,
                         description = stringResource(R.string.moku_comments),
                         onClick = onComments,
+                        modifier = ring,
                         style = IconStyle.Filled,
                     )
                 }

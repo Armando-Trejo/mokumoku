@@ -18,6 +18,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import app.mokumoku.data.NewChapters
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
@@ -48,6 +49,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
@@ -128,7 +130,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     private val mdList = trackerManager.mdList
     // SY <--
 
-    private val notifier = LibraryUpdateNotifier(context)
+    private val notifier = LibraryUpdateNotifier(
+        context,
+        isSilent = tags.contains(WORK_NAME_AUTO), // MOKU: what happens by itself only shows new chapters
+    )
 
     // KMK -->
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
@@ -173,7 +178,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             // parcel on API 26): the update is more useful running in the background than
             // aborting before the first manga is processed.
             try {
-                setForegroundSafely()
+                if (!tags.contains(WORK_NAME_AUTO)) setForegroundSafely() // MOKU
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -416,6 +421,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
      * @return an observable delivering the progress of each update.
      */
     private suspend fun updateChapterList() {
+        sourceManager.isInitialized.first { it } // MOKU: started by the system, the catalogues may not be ready
         val semaphore = Semaphore(5)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
@@ -474,6 +480,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     manga,
                                 ) {
                                     try {
+                                        // MOKU -->
+                                        val known = chapterRepository.getChapterByMangaId(manga.id)
+                                            .map { it.chapterNumber }.toSet()
+                                        // MOKU <--
                                         val newChapters = updateManga(manga, fetchWindow)
                                             .sortedByDescending { it.sourceOrder }
 
@@ -488,7 +498,10 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                             libraryPreferences.newUpdatesCount.getAndSet { it + newChapters.size }
 
                                             // Convert to the manga that contains new chapters
-                                            newUpdates.add(manga to newChapters.toTypedArray())
+                                            // MOKU -->
+                                            val unseen = NewChapters.unseen(known, newChapters)
+                                            if (unseen.isNotEmpty()) newUpdates.add(manga to unseen.toTypedArray())
+                                            // MOKU <--
                                         }
                                         clearErrorFromDB(mangaId = manga.id)
                                     } catch (e: Throwable) {
@@ -517,6 +530,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         notifier.cancelProgressNotification()
 
         if (newUpdates.isNotEmpty()) {
+            Injekt.get<NewChapters>().add(newUpdates.map { it.first.id }) // MOKU
             notifier.showUpdateNotifications(newUpdates)
             if (hasDownloads.load()) {
                 downloadManager.startDownloads()

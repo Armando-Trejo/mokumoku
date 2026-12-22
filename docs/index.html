@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MokuMoku 目目 · Lector de manga y diario de lectura para Android</title>
+  <meta name="description" content="Lee manga y lleva tu diario de lectura en una sola app para Android: catálogo listo desde el primer minuto, reseñas, viñetas y comentarios sin spoilers. Gratis y de código abierto.">
+  <meta name="theme-color" content="#faf9f6">
+  <link rel="canonical" href="https://armando-trejo.github.io/mokumoku/">
+  <meta property="og:title" content="MokuMoku 目目 para Android">
+  <meta property="og:description" content="Lee manga. Recuerda cada tomo.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:url" content="https://armando-trejo.github.io/mokumoku/">
+  <meta property="og:image" content="https://armando-trejo.github.io/mokumoku/assets/compartir.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='24 24 60 60'%3E%3Crect x='24' y='24' width='60' height='60' rx='14' fill='%230a0a0a'/%3E%3Cpath d='M37 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM32 48h18M32 60h18M63 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM58 48h18M58 60h18' fill='none' stroke='%23faf9f6' stroke-width='4'/%3E%3C/svg%3E">
+  <link rel="preload" href="assets/urbanist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="#contenido" aria-label="MokuMoku, inicio">
+        <svg viewBox="29 33 50 42" aria-hidden="true"><path d="M37 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM32 48h18M32 60h18M63 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM58 48h18M58 60h18" fill="none" stroke="currentColor" stroke-width="4"/></svg>
+        MokuMoku
+      </a>
+      <nav class="nav" aria-label="Secciones">
+        <a href="#app">La app</a>
+        <a href="#temas">Temas</a>
+        <a href="#instalar">Instalar</a>
+        <a href="#fuentes">Fuentes</a>
+      </nav>
+      <a class="get js-apk" href="https://github.com/Armando-Trejo/mokumoku/releases/latest">Descargar</a>
+    </div>
+  </header>
+
+  <main id="contenido">
+    <section class="hero">
+      <canvas data-eyes aria-hidden="true"></canvas>
+      <div class="wrap">
+        <h1><span>Lee manga.</span> <span>Recuerda cada&nbsp;tomo.</span></h1>
+        <div class="side">
+          <p class="lead">Lector y diario de lectura para Android. Gratis y de código&nbsp;abierto.</p>
+          <div class="do">
+            <a class="btn js-apk" href="https://github.com/Armando-Trejo/mokumoku/releases/latest">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Descargar APK
+            </a>
+            <a class="link" href="#instalar">Cómo se instala</a>
+          </div>
+          <p class="mono"><span id="version">Última versión</span> · Android 8 o posterior</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="story" id="app" aria-label="Qué hace la app">
+      <div class="stage">
+        <span class="giant" aria-hidden="true">読</span><span class="giant" aria-hidden="true">記</span><span class="giant" aria-hidden="true">黙</span><span class="giant" aria-hidden="true">切</span>
+        <article class="scene">
+          <div class="say"><h2>Abres y ya estás&nbsp;leyendo</h2><p>El catálogo de MangaDex y cómics libres vienen listos. Sin cuenta y sin configurar&nbsp;nada.</p></div>
+          <img class="phone" src="assets/leer.webp" width="720" height="1600" alt="Página de Pepper &amp; Carrot a pantalla completa en el lector de MokuMoku.">
+        </article>
+        <article class="scene">
+          <div class="say"><h2>Tu diario se escribe&nbsp;contigo</h2><p>Cada obra guarda su fecha, tus estrellas y lo que&nbsp;pensaste.</p></div>
+          <img class="phone" src="assets/diario.webp" width="720" height="1600" loading="lazy" alt="Diario de lectura con una obra calificada con estrellas y una nota.">
+        </article>
+        <article class="scene">
+          <div class="say"><h2>Comenta&nbsp;sin arruinar el&nbsp;final</h2><p>Los comentarios de cada capítulo se abren cuando lo&nbsp;terminas.</p></div>
+          <img class="phone" src="assets/comentarios.webp" width="720" height="1600" loading="lazy" alt="Aviso de MokuMoku: los comentarios se abren al terminar el capítulo.">
+        </article>
+        <article class="scene">
+          <div class="say"><h2>Recorta&nbsp;la viñeta que te&nbsp;marcó</h2><p>Ponla en tu perfil, en una reseña o como tu&nbsp;foto.</p></div>
+          <img class="phone" src="assets/vineta.webp" width="720" height="1600" loading="lazy" alt="Recorte de una viñeta de Pepper &amp; Carrot dentro del lector.">
+        </article>
+        <div class="track" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      </div>
+    </section>
+
+    <section class="look" id="temas">
+      <div class="wrap">
+        <div class="up"><h2>Cambia el papel</h2><p>Toca un fondo y míralo. En la app también eliges el color de acento y la&nbsp;trama.</p></div>
+        <div class="swatches up" role="group" aria-label="Fondos de la app"></div>
+        <div class="fan up" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="install" id="instalar">
+      <div class="wrap">
+        <h2 class="up">Se instala en un&nbsp;minuto</h2>
+        <ol>
+          <li class="up"><h3>Descarga el APK</h3><div><p>Abre esta página en tu teléfono y toca el botón. <span id="size"></span></p><a class="btn js-apk" href="https://github.com/Armando-Trejo/mokumoku/releases/latest">Descargar APK</a></div></li>
+          <li class="up"><h3>Permite la instalación</h3><p>Android pedirá permiso para instalar apps desde tu navegador, porque MokuMoku no está en Play Store. Actívalo solo para esa app. Si Play Protect pregunta, elige «Más detalles» y luego «Instalar de todas&nbsp;formas».</p></li>
+          <li class="up"><h3>Elige tu idioma y lee</h3><p>La bienvenida te toma menos de un minuto. Las versiones nuevas llegan como aviso dentro de la&nbsp;app.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="sources" id="fuentes">
+      <div class="wrap">
+        <div>
+          <span class="seal up" aria-hidden="true">源</span>
+          <h2 class="up">¿Usas un repositorio de&nbsp;fuentes?</h2>
+          <p class="big up">Es una lista de catálogos que mantiene otra persona. Es opcional: si tienes la dirección de uno compatible con Mihon, se agrega una vez y MokuMoku activa todo lo de tu&nbsp;idioma.</p>
+          <div class="ways">
+            <div class="up"><h3>Con su dirección</h3><p>Cópiala. En la bienvenida, o en Ajustes → Otras fuentes, toca «Pegar la dirección» y luego «Activar&nbsp;todas».</p></div>
+            <div class="up"><h3>Con su botón</h3><p>Si su página tiene un enlace para agregarlo, tócalo en tu teléfono y elige&nbsp;MokuMoku.</p></div>
+          </div>
+          <p class="warn up">Los repositorios son de terceros. MokuMoku no incluye ni recomienda ninguno: agrega solo los que conozcas y que tengan permiso para publicar lo que&nbsp;ofrecen.</p>
+        </div>
+        <img class="phone up" src="assets/fuentes.webp" width="720" height="1600" loading="lazy" alt="Pantalla de MokuMoku para pegar la dirección de un repositorio.">
+      </div>
+    </section>
+
+    <section class="care" id="privacidad">
+      <div class="wrap">
+        <h2 class="up">Lo que lees se queda en tu&nbsp;teléfono</h2>
+        <div class="cols">
+          <p class="up">Biblioteca, historial y descargas viven en tu aparato. Sin anuncios y sin&nbsp;rastreadores.</p>
+          <p class="up">La cuenta es opcional. Sirve para compartir reseñas y comentar, y la puedes borrar desde&nbsp;Ajustes.</p>
+        </div>
+        <p class="more up">
+          <a class="link" href="https://github.com/Armando-Trejo/mokumoku/blob/main/PRIVACIDAD.md">Aviso de privacidad</a>
+          <a class="link" href="https://github.com/Armando-Trejo/mokumoku/blob/main/REGLAS.md">Reglas de la comunidad</a>
+        </p>
+      </div>
+    </section>
+
+    <section class="end">
+      <canvas data-eyes="end" aria-hidden="true"></canvas>
+      <div class="wrap up">
+        <h2>Empieza tu&nbsp;diario</h2>
+        <a class="btn js-apk" href="https://github.com/Armando-Trejo/mokumoku/releases/latest">Descargar MokuMoku</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <nav aria-label="Enlaces">
+        <a href="https://github.com/Armando-Trejo/mokumoku/releases">Novedades</a>
+        <a href="https://github.com/Armando-Trejo/mokumoku">Código en GitHub</a>
+        <a href="https://github.com/Armando-Trejo/mokumoku/issues">Reportar un problema</a>
+      </nav>
+      <p>MokuMoku se construye sobre Komikku y Mihon, con licencia Apache 2.0. No está afiliado a esos proyectos ni a MangaDex.</p>
+      <p>En las capturas: «Pepper &amp; Carrot», de <a href="https://www.peppercarrot.com">David Revoy</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.es">CC BY 4.0</a>.</p>
+    </div>
+  </footer>
+  <script src="app.js" defer></script>
+</body>
+</html>

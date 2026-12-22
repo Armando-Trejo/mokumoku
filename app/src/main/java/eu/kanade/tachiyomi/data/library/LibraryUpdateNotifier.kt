@@ -48,6 +48,7 @@ class LibraryUpdateNotifier(
 
     private val securityPreferences: SecurityPreferences = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
+    private val isSilent: Boolean = false, // MOKU
 ) {
     // KMK -->
     private val libraryUpdateStatus: LibraryUpdateStatus = Injekt.get()
@@ -106,6 +107,7 @@ class LibraryUpdateNotifier(
         // KMK -->
         libraryUpdateStatus.updateProgress(current.toFloat() / total)
         // KMK <--
+        if (isSilent) return // MOKU
 
         if (!securityPreferences.hideNotificationContent.get()) {
             val updatingText = manga.joinToString("\n") { it.title.chop(40) }
@@ -124,6 +126,7 @@ class LibraryUpdateNotifier(
      * Warn when excessively checking any single source.
      */
     fun showQueueSizeWarningNotificationIfNeeded(mangaToUpdate: List<LibraryManga>) {
+        if (isSilent) return // MOKU
         val maxUpdatesFromSource = mangaToUpdate
             .groupBy { it.manga.source }
             .filterKeys { sourceManager.get(it) !is UnmeteredSource }
@@ -154,7 +157,7 @@ class LibraryUpdateNotifier(
      * @param failed Number of entries that failed to update.
      */
     fun showUpdateErrorNotification(failed: Int) {
-        if (failed == 0) {
+        if (failed == 0 || isSilent) { // MOKU
             return
         }
 
@@ -246,18 +249,9 @@ class LibraryUpdateNotifier(
 
             if (icon != null) {
                 setLargeIcon(icon)
-                // KMK -->
-                setStyle(
-                    NotificationCompat.BigPictureStyle()
-                        .bigPicture(icon)
-                        .bigLargeIcon(notificationBitmap)
-                        .setBigContentTitle(manga.title)
-                        .setSummaryText(description),
-                )
-                // KMK <--
-            } else {
-                setStyle(NotificationCompat.BigTextStyle().bigText(description))
             }
+            // MOKU: a tall cover does not fit in the wide picture, so it stays beside the text
+            setStyle(NotificationCompat.BigTextStyle().bigText(description))
 
             setGroup(Notifications.GROUP_NEW_CHAPTERS)
             setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)

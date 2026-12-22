@@ -1070,6 +1070,10 @@ class ReaderViewModel @JvmOverloads constructor(
         return when {
             resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon.get() -> {
                 manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
+                    // MOKU: western comics go from left to right
+                    ?: ReadingMode.LEFT_TO_RIGHT.flagValue.takeIf {
+                        default == ReadingMode.RIGHT_TO_LEFT.flagValue && manga.source == app.mokumoku.source.FreeComics.ID
+                    }
                     ?: default
             }
             resolveDefault && readingMode == ReadingMode.DEFAULT -> default

@@ -70,7 +70,6 @@ import eu.kanade.presentation.components.UpdatingBannerBackgroundColor
 import eu.kanade.presentation.more.settings.screen.ConfigureExhDialog
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen.Companion.getReleaseNotes
 import eu.kanade.presentation.more.settings.screen.about.WhatsNewDialog
-import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoresScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
@@ -135,6 +134,7 @@ import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.domain.release.model.Release
+import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -228,6 +228,9 @@ class MainActivity : BaseActivity() {
         if (isLaunch && StartGuard.isCloudPaused) toast(getString(R.string.moku_cloud_paused), Toast.LENGTH_LONG) // MOKU
 
         setComposeContent {
+            // MOKU: every first screen has its own placeholders, no need to hold the splash for five seconds
+            LaunchedEffect(Unit) { ready = true }
+
             val context = LocalContext.current
 
             var incognito by remember { mutableStateOf(getIncognitoState.await(null)) }
@@ -481,9 +484,10 @@ class MainActivity : BaseActivity() {
         }
 
         val startTime = System.currentTimeMillis()
+        val sourcesReady = Injekt.get<SourceManager>().isInitialized // MOKU: they load in the background
         splashScreen?.setKeepOnScreenCondition {
             val elapsed = System.currentTimeMillis() - startTime
-            elapsed <= SPLASH_MIN_DURATION || (!ready && elapsed <= SPLASH_MAX_DURATION)
+            elapsed <= SPLASH_MIN_DURATION || (!(ready && sourcesReady.value) && elapsed <= SPLASH_MAX_DURATION)
         }
         setSplashScreenExitAnimation(splashScreen)
 
@@ -762,7 +766,8 @@ class MainActivity : BaseActivity() {
                 else if (intent.isAddExtensionStoreIntent()) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
                         navigator.popUntilRoot()
-                        navigator.push(ExtensionStoresScreen(repoUrl))
+                        // MOKU: everything in the reader's languages with a single button
+                        navigator.push(app.mokumoku.ui.SourcesScreen(repoUrl))
                     }
                 }
                 null

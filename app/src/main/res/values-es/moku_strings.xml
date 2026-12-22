@@ -55,7 +55,7 @@
     <string name="moku_community_guest_title">Listas de la comunidad</string>
     <string name="moku_continue_chapter">Continuar Cap. %1$s</string>
     <string name="moku_create_account">Crear cuenta</string>
-    <string name="moku_credits">Basada en Komikku y Mihon, código abierto con licencia Apache 2.0. Catálogo de MangaDex.</string>
+    <string name="moku_credits">Basada en Komikku y Mihon, código abierto con licencia Apache 2.0. Catálogo de MangaDex. Pepper &amp; Carrot (CC BY 4.0) y MiniFantasyTheater (CC BY-SA 4.0) son de David Revoy.</string>
     <string name="moku_day_after">Día siguiente</string>
     <string name="moku_day_before">Día anterior</string>
     <string name="moku_delete">Eliminar</string>
@@ -165,7 +165,7 @@
     <string name="moku_open_work">Abrir manga</string>
     <string name="moku_or_email">o con tu correo</string>
     <string name="moku_other_sources">Otras fuentes</string>
-    <string name="moku_other_sources_summary">Opcional. MangaDex ya viene incluida</string>
+    <string name="moku_other_sources_summary">Activa un repositorio completo de una vez</string>
     <string name="moku_sources_permission">Para añadir fuentes, permite que MokuMoku las instale.</string>
     <string name="moku_just_now">Ahora</string>
     <string name="moku_sources_allow">Permitir</string>
@@ -361,7 +361,7 @@
     <string name="moku_privacy_visible">Qué ven los demás</string>
     <string name="moku_privacy_visible_text">Cualquiera puede ver tu perfil, comentarios, reseñas, listas públicas y lo que compartes en Comunidad. Tu diario completo y tus seguidores los ve quien tenga cuenta. Nadie ve tu correo ni tu biblioteca. Con el diario privado solo se ven tu nombre, tu foto, tu usuario y tus comentarios.</string>
     <string name="moku_privacy_services">Otros servicios</string>
-    <string name="moku_privacy_services_text">Las obras y portadas llegan de MangaDex y de las fuentes que actives, y las actualizaciones de GitHub. Como cualquier página, reciben tu dirección IP.</string>
+    <string name="moku_privacy_services_text">Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives, y las actualizaciones de GitHub. Como cualquier página, reciben tu dirección IP.</string>
     <string name="moku_privacy_delete">Borrar tus datos</string>
     <string name="moku_privacy_delete_text">Ajustes → Cuenta → Borrar cuenta. Tus me gusta quedan sin tu nombre, igual que los reportes que enviaste. Quien te haya bloqueado conserva tu nombre en su lista privada.</string>
     <string name="moku_rules">Reglas de la comunidad</string>
@@ -557,4 +557,30 @@
     <string name="moku_read_instead">Parecidas que sí puedes leer</string>
     <string name="moku_see_category">Ver %1$s</string>
     <string name="moku_kept_offline">Guardada en tu biblioteca para leerla sin conexión</string>
+    <string name="moku_chapter_notices">Avisos de capítulo nuevo</string>
+    <string name="moku_chapter_notices_summary">Se revisa lo que tienes en tu biblioteca cada 12 horas.</string>
+    <string name="moku_notices_blocked">Tu teléfono los bloquea. Permitir</string>
+    <string name="moku_arrived">Llegó algo nuevo</string>
+    <string name="moku_new">Nuevo</string>
+    <string name="moku_public_name">¿Cómo te llamamos?</string>
+    <string name="moku_public_name_text">Es el nombre que ven los demás. Puede ser un apodo y lo cambias cuando quieras en tu perfil.</string>
+    <string name="moku_error_google">No se abrió el ingreso con Google. Revisa que el teléfono tenga una cuenta de Google o usa tu correo.</string>
+    <string name="moku_free_comics">Libres para leer y compartir</string>
+    <string name="moku_welcome_sources">Más lugares para leer</string>
+    <string name="moku_welcome_sources_text">MangaDex y los cómics libres ya están listos. Si usas un repositorio de fuentes, toca su enlace de «agregar» o pega aquí su dirección y se activa de una vez todo lo que tenga en tu idioma.</string>
+    <string name="moku_repository_address">Dirección del repositorio</string>
+    <string name="moku_paste_address">Pegar la dirección</string>
+    <string name="moku_paste_another">Pegar otra</string>
+    <string name="moku_paste_nothing">No hay una dirección copiada. Copia una que empiece con https:// o escríbela aquí.</string>
+    <string name="moku_activate_all">Activar todas</string>
+    <string name="moku_sources_looking">Viendo qué tiene…</string>
+    <string name="moku_sources_adding">Activando %1$d de %2$d</string>
+    <string name="moku_sources_ready">Listo: %1$d fuentes activas. Ya aparecen cuando buscas.</string>
+    <string name="moku_sources_failed">%1$d no se pudieron agregar.</string>
+    <string name="moku_sources_wrong">Esa dirección no respondió. Revísala o revisa tu conexión.</string>
+    <string name="moku_sources_nothing">No tiene nada nuevo en este idioma.</string>
+    <string name="moku_sources_notice">Son de terceros: agrega solo las que conozcas. Las de adultos se omiten.</string>
+    <string name="moku_sources_one_by_one">Elegir una por una</string>
+    <string name="moku_sources_one_by_one_summary">Activa, actualiza o quita cada fuente</string>
+    <string name="moku_spanish">Español</string>
 </resources>

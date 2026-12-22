@@ -66,6 +66,7 @@ import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Discovery
 import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import app.mokumoku.data.WorkReview
@@ -167,6 +168,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             emptyList()
         }
     }
+    LaunchedEffect(manga.id) { Injekt.get<NewChapters>().forget(manga.id) }
     val chapters = state.processedChapters
     val isSelecting = chapters.any { it.selected }
     val list = rememberLazyListState()
@@ -437,6 +439,8 @@ private fun WorkBar(
     }
 }
 
+private val BLANK_LINES = Regex("\\n\\s*\\n")
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun About(manga: Manga) {
@@ -445,7 +449,8 @@ private fun About(manga: Manga) {
     Column(Modifier.padding(horizontal = MokuGutter, vertical = 12.dp).animateContentSize()) {
         if (text.isNotEmpty()) {
             Text(
-                text,
+                // Closed, a blank line would use up one of the few that fit.
+                if (isOpen) text else text.replace(BLANK_LINES, "\n"),
                 Modifier.fillMaxWidth().clickable { isOpen = !isOpen },
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,

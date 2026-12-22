@@ -274,7 +274,8 @@ class MangaScreen(
         LaunchedEffect(languages) {
             // The prefix changes when chapters are chosen in another way, so saved works are listed again.
             val signature = "2:" + (languages?.joinToString(",") { it.code } ?: return@LaunchedEffect)
-            if (successState.source.id == app.mokumoku.source.MangaDexNative.ID &&
+            val ownSources = listOf(app.mokumoku.source.MangaDexNative.ID, app.mokumoku.source.FreeComics.ID)
+            if (successState.source.id in ownSources &&
                 Injekt.get<app.mokumoku.data.MokuStore>().chapterLanguagesChanged(mangaId, signature)
             ) {
                 screenModel.fetchAllFromSource(manualFetch = false)

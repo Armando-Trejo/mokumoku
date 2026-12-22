@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-private enum class WelcomePage { HELLO, READ, DIARY, LANGUAGES, LOOK, DATA, ACCOUNT }
+private enum class WelcomePage { HELLO, READ, DIARY, LANGUAGES, SOURCES, LOOK, DATA, ACCOUNT }
 
 /** The welcome again, from Ajustes. */
 class TourScreen : Screen() {
@@ -98,6 +98,7 @@ fun WelcomeContent(isFirstTime: Boolean, onDone: () -> Unit) {
                     WelcomePage.LANGUAGES -> Choice("語", R.string.moku_welcome_languages, R.string.moku_manga_languages_hint) {
                         MangaLanguageChoice()
                     }
+                    WelcomePage.SOURCES -> Choice("源", R.string.moku_welcome_sources, R.string.moku_welcome_sources_text) { SourcesChoice() }
                     WelcomePage.LOOK -> Choice("色", R.string.moku_welcome_look, R.string.moku_welcome_look_text) { LookChoices() }
                     WelcomePage.DATA -> Choice("電", R.string.moku_welcome_data, R.string.moku_welcome_data_text) { DataChoices() }
                     WelcomePage.ACCOUNT -> Account()

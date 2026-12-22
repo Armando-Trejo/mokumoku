@@ -202,6 +202,7 @@ class SocialRepository(
 
     fun pushProfile() {
         val id = uid ?: return
+        if (cloud.holdsProfile) return
         profilePush?.cancel()
         val profile = store.profile.value
         val whole = mapOf(

@@ -55,6 +55,7 @@ import app.mokumoku.data.TitleMatch
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.Audience
 import app.mokumoku.source.Category
+import app.mokumoku.source.FreeComics
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MangaDexNative.Reach
@@ -254,7 +255,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             val known = (mine + found.orEmpty()).map { CanonicalResolver.normalize(it.title) }.toMutableSet()
             val permits = Semaphore(4)
             val sources = sourceManager.getVisibleOnlineSources()
-                .filter { source -> source.id != MangaDexNative.ID && languages.any { it.matches(source.lang) } }
+                .filter { source -> source.id != MangaDexNative.ID && (source.id == FreeComics.ID || languages.any { it.matches(source.lang) }) }
                 .sortedBy { source -> languages.indexOfFirst { it.matches(source.lang) } }
             coroutineScope {
                 sources.forEach { source ->

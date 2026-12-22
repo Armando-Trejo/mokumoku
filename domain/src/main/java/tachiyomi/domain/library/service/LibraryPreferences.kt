@@ -38,7 +38,10 @@ class LibraryPreferences(
         Preference.appStateKey("library_update_last_timestamp"),
         0L,
     )
-    val autoUpdateInterval: Preference<Int> = preferenceStore.getInt("pref_library_update_interval_key", 0)
+    val autoUpdateInterval: Preference<Int> = preferenceStore.getInt(
+        "pref_library_update_interval_key",
+        12, // MOKU: new chapters are announced unless turned off
+    )
 
     // KMK -->
     val showUpdatingProgressBanner: Preference<Boolean> = preferenceStore.getBoolean(
@@ -66,12 +69,8 @@ class LibraryPreferences(
     )
     val autoUpdateMangaRestrictions: Preference<Set<String>> = preferenceStore.getStringSet(
         "library_update_manga_restriction",
-        setOf(
-            MANGA_HAS_UNREAD,
-            MANGA_NON_COMPLETED,
-            MANGA_NON_READ,
-            MANGA_OUTSIDE_RELEASE_PERIOD,
-        ),
+        // MOKU: everything saved is followed. Translations keep coming after a work ends, and at any date
+        emptySet(),
     )
 
     val autoUpdateMetadata: Preference<Boolean> = preferenceStore.getBoolean("auto_update_metadata", false)

@@ -57,6 +57,8 @@ class SourceSwitcher(
         val languages = preferences.languages
         fun priority(source: Source): Int {
             if (source.id == MangaDexNative.ID) return -1
+            // Only has its own works, which are nowhere else.
+            if (source.id == FreeComics.ID) return Int.MAX_VALUE
             return languages.indexOfFirst { it.matches(source.lang) }.let { if (it < 0) Int.MAX_VALUE else it }
         }
         return sourceManager.getVisibleOnlineSources()
