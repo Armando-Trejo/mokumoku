@@ -1,0 +1,129 @@
+package app.mokumoku.core
+
+import androidx.annotation.StringRes
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.domain.ui.model.AppTheme
+import eu.kanade.domain.ui.model.ThemeMode
+import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.getEnum
+
+/** The three looks of the app. */
+enum class MokuMode(@StringRes val label: Int, @StringRes val summary: Int) {
+    OLED(R.string.moku_mode_oled, R.string.moku_mode_oled_summary),
+    PAPER(R.string.moku_mode_paper, R.string.moku_mode_paper_summary),
+    KINDLE(R.string.moku_mode_kindle, R.string.moku_mode_kindle_summary),
+}
+
+/** Languages a person can read manga in. [code] is the one MangaDex uses. */
+enum class MangaLanguage(val code: String, val short: String, @StringRes val label: Int) {
+    SPANISH_LATAM("es-la", "ES-LA", R.string.moku_lang_es_la),
+    SPANISH_SPAIN("es", "ES", R.string.moku_lang_es),
+    ENGLISH("en", "EN", R.string.moku_lang_en),
+    JAPANESE("ja", "JA", R.string.moku_lang_ja),
+    ;
+
+    /** Codes that other catalogues use for the same language. */
+    fun matches(sourceLang: String): Boolean = when (this) {
+        SPANISH_LATAM -> sourceLang in setOf("es-419", "es-la", "es")
+        SPANISH_SPAIN -> sourceLang == "es"
+        else -> sourceLang == code
+    }
+
+    companion object {
+        fun fromCode(code: String) = entries.firstOrNull { it.code == code }
+    }
+}
+
+class MokuPreferences(
+    preferenceStore: PreferenceStore,
+    private val uiPreferences: UiPreferences,
+    private val readerPreferences: ReaderPreferences,
+) {
+    val mode: Preference<MokuMode> = preferenceStore.getEnum("moku_mode", MokuMode.OLED)
+
+    /** 0 = cream, 100 = warm sepia. Only used by [MokuMode.KINDLE]. */
+    val warmth: Preference<Int> = preferenceStore.getInt("moku_warmth", 20)
+
+    val texture: Preference<Boolean> = preferenceStore.getBoolean("moku_texture", true)
+
+    private val languageCodes: Preference<String> = preferenceStore.getString("moku_languages", "es-la,es,en")
+
+    /** Chapters prepared ahead over Wi-Fi. 0 turns it off. */
+    val preloadChapters: Preference<Int> = preferenceStore.getInt("moku_preload_chapters", 3)
+
+    /** Chapters fetched ahead by the reader. They are removed once read; the ones the reader downloads are kept. */
+    val preloaded: Preference<Set<String>> = preferenceStore.getStringSet("moku_preloaded", emptySet())
+
+    /** What was checked today: which works have chapters to read in the chosen languages. */
+    val readable: Preference<String> = preferenceStore.getString("moku_readable", "")
+
+    /** Shows the review sheet when a volume or the whole series ends. */
+    val askForReview: Preference<Boolean> = preferenceStore.getBoolean("moku_ask_review", true)
+
+    /** Highest priority first, never empty. */
+    var languages: List<MangaLanguage>
+        get() = parse(languageCodes.get())
+        set(value) = languageCodes.set(value.distinct().joinToString(",") { it.code })
+
+    val languagesFlow: Flow<List<MangaLanguage>> = languageCodes.changes().map(::parse)
+
+    private fun parse(raw: String) = raw.split(',').mapNotNull(MangaLanguage::fromCode)
+        .ifEmpty { listOf(MangaLanguage.ENGLISH) }
+
+    fun selectMode(value: MokuMode) {
+        mode.set(value)
+        applyMode()
+    }
+
+    fun selectWarmth(value: Int) {
+        warmth.set(value.coerceIn(0, 100))
+        applyMode()
+    }
+
+    /**
+     * Keeps the settings of the original engine in line with the chosen look, so that the views that are not
+     * Compose (reader, dialogs, widgets) follow it too.
+     */
+    fun applyMode() {
+        val current = mode.get()
+        val night = if (current == MokuMode.OLED) ThemeMode.DARK else ThemeMode.LIGHT
+        uiPreferences.appTheme.set(AppTheme.MONOCHROME)
+        uiPreferences.themeDarkAmoled.set(true)
+        uiPreferences.themeCoverBased.set(false)
+        if (uiPreferences.themeMode.get() != night) uiPreferences.themeMode.set(night)
+        setAppCompatDelegateThemeMode(night)
+
+        readerPreferences.readerTheme.set(if (current == MokuMode.OLED) READER_BLACK else READER_WHITE)
+        if (current == MokuMode.KINDLE) {
+            readerPreferences.colorFilterMode.set(FILTER_MULTIPLY)
+            readerPreferences.colorFilterValue.set(MokuPaper.paperArgb(warmth.get()))
+            readerPreferences.colorFilter.set(true)
+            readerPreferences.showPageNumber.set(true)
+        } else {
+            readerPreferences.colorFilter.set(false)
+            readerPreferences.colorFilterMode.set(FILTER_DEFAULT)
+        }
+    }
+
+    private companion object {
+        const val READER_WHITE = 0
+        const val READER_BLACK = 1
+        const val FILTER_DEFAULT = 0
+        const val FILTER_MULTIPLY = 1
+    }
+}
+
+object MokuPaper {
+    /** Cream #F5F2EB at 0, warm sepia #EAD9B5 at 100. */
+    fun paperArgb(warmth: Int): Int {
+        val t = warmth.coerceIn(0, 100) / 100f
+        fun mix(from: Int, to: Int) = (from + (to - from) * t).toInt()
+        return (0xFF shl 24) or (mix(0xF5, 0xEA) shl 16) or (mix(0xF2, 0xD9) shl 8) or mix(0xEB, 0xB5)
+    }
+}

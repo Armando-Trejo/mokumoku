@@ -1,0 +1,460 @@
+package app.mokumoku.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import app.mokumoku.core.MokuMode
+import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.FriendActivity
+import app.mokumoku.data.MokuStore
+import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.chapterLabel
+import app.mokumoku.source.MangaDexNative
+import app.mokumoku.theme.Cover
+import app.mokumoku.theme.EmptyState
+import app.mokumoku.theme.IconStyle
+import app.mokumoku.theme.MokuCard
+import app.mokumoku.theme.MokuGutter
+import app.mokumoku.theme.MokuIconButton
+import app.mokumoku.theme.MokuIcons
+import app.mokumoku.theme.MokuMeta
+import app.mokumoku.theme.MokuPill
+import app.mokumoku.theme.MokuRow
+import app.mokumoku.theme.MokuSheet
+import app.mokumoku.theme.Seal
+import app.mokumoku.theme.SectionTitle
+import app.mokumoku.theme.Stars
+import app.mokumoku.theme.Tag
+import app.mokumoku.theme.appear
+import app.mokumoku.theme.colors
+import app.mokumoku.theme.grain
+import app.mokumoku.theme.moku
+import app.mokumoku.theme.ratingLabel
+import app.mokumoku.theme.skeleton
+import cafe.adriel.voyager.core.model.rememberScreenModel
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.Navigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import cafe.adriel.voyager.navigator.tab.TabOptions
+import coil3.compose.AsyncImage
+import eu.kanade.presentation.util.Tab
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.asMangaCover
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import java.util.Locale
+
+data object InicioTab : Tab {
+    private fun readResolve(): Any = InicioTab
+
+    private val toTop = Channel<Unit>(Channel.CONFLATED)
+
+    override val options: TabOptions
+        @Composable get() = TabOptions(0u, stringResource(R.string.moku_tab_home), rememberVectorPainter(MokuIcons.Home))
+
+    override suspend fun onReselect(navigator: Navigator) {
+        toTop.send(Unit)
+    }
+
+    @Composable
+    override fun Content() {
+        val model = rememberScreenModel { HomeModel() }
+        val state by model.state.collectAsStateFlow()
+        val activity by remember { Injekt.get<MokuStore>() }.activity.collectAsStateFlow()
+        val navigator = LocalNavigator.currentOrThrow
+        val list = rememberLazyListState()
+        var showModes by remember { mutableStateOf(false) }
+
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            toTop.receiveAsFlow().collect { list.animateScrollToItem(0) }
+        }
+
+        Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+            BoxWithConstraints(Modifier.fillMaxSize().grain()) {
+                val heroHeight = (maxHeight * .62f).coerceIn(360.dp, 720.dp)
+                LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 32.dp)) {
+                    item("hero") {
+                        when {
+                            state.hero.isNotEmpty() -> Hero(
+                                state.hero,
+                                state.saved,
+                                heroHeight,
+                                parallax = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset * .35f else 0f },
+                                onOpen = { navigator.push(MangaScreen(it, fromSource = true)) },
+                                onSave = model::toggleSaved,
+                            )
+                            state.isLoading -> Box(Modifier.fillMaxWidth().height(heroHeight).skeleton(0.dp))
+                            else -> Box(Modifier.fillMaxWidth().heightIn(min = maxHeight * .8f), Alignment.Center) {
+                                EmptyState(
+                                    "目",
+                                    stringResource(R.string.moku_offline_title),
+                                    stringResource(R.string.moku_offline_text),
+                                    action = stringResource(R.string.moku_try_again),
+                                    onAction = model::refresh,
+                                )
+                            }
+                        }
+                    }
+                    if (state.isOffline && !state.isEmpty) {
+                        item("offline") {
+                            MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp), model::refresh) {
+                                Text(stringResource(R.string.moku_offline_title), style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    stringResource(R.string.moku_offline_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (!state.isEmpty || state.isLoading) {
+                        item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
+                        item("friends") { FriendsSection(activity) }
+                        item("popular") {
+                            Rail(stringResource(R.string.moku_most_read), "人", state.popularRest, state.isLoading)
+                        }
+                        item("rising") { Rail(stringResource(R.string.moku_rising), "新", state.rising, state.isLoading) }
+                    }
+                }
+                val overImage by remember {
+                    derivedStateOf { state.hero.isNotEmpty() && list.firstVisibleItemIndex == 0 }
+                }
+                StatusBarArt.Effect(overImage)
+                HomeBar(
+                    overImage = overImage,
+                    onSearch = { navigator.push(SearchScreen()) },
+                    onModes = { showModes = true },
+                )
+            }
+        }
+        if (showModes) ModeSheet { showModes = false }
+    }
+
+    @Composable
+    private fun HomeBar(overImage: Boolean, onSearch: () -> Unit, onModes: () -> Unit) {
+        Box {
+            // Keeps the clock and the buttons legible over any art.
+            Box(
+                Modifier.fillMaxWidth().height(130.dp).background(
+                    Brush.verticalGradient(
+                        listOf(if (overImage) Color.Black.copy(alpha = .55f) else colors.background, Color.Transparent),
+                    ),
+                ),
+            )
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "目目",
+                    Modifier.padding(start = 6.dp).weight(1f).semantics { contentDescription = "MokuMoku" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (overImage) Color.White else colors.onBackground,
+                )
+                val style = if (overImage) IconStyle.OnImage else IconStyle.Outlined
+                val solid = if (overImage) Modifier else Modifier.background(colors.background, CircleShape)
+                MokuIconButton(MokuIcons.Contrast, stringResource(R.string.moku_appearance), onModes, solid, style)
+                MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_search), onSearch, solid, style)
+            }
+        }
+    }
+
+    @Composable
+    private fun Hero(
+        items: List<HeroItem>,
+        saved: Set<Long>,
+        height: Dp,
+        parallax: () -> Float,
+        onOpen: (Long) -> Unit,
+        onSave: (Long) -> Unit,
+    ) {
+        val pager = rememberPagerState { items.size }
+        val context = LocalContext.current
+        Box(Modifier.fillMaxWidth().height(height)) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].manga.id }) { page ->
+                val item = items[page]
+                val manga = item.manga
+                Box(
+                    Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)
+                        .clickable(onClickLabel = manga.title) { onOpen(manga.id) },
+                ) {
+                    HeroArt(manga, Modifier.fillMaxSize().graphicsLayer { translationY = parallax() })
+                    Column(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().widthIn(max = 640.dp)
+                            .padding(start = MokuGutter, end = MokuGutter, bottom = 34.dp).appear(),
+                    ) {
+                        val facts = heroFacts(item)
+                        if (facts.isNotEmpty()) Tag(facts, color = colors.onBackground)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            manga.title,
+                            style = if (manga.title.length > 28) {
+                                MaterialTheme.typography.headlineLarge
+                            } else {
+                                MaterialTheme.typography.displaySmall
+                            },
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MokuPill(
+                                if (item.chapterId != null) {
+                                    stringResource(R.string.moku_continue_chapter, chapterLabel(item.chapterNumber ?: 0.0))
+                                } else {
+                                    stringResource(R.string.moku_read)
+                                },
+                                { if (item.chapterId != null) context.read(manga.id, item.chapterId) else onOpen(manga.id) },
+                                icon = MokuIcons.Book,
+                            )
+                            val isSaved = manga.id in saved
+                            MokuIconButton(
+                                if (isSaved) MokuIcons.BookmarkFilled else MokuIcons.Bookmark,
+                                stringResource(if (isSaved) R.string.moku_remove_library else R.string.moku_save),
+                                { onSave(manga.id) },
+                                Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
+                                IconStyle.Outlined,
+                                size = 48.dp,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(horizontal = MokuGutter, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                repeat(items.size) { index ->
+                    val width by animateDpAsState(if (pager.currentPage == index) 22.dp else 7.dp, label = "dot")
+                    Box(
+                        Modifier.size(width, 3.dp).clip(CircleShape)
+                            .background(if (pager.currentPage == index) colors.onBackground else colors.outline),
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Rail(title: String, seal: String, works: List<Manga>, loading: Boolean) {
+        if (works.isEmpty() && !loading) return
+        val navigator = LocalNavigator.currentOrThrow
+        Column(Modifier.padding(top = 26.dp)) {
+            SectionTitle(title, seal = seal)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = MokuGutter),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (works.isEmpty()) {
+                    items(5) { Box(Modifier.size(122.dp, 183.dp).skeleton()) }
+                }
+                itemsIndexed(works, key = { _, item -> item.id }) { index, manga ->
+                    Column(Modifier.width(122.dp).appear(index)) {
+                        Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxWidth()) {
+                            navigator.push(MangaScreen(manga.id, fromSource = true))
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun FriendsSection(activity: List<FriendActivity>) {
+        val navigator = LocalNavigator.currentOrThrow
+        val social = remember { Injekt.get<SocialRepository>() }
+        // A build without accounts has no friends to show.
+        if (!social.cloud.isAvailable) return
+        Column(Modifier.padding(top = 26.dp)) {
+            SectionTitle(
+                stringResource(R.string.moku_friends_activity),
+                seal = "友",
+                action = stringResource(R.string.moku_friends),
+                onAction = { navigator.push(FriendsScreen()) },
+            )
+            Spacer(Modifier.height(8.dp))
+            if (activity.isEmpty()) {
+                MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter), { navigator.push(FriendsScreen()) }) {
+                    Text(stringResource(R.string.moku_friends_empty_title), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.moku_friends_empty_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                val open = rememberWorkNavigator()
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = MokuGutter),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(activity, key = { it.uid + it.entry.id }) { item ->
+                        MokuCard(Modifier.width(286.dp), { open(item.entry.work) }) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Cover(item.entry.work.coverUrl, item.entry.work.title, Modifier.width(66.dp), 11.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.entry.work.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.height(6.dp))
+                                    if (item.entry.rating > 0) Stars(item.entry.rating)
+                                    Text(epochDayLabel(item.entry.day), style = MokuMeta, color = colors.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Full-bleed art that melts into the page. */
+@Composable
+fun HeroArt(manga: Manga, modifier: Modifier = Modifier) {
+    val page = colors.background
+    Box(modifier.background(colors.surfaceContainerHighest)) {
+        // The reduced cover shows at once and the full one lands on top of it.
+        AsyncImage(manga.asMangaCover(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        val full = MangaDexNative.fullCover(manga.thumbnailUrl)
+        if (full != manga.thumbnailUrl) {
+            AsyncImage(full, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+        }
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    .28f to Color.Transparent,
+                    .44f to page.copy(alpha = .56f),
+                    .56f to page.copy(alpha = .8f),
+                    .74f to page.copy(alpha = .95f),
+                    .9f to page,
+                    1f to page,
+                ),
+            ),
+        )
+    }
+}
+
+@Composable
+fun heroFacts(item: HeroItem): String = workFacts(item.memo.demographic, item.manga.genre?.firstOrNull(), item.memo.year, item.memo.rating)
+
+@Composable
+fun workFacts(demographic: String?, genre: String?, year: Int?, rating: Double?): String = listOfNotNull(
+    demographic ?: genre?.let(::genreLabel),
+    year?.toString(),
+    rating?.let { "★ " + String.format(Locale.US, "%.1f", it) },
+).joinToString("  ·  ")
+
+@Composable
+fun ModeSheet(onDismiss: () -> Unit) {
+    MokuSheet(onDismiss, stringResource(R.string.moku_appearance)) {
+        ModeChoices()
+    }
+}
+
+/** The same three options in the quick menu and in Ajustes. */
+@Composable
+fun ModeChoices() {
+    val preferences = remember { Injekt.get<MokuPreferences>() }
+    val selected by preferences.mode.collectAsState()
+    MokuMode.entries.forEach { mode ->
+        MokuRow(
+            stringResource(mode.label),
+            summary = stringResource(mode.summary),
+            onClick = { preferences.selectMode(mode) },
+            trailing = { ModeSample(mode, mode == selected) },
+        )
+    }
+}
+
+@Composable
+private fun ModeSample(mode: MokuMode, selected: Boolean) {
+    val (page, ink) = when (mode) {
+        MokuMode.OLED -> Color.Black to Color.White
+        MokuMode.PAPER -> Color(0xFFFAF9F6) to Color(0xFF0A0A0A)
+        MokuMode.KINDLE -> Color(0xFFF0E8D8) to Color(0xFF1A1A1A)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(page)
+                .then(Modifier.border(1.dp, colors.outline)),
+            contentAlignment = Alignment.Center,
+        ) { Text("目", color = ink, style = MaterialTheme.typography.labelLarge) }
+        Box(Modifier.size(22.dp)) {
+            if (selected) androidx.compose.material3.Icon(MokuIcons.Check, null, tint = colors.onBackground)
+        }
+    }
+}
+
+private fun Modifier.border(width: Dp, color: Color) = then(
+    Modifier.drawWithContent {
+        drawContent()
+        drawCircle(color, style = androidx.compose.ui.graphics.drawscope.Stroke(width.toPx()))
+    },
+)

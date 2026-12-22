@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 目目: two 目 side by side, a pair of eyes reading -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5,4h3a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z M3,9.33h7 M3,14.67h7 M16,4h3a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z M14,9.33h7 M14,14.67h7"
+        android:strokeColor="#FFFAF9F6"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

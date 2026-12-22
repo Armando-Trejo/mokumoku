@@ -1,0 +1,27 @@
+package app.mokumoku.core
+
+import android.app.Application
+import app.mokumoku.data.CanonicalResolver
+import app.mokumoku.data.Cloud
+import app.mokumoku.data.LibrarySync
+import app.mokumoku.data.MokuStore
+import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.WorkOpener
+import app.mokumoku.source.SourceSwitcher
+import uy.kohesive.injekt.api.InjektModule
+import uy.kohesive.injekt.api.InjektRegistrar
+import uy.kohesive.injekt.api.addSingletonFactory
+import uy.kohesive.injekt.api.get
+
+class MokuModule(private val app: Application) : InjektModule {
+    override fun InjektRegistrar.registerInjectables() {
+        addSingletonFactory { MokuPreferences(get(), get(), get()) }
+        addSingletonFactory { MokuStore(app, get()) }
+        addSingletonFactory { Cloud(app) }
+        addSingletonFactory { CanonicalResolver(get(), get()) }
+        addSingletonFactory { SocialRepository(get(), get(), get()) }
+        addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { WorkOpener(get(), get(), get()) }
+        addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    }
+}

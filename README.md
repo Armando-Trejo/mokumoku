@@ -1,0 +1,56 @@
+# MokuMoku 目目
+
+Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
+
+- **Lee desde el primer minuto.** El catálogo de MangaDex viene integrado: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
+- **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
+- **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil o en una reseña.
+- **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
+- **Tres modos.** OLED, Papel Tinta y Kindle.
+
+## Compilar
+
+Necesitas JDK 21 y el SDK de Android 37.
+
+```bash
+./gradlew assembleDebug
+```
+
+Los APK quedan en `app/build/outputs/apk/debug/`. Sin configurar Firebase la app compila y funciona igual: todo se guarda en el teléfono.
+
+### Cuentas y parte social
+
+1. En Firebase, registra una app Android con el paquete `app.mokumoku` y la huella SHA-1 de tu llave.
+2. Guarda el archivo en `app/google-services.json`. Git lo ignora.
+3. Activa el acceso con correo y con Google en Authentication, y crea la base de Firestore.
+4. Publica las reglas de `firestore.rules` y, si usas Storage, las de `storage.rules`.
+
+### Firma
+
+| Variable | Contenido |
+|---|---|
+| `MOKUMOKU_KEYSTORE` | Ruta de la llave `.jks` |
+| `MOKUMOKU_KEYSTORE_PASSWORD` | Contraseña |
+| `MOKUMOKU_KEY_ALIAS` | Alias, por omisión `mokumoku` |
+
+## Dónde está cada cosa
+
+| Carpeta | Contenido |
+|---|---|
+| `app/src/main/java/app/mokumoku/theme` | Modos, tipografía, iconos y componentes |
+| `app/src/main/java/app/mokumoku/source` | MangaDex y cambio de fuente |
+| `app/src/main/java/app/mokumoku/data` | Biblioteca, diario, reseñas y sincronización |
+| `app/src/main/java/app/mokumoku/ui` | Pantallas |
+| `app/src/main/java/app/mokumoku/reader` | Recorte de viñetas, comentarios y reseñas en el lector |
+
+Los cambios sobre archivos de Komikku van marcados con `// MOKU -->` y `// MOKU <--`.
+
+## Créditos y licencia
+
+Construido sobre [Komikku](https://github.com/komikku-app/komikku), que parte de [Mihon](https://github.com/mihonapp/mihon) y [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY). No está afiliado a esos proyectos, a MangaDex ni a sus fuentes de contenido.
+
+Copyright 2015 Javier Tomás y quienes colaboran en Mihon, TachiyomiSY y Komikku. Cambios de MokuMoku: 2026.
+
+Licencia Apache 2.0. El texto completo está en [LICENSE](LICENSE).
+
+Tipografías Urbanist y Azeret Mono, con licencia SIL Open Font.

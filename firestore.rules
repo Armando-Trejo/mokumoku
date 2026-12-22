@@ -1,0 +1,98 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function shortText(value, max) { return value is string && value.size() <= max; }
+    function optionalText(data, field, max) {
+      return !(field in data) || data[field] == null || shortText(data[field], max);
+    }
+    // 0.5 to 5 in half stars, or 0 when the work was logged without a rating.
+    function validRating(value) {
+      return value is number && value >= 0 && value <= 5 && (value * 2) == math.floor(value * 2);
+    }
+
+    // Public profile. Never holds the email address.
+    match /users/{uid} {
+      allow read: if true;
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly([
+          'name', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl',
+          'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt'
+        ])
+        && shortText(request.resource.data.name, 60)
+        && optionalText(request.resource.data, 'handle', 30)
+        && optionalText(request.resource.data, 'bio', 300)
+        && optionalText(request.resource.data, 'bannerUrl', 1000)
+        && optionalText(request.resource.data, 'avatarUrl', 1000)
+        && (!('favorites' in request.resource.data) || request.resource.data.favorites.size() <= 4);
+      allow delete: if isOwner(uid);
+
+      match /following/{otherUid} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && uid != otherUid
+          && request.resource.data.keys().hasOnly(['name', 'since']);
+      }
+    }
+
+    // Reading progress is private to its owner.
+    match /library/{uid}/entries/{canonicalId} {
+      allow read, write: if isOwner(uid);
+    }
+
+    // The diary is what friends see on their home feed.
+    match /diary/{uid}/logs/{logId} {
+      allow read: if signedIn();
+      allow create, update: if isOwner(uid)
+        && validRating(request.resource.data.rating)
+        && shortText(request.resource.data.title, 300)
+        && optionalText(request.resource.data, 'review', 4000);
+      allow delete: if isOwner(uid);
+    }
+
+    match /manga/{canonicalId} {
+      // One review per person and work: the review id is the author's uid.
+      match /reviews/{reviewId} {
+        allow read: if true;
+        allow create, update: if isOwner(reviewId)
+          && request.resource.data.uid == request.auth.uid
+          && validRating(request.resource.data.rating)
+          && shortText(request.resource.data.text, 4000)
+          && shortText(request.resource.data.author, 60)
+          && request.resource.data.spoiler is bool;
+        allow delete: if isOwner(reviewId);
+      }
+
+      match /chapters/{chapterNum}/comments/{commentId} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'author', 'text', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && shortText(request.resource.data.text, 1000)
+          && request.resource.data.text.size() > 0
+          && shortText(request.resource.data.author, 60);
+        allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      }
+    }
+
+    match /lists/{listId} {
+      allow read: if resource == null || resource.data.isPublic == true
+        || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && validList() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if signedIn() && validList()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      function validList() {
+        return shortText(request.resource.data.title, 100)
+          && optionalText(request.resource.data, 'description', 500)
+          && request.resource.data.isPublic is bool
+          && request.resource.data.items is list
+          && request.resource.data.items.size() <= 200;
+      }
+    }
+  }
+}
