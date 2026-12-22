@@ -3,6 +3,7 @@ package app.mokumoku.data
 import android.content.Context
 import android.graphics.Bitmap
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
@@ -43,7 +44,7 @@ class SocialRepository(
     val cloud: Cloud,
     private val preferences: MokuPreferences,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
 
     // The free plan has a daily number of reads for everybody together, so nothing is asked for twice in a row.
     private class Seen(val value: Any, val at: Long)

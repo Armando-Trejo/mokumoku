@@ -1,6 +1,7 @@
 package app.mokumoku.data
 
 import android.content.Context
+import app.mokumoku.core.StartGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Avatars(context: Context, private val cloud: Cloud) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
     private val folder = File(context.cacheDir, "avatars").apply { mkdirs() }
 
     /** An empty file stands for somebody without a photo. The name carries the date: a new photo is a new file. */

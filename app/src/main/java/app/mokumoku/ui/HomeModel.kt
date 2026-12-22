@@ -2,6 +2,7 @@ package app.mokumoku.ui
 
 import androidx.compose.runtime.Immutable
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.MangaDexNative
@@ -72,7 +73,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     private var loading: Job? = null
 
     init {
-        screenModelScope.launch(Dispatchers.IO) {
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             Injekt.get<GetHistory>().subscribe("", null, null, null)
                 .map { history -> history.distinctBy { it.mangaId }.take(8).map { Triple(it.mangaId, it.chapterId, it.readAt) } }
                 .distinctUntilChanged()
@@ -87,7 +88,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
                     mutableState.update { it.copy(continuing = items) }
                 }
         }
-        screenModelScope.launch(Dispatchers.IO) {
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             Injekt.get<GetLibraryManga>().subscribe().map { all -> all.map { it.id }.toSet() }.distinctUntilChanged()
                 .collectLatest { ids -> mutableState.update { it.copy(saved = ids) } }
         }
@@ -99,7 +100,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
 
     fun refresh() {
         loading?.cancel()
-        loading = screenModelScope.launch(Dispatchers.IO) {
+        loading = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             mutableState.update { it.copy(isLoading = true, isOffline = false) }
             sourceManager.isInitialized.first { it }
             val native = sourceManager.get(MangaDexNative.ID) as MangaDexNative
@@ -133,7 +134,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     }
 
     fun toggleSaved(mangaId: Long) {
-        screenModelScope.launch(Dispatchers.IO) {
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             updateManga.awaitUpdateFavorite(mangaId, mangaId !in state.value.saved)
         }
     }

@@ -412,4 +412,10 @@
     <string name="moku_use_photo">Usar foto</string>
     <string name="moku_remove_photo">Quitar foto</string>
     <string name="moku_use_as_photo">Usar como foto de perfil</string>
+    <string name="moku_crash_title">La app se cerró sola</string>
+    <string name="moku_crash_text">Tu biblioteca y tu diario están a salvo. Vuelve a abrirla y, si se repite, mándanos el error de abajo.</string>
+    <string name="moku_crash_open">Volver a abrir</string>
+    <string name="moku_send_error">Enviar el último error</string>
+    <string name="moku_send_error_summary">La app se cerró sola. Tú eliges a quién mandárselo.</string>
+    <string name="moku_cloud_paused">Abrió sin tu cuenta esta vez. Tu diario está a salvo.</string>
 </resources>

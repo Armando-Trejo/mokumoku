@@ -412,4 +412,10 @@
     <string name="moku_use_photo">Use photo</string>
     <string name="moku_remove_photo">Remove photo</string>
     <string name="moku_use_as_photo">Use as profile photo</string>
+    <string name="moku_crash_title">The app closed by itself</string>
+    <string name="moku_crash_text">Your library and your diary are safe. Open it again and, if it keeps happening, send us the error below.</string>
+    <string name="moku_crash_open">Open again</string>
+    <string name="moku_send_error">Send the last error</string>
+    <string name="moku_send_error_summary">The app closed by itself. You choose who to send it to.</string>
+    <string name="moku_cloud_paused">Opened without your account this time. Your diary is safe.</string>
 </resources>

@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.crash
 
 import android.content.Context
 import android.content.Intent
+import app.mokumoku.core.StartGuard
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -26,12 +27,18 @@ class GlobalExceptionHandler private constructor(
             Throwable(message = decoder.decodeString())
 
         override fun serialize(encoder: Encoder, value: Throwable) =
-            encoder.encodeString(value.stackTraceToString())
+            encoder.encodeString(value.stackTraceToString().take(20_000)) // MOKU: a longer one does not fit in the intent
     }
 
     override fun uncaughtException(thread: Thread, exception: Throwable) {
         logcat(priority = LogPriority.ERROR, throwable = exception)
-        launchActivity(applicationContext, activityToBeLaunched, exception)
+        // MOKU -->
+        StartGuard.onCrash(applicationContext, exception)
+        // If this fails too, the original error is the one that matters.
+        if (StartGuard.isMainProcess) {
+            runCatching { launchActivity(applicationContext, activityToBeLaunched, exception) }
+        }
+        // MOKU <--
         defaultHandler.uncaughtException(thread, exception)
     }
 

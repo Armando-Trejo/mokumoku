@@ -9,39 +9,31 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
-import eu.kanade.tachiyomi.util.CrashLogUtil
-import kotlinx.coroutines.launch
-import tachiyomi.i18n.MR
+import eu.kanade.tachiyomi.R
 import tachiyomi.presentation.core.components.material.padding
-import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.InfoScreen
 
 @Composable
 fun CrashScreen(
     exception: Throwable?,
     onRestartClick: () -> Unit,
+    onShareClick: () -> Unit, // MOKU
 ) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
     InfoScreen(
         icon = Icons.Outlined.BugReport,
-        headingText = stringResource(MR.strings.crash_screen_title),
-        subtitleText = stringResource(MR.strings.crash_screen_description, stringResource(MR.strings.app_name)),
-        acceptText = stringResource(MR.strings.pref_dump_crash_logs),
-        onAcceptClick = {
-            scope.launch {
-                CrashLogUtil(context).dumpLogs(exception)
-            }
-        },
-        rejectText = stringResource(MR.strings.crash_screen_restart_application),
-        onRejectClick = onRestartClick,
+        // MOKU -->
+        headingText = stringResource(R.string.moku_crash_title),
+        subtitleText = stringResource(R.string.moku_crash_text),
+        acceptText = stringResource(R.string.moku_crash_open),
+        onAcceptClick = onRestartClick,
+        rejectText = stringResource(R.string.moku_send_error),
+        onRejectClick = onShareClick,
+        // MOKU <--
     ) {
         Box(
             modifier = Modifier
@@ -64,6 +56,6 @@ fun CrashScreen(
 @Composable
 private fun CrashScreenPreview() {
     TachiyomiPreviewTheme {
-        CrashScreen(exception = RuntimeException("Dummy")) {}
+        CrashScreen(RuntimeException("Dummy"), {}, {})
     }
 }

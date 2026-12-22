@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.2.1
+
+- Corrige el cierre que impedía volver a abrir la app con algunas cuentas de correo.
+- Tras un cierre, el icono abre la app y ya no la pantalla de error.
+- Si la app falla dos veces seguidas al iniciar, abre sin la cuenta para que puedas leer; la sesión vuelve después.
+- Envía el último error desde Ajustes, a quien tú elijas.
+
 ## 1.2.0
 
 - Borra tu cuenta y sus datos desde la app.

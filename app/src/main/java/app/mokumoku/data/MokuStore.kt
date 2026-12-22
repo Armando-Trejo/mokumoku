@@ -1,6 +1,7 @@
 package app.mokumoku.data
 
 import android.app.Application
+import app.mokumoku.core.StartGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -21,12 +22,13 @@ import kotlinx.serialization.json.Json
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 
 /** Everything personal lives here first. The cloud is a copy, never a requirement. */
 class MokuStore(context: Application, private val json: Json) {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
     private val folder = File(context.filesDir, "moku").apply { mkdirs() }
     val panelFolder = File(folder, "panels").apply { mkdirs() }
     private val avatarFolder = File(folder, "avatar").apply { mkdirs() }
@@ -193,17 +195,22 @@ class MokuStore(context: Application, private val json: Json) {
             if (file.exists()) json.decodeFromString(serializer, file.readText()) else default
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Could not read $name, a copy is kept" }
-            file.copyTo(File(folder, "$name.broken.json"), overwrite = true)
+            runCatching { file.copyTo(File(folder, "$name.broken.json"), overwrite = true) }
             default
         }
         return MutableStateFlow(initial).also { flow ->
             flow.drop(1).debounce(250).onEach { value ->
                 // Written aside and renamed, so a sudden stop never leaves half a file.
-                val temporary = File(folder, "$name.tmp")
-                temporary.writeText(json.encodeToString(serializer, value))
-                if (!temporary.renameTo(file)) {
-                    temporary.copyTo(file, overwrite = true)
-                    temporary.delete()
+                // Without space left it stays in memory, and the next change tries again.
+                try {
+                    val temporary = File(folder, "$name.tmp")
+                    temporary.writeText(json.encodeToString(serializer, value))
+                    if (!temporary.renameTo(file)) {
+                        temporary.copyTo(file, overwrite = true)
+                        temporary.delete()
+                    }
+                } catch (e: IOException) {
+                    logcat(LogPriority.ERROR, e) { "Could not save $name" }
                 }
             }.launchIn(scope)
         }

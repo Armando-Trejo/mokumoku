@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import app.mokumoku.core.StartGuard
 import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -28,10 +29,12 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storageMetadata
 import eu.kanade.tachiyomi.BuildConfig
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -47,9 +50,13 @@ class Cloud(private val context: Application) {
 
     private val emulator = BuildConfig.FIREBASE_EMULATOR
 
-    private val app: FirebaseApp? = runCatching {
-        if (emulator.isEmpty()) FirebaseApp.initializeApp(context) else FirebaseApp.initializeApp(context, demo, "demo")
-    }.getOrNull()
+    private val app: FirebaseApp? = if (StartGuard.isCloudPaused || !StartGuard.isMainProcess) {
+        null
+    } else {
+        runCatching {
+            if (emulator.isEmpty()) FirebaseApp.initializeApp(context) else FirebaseApp.initializeApp(context, demo, "demo")
+        }.getOrNull()
+    }
     val isAvailable = app != null
 
     private val auth by lazy {
@@ -63,6 +70,10 @@ class Cloud(private val context: Application) {
         app?.takeUnless { it.options.storageBucket.isNullOrEmpty() }
             ?.let { runCatching { FirebaseStorage.getInstance(it) }.getOrNull() }
     }
+
+    // The account exists, and is announced, a moment before it has its name. Before [_user], which reads it.
+    @Volatile
+    private var newName = ""
 
     private val _user = MutableStateFlow(auth?.currentUser?.toCloudUser())
     val user: StateFlow<CloudUser?> = _user.asStateFlow()
@@ -88,14 +99,14 @@ class Cloud(private val context: Application) {
     }
     val hasGoogle get() = isAvailable && webClientId != null
 
-    /** The account exists, and is announced, a moment before it has its name. */
-    @Volatile
-    private var newName = ""
-
     suspend fun signUp(name: String, email: String, password: String) {
         newName = name
         val user = requireAuth().createUserWithEmailAndPassword(email, password).result().user ?: return
-        user.updateProfile(userProfileChangeRequest { displayName = name }).result()
+        // The form goes away as soon as there is an account, and must not take this with it.
+        withContext(NonCancellable) {
+            runCatching { user.updateProfile(userProfileChangeRequest { displayName = name }).result() }
+                .onFailure { logcat(LogPriority.WARN, it) { "The account was left without its name" } }
+        }
         _user.value = CloudUser(user.uid, name, user.email)
     }
 
@@ -216,7 +227,13 @@ class Cloud(private val context: Application) {
         return withTimeout(TIMEOUT) { reference.count().get(AggregateSource.SERVER).result() }.count.toInt()
     }
 
-    private fun document(path: String): DocumentReference? = db?.document(path)
+    /** Null also for an address that cannot exist, such as one with an empty part. */
+    private fun document(path: String): DocumentReference? = try {
+        db?.document(path)
+    } catch (e: IllegalArgumentException) {
+        logcat(LogPriority.WARN, e) { "Not an address: $path" }
+        null
+    }
 
     // endregion
 

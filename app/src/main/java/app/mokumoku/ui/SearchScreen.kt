@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.MangaDexNative
@@ -100,7 +101,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
 
     init {
         if (initial.isNotBlank()) setQuery(initial)
-        screenModelScope.launch(Dispatchers.IO) {
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             val works = guarded { opener.save(native().getPopularManga(1).mangas, MangaDexNative.ID) }.orEmpty()
             mutableState.update { it.copy(suggestions = works.take(12)) }
         }
@@ -125,7 +126,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             )
         }
         if (wanted.length < 2) return
-        search = screenModelScope.launch(Dispatchers.IO) {
+        search = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             delay(350)
             val normal = CanonicalResolver.normalize(wanted)
             val mine = Injekt.get<GetLibraryManga>().await().map { it.manga }

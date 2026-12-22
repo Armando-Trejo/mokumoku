@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mokumoku.core.StartGuard
 import app.mokumoku.data.ReadingStatus
 import app.mokumoku.data.status
 import app.mokumoku.theme.Cover
@@ -101,7 +102,7 @@ class LibraryModel : StateScreenModel<LibraryModel.State>(State()) {
 
     init {
         val downloads: DownloadManager = Injekt.get()
-        screenModelScope.launch(Dispatchers.IO) {
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             combine(Injekt.get<GetLibraryManga>().subscribe(), Injekt.get<DownloadCache>().changes) { all, _ -> all }
                 .collectLatest { all ->
                     val items = all.sortedByDescending { maxOf(it.lastRead, it.manga.dateAdded) }

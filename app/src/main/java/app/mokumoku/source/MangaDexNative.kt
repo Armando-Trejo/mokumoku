@@ -2,6 +2,7 @@ package app.mokumoku.source
 
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
@@ -65,7 +66,7 @@ class MangaDexNative : HttpSource() {
         network.client.newBuilder().rateLimitHost(API.toHttpUrl(), 4).build()
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
     private val nodes = ConcurrentHashMap<String, Node>()
     private val readable = ConcurrentHashMap<String, Char>()
 

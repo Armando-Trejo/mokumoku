@@ -1,5 +1,7 @@
 package app.mokumoku.ui
 
+import android.content.Context
+import android.content.Intent
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -51,6 +53,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.theme.BrushLine
@@ -168,6 +171,7 @@ class MokuSettingsScreen : Screen() {
                 onClick = { navigator.push(PrivacyScreen()) },
             )
             if (updaterEnabled) UpdateRow()
+            LastErrorRow()
             MokuRow(
                 stringResource(R.string.moku_other_sources),
                 icon = MokuIcons.Swap,
@@ -188,6 +192,24 @@ class MokuSettingsScreen : Screen() {
             )
         }
     }
+}
+
+/** Only after a sudden close. Nothing is sent by itself: the person chooses where. */
+@Composable
+private fun LastErrorRow() {
+    val context = LocalContext.current
+    val error = remember { StartGuard.lastError(context) } ?: return
+    MokuRow(
+        stringResource(R.string.moku_send_error),
+        icon = MokuIcons.Share,
+        summary = stringResource(R.string.moku_send_error_summary),
+        onClick = { context.shareError(error) },
+    )
+}
+
+fun Context.shareError(text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    startActivity(Intent.createChooser(send, getString(R.string.moku_send_error)))
 }
 
 /** Asks GitHub for a newer version of the app. */

@@ -19,6 +19,7 @@ import androidx.work.Configuration
 import androidx.work.WorkManager
 import app.mokumoku.core.MokuModule
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import app.mokumoku.data.LibrarySync
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -116,6 +117,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
         super<Application>.onCreate()
+        // MOKU: before anything that could fail
+        StartGuard.begin(this)
         patchInjekt()
         TelemetryConfig.init(
             applicationContext,
@@ -225,6 +228,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         // MOKU -->
         Injekt.get<MokuPreferences>().applyMode()
+        // The error screen has its own process: the library, the account and the jobs belong to the app.
+        if (!StartGuard.isMainProcess) return
         Injekt.get<LibrarySync>().start()
         val listOrder = Injekt.get<MokuPreferences>().firstChapterFirst
         if (!listOrder.get()) {
@@ -321,6 +326,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStart(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStart()
+        if (!StartGuard.isMainProcess) return // MOKU
 
         val syncPreferences: SyncPreferences = Injekt.get()
         val syncTriggerOpt = syncPreferences.getSyncTriggerOptions()
@@ -335,6 +341,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
     override fun onStop(owner: LifecycleOwner) {
         SecureActivityDelegate.onApplicationStopped()
+        if (!StartGuard.isMainProcess) return // MOKU
 
         // AM (DISCORD) -->
         DiscordRPCService.stop(applicationContext)

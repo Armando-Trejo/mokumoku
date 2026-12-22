@@ -1,6 +1,7 @@
 package app.mokumoku.data
 
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.core.StartGuard
 import eu.kanade.domain.manga.interactor.UpdateManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +43,7 @@ class LibrarySync(
     private val updateChapter: UpdateChapter,
     private val updateFromRemote: UpdateMangaFromRemote,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     fun start() {
