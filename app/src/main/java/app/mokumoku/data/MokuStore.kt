@@ -42,6 +42,7 @@ class MokuStore(context: Application, private val json: Json) {
     private val _activity = persisted("activity", ListSerializer(FriendActivity.serializer()), emptyList())
     private val _blocked = persisted("blocked", ListSerializer(Friend.serializer()), emptyList())
     private val _feed = persisted("feed", ListSerializer(FeedPost.serializer()), emptyList())
+    private val _groups = persisted("groups", ListSerializer(ReadingGroup.serializer()), emptyList())
     private val _canonical =
         persisted("canonical", MapSerializer(String.serializer(), String.serializer()), emptyMap())
     private val _pushedLibrary =
@@ -60,6 +61,7 @@ class MokuStore(context: Application, private val json: Json) {
 
     /** The last community feed seen, so it is there without a connection. */
     val feed: StateFlow<List<FeedPost>> = _feed.asStateFlow()
+    val groups: StateFlow<List<ReadingGroup>> = _groups.asStateFlow()
     val canonical: StateFlow<Map<String, String>> = _canonical.asStateFlow()
     val pushedLibrary: StateFlow<Map<String, String>> = _pushedLibrary.asStateFlow()
 
@@ -97,6 +99,16 @@ class MokuStore(context: Application, private val json: Json) {
     }
 
     fun deleteList(id: String) = _lists.update { all -> all.filterNot { it.id == id } }
+
+    fun setGroups(groups: List<ReadingGroup>) {
+        _groups.value = groups.sortedByDescending { it.updatedAt }
+    }
+
+    fun saveGroup(group: ReadingGroup) = _groups.update { all ->
+        (all.filterNot { it.id == group.id } + group).sortedByDescending { it.updatedAt }
+    }
+
+    fun deleteGroup(id: String) = _groups.update { all -> all.filterNot { it.id == id } }
 
     fun saveComment(comment: ChapterComment) = _comments.update { all ->
         all.filterNot { it.id == comment.id } + comment
@@ -154,6 +166,7 @@ class MokuStore(context: Application, private val json: Json) {
         _diary.value = emptyList()
         _lists.value = emptyList()
         _comments.value = emptyList()
+        _groups.value = emptyList()
         _following.value = emptyList()
         _activity.value = emptyList()
         _blocked.value = emptyList()
@@ -167,6 +180,7 @@ class MokuStore(context: Application, private val json: Json) {
         _activity.value = emptyList()
         _blocked.value = emptyList()
         _comments.value = emptyList()
+        _groups.value = emptyList()
         _pushedLibrary.value = emptyMap()
         _panels.update { all -> all.map { it.copy(url = null) } }
         _diary.update { all -> all.map { it.copy(panelUrl = null) } }
@@ -183,6 +197,11 @@ class MokuStore(context: Application, private val json: Json) {
             lastReadDay = today,
             updatedAt = System.currentTimeMillis(),
         )
+    }
+
+    /** Counts what is in the reading history and was not read here, such as a restored backup. */
+    fun catchUp(chapters: List<ReadChapter>, today: Long = LocalDate.now().toEpochDay()) = _profile.update { current ->
+        caughtUp(current, chapters, today)
     }
 
     private fun List<DiaryEntry>.newestFirst() =
@@ -217,6 +236,20 @@ class MokuStore(context: Application, private val json: Json) {
     }
 
     companion object {
+        fun caughtUp(profile: MokuProfile, chapters: List<ReadChapter>, today: Long): MokuProfile {
+            val days = chapters.mapTo(HashSet()) { it.day }
+            val last = if (today in days) today else today - 1
+            val run = generateSequence(last) { it - 1 }.takeWhile { it in days }.count()
+            val goesOn = run > profile.currentStreak(today)
+            val caughtUp = profile.copy(
+                streak = if (goesOn) run else profile.streak,
+                lastReadDay = if (goesOn) maxOf(last, profile.lastReadDay) else profile.lastReadDay,
+                bestStreak = maxOf(profile.bestStreak, ReadingLog.longestRun(chapters.map { it.day })),
+                chaptersRead = maxOf(profile.chaptersRead, chapters.size),
+            )
+            return if (caughtUp == profile) profile else caughtUp.copy(updatedAt = System.currentTimeMillis())
+        }
+
         fun nextStreak(streak: Int, lastDay: Long, today: Long): Int = when (lastDay) {
             today -> streak.coerceAtLeast(1)
             today - 1 -> streak + 1

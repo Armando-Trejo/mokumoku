@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, test } from 'node:test'
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { arrayRemove, arrayUnion, Bytes, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { arrayRemove, arrayUnion, Bytes, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 let env, ana, beto, caro, guest
 before(async () => {
@@ -216,4 +216,76 @@ test('a profile photo belongs to its owner and a moderator can remove it', async
   await yes(deleteDoc(doc(ana, 'avatars/beto')))
   await asAdmin('banned/beto', { name: 'Beto' })
   await no(setDoc(doc(beto, 'avatars/beto'), photo()))
+})
+
+test('groups: only by invitation, and each person moves only their own progress', async () => {
+  const work = { canonicalId: 'w1', title: 'Obra', coverUrl: null, source: '1', url: '/manga/1' }
+  const me = (uid, chapter = -1) => ({ [uid]: { name: uid, chapter, at: now() } })
+  const group = (uid, more = {}) => ({
+    name: 'Club', work, ownerUid: uid, memberIds: [uid], members: me(uid), createdAt: 1, updatedAt: now(), ...more,
+  })
+  const merge = (who, data) => setDoc(doc(who, 'groups/g1'), { updatedAt: now(), ...data }, { merge: true })
+  const join = (who, uid) => merge(who, { memberIds: arrayUnion(uid), members: me(uid) })
+  const talk = 'groups/g1/chapters/12.5/comments'
+
+  await no(setDoc(doc(ana, 'groups/g1'), group('beto')))
+  await no(setDoc(doc(ana, 'groups/g1'), group('ana', { memberIds: ['ana', 'beto'], members: { ...me('ana'), ...me('beto') } })))
+  await no(setDoc(doc(ana, 'groups/g1'), group('ana', { name: '' })))
+  await no(setDoc(doc(guest, 'groups/g1'), group('ana')))
+  await yes(setDoc(doc(ana, 'groups/g1'), group('ana')))
+
+  // Found with the invitation, never by looking around.
+  await yes(getDoc(doc(beto, 'groups/g1')))
+  await no(getDoc(doc(guest, 'groups/g1')))
+  await no(getDocs(collection(beto, 'groups')))
+  await no(getDocs(collection(beto, talk)))
+  await no(setDoc(doc(beto, `${talk}/c1`), comment('beto')))
+
+  await no(join(beto, 'caro'))
+  await yes(join(beto, 'beto'))
+  await yes(getDocs(query(collection(beto, 'groups'), where('memberIds', 'array-contains', 'beto'))))
+  await no(getDocs(query(collection(beto, 'groups'), where('memberIds', 'array-contains', 'ana'))))
+  await yes(merge(beto, { members: me('beto', 12.5) }))
+  await no(merge(beto, { members: me('ana', 12.5) }))
+  await no(merge(beto, { members: { beto: { name: 'beto', chapter: 'x', at: 1 } } }))
+  await no(merge(beto, { name: 'Otro' }))
+  await no(merge(beto, { ownerUid: 'beto' }))
+  await yes(setDoc(doc(beto, `${talk}/c1`), comment('beto')))
+  await yes(merge(beto, { talk: { 12.5: now() } }))
+  await yes(updateDoc(doc(ana, `${talk}/c1`), { likedBy: arrayUnion('ana') }))
+  await no(getDocs(collection(caro, talk)))
+  await no(updateDoc(doc(caro, `${talk}/c1`), { likedBy: arrayUnion('caro') }))
+
+  const out = (uid) => ({ memberIds: arrayRemove(uid), members: { [uid]: deleteField() } })
+  await no(merge(ana, out('ana')))
+  await no(merge(beto, out('ana')))
+  await no(merge(caro, { talk: { 1: now() } }))
+  await yes(join(caro, 'caro'))
+  await yes(merge(caro, out('caro')))
+  await yes(join(caro, 'caro'))
+  await yes(merge(ana, { ...out('caro'), removed: arrayUnion('caro') }))
+  await no(join(caro, 'caro'))
+  await yes(merge(ana, { name: 'Nuevo' }))
+  await no(merge(ana, { members: me('beto', 90) }))
+  await no(deleteDoc(doc(beto, 'groups/g1')))
+  await yes(deleteDoc(doc(ana, 'groups/g1')))
+  await no(merge(beto, { members: me('beto', 13) }))
+  await yes(deleteDoc(doc(beto, `${talk}/c1`)))
+})
+
+test('groups: up to twenty people, and nobody suspended', async () => {
+  const uids = Array.from({ length: 20 }, (_, i) => `u${i}`)
+  await asAdmin('groups/full', {
+    name: 'Club', work: { title: 'Obra' }, ownerUid: 'u0', memberIds: uids,
+    members: Object.fromEntries(uids.map((it) => [it, { name: it, chapter: -1, at: 1 }])), createdAt: 1, updatedAt: 1,
+  })
+  const join = (who, uid) => setDoc(doc(who, 'groups/full'), {
+    memberIds: arrayUnion(uid), members: { [uid]: { name: uid, chapter: -1, at: 1 } }, updatedAt: now(),
+  }, { merge: true })
+  await no(join(ana, 'ana'))
+  const u1 = env.authenticatedContext('u1').firestore()
+  await yes(setDoc(doc(u1, 'groups/full'), { memberIds: arrayRemove('u1'), members: { u1: deleteField() }, updatedAt: now() }, { merge: true }))
+  await asAdmin('banned/beto', { name: 'Beto' })
+  await no(join(beto, 'beto'))
+  await yes(join(ana, 'ana'))
 })

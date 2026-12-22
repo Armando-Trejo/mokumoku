@@ -34,6 +34,9 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.text.Normalizer
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -71,7 +74,7 @@ class SocialRepository(
 
     val user get() = cloud.user
     /** Nobody while the account is being deleted: nothing of it may be written again. */
-    private val uid get() = cloud.user.value?.uid?.takeIf { it != preferences.deletingAccount.get() }
+    internal val uid get() = cloud.user.value?.uid?.takeIf { it != preferences.deletingAccount.get() }
 
     /** The deletion started and was interrupted. */
     val isDeletionPending get() = cloud.user.value?.uid.let { it != null && it == preferences.deletingAccount.get() }
@@ -104,7 +107,9 @@ class SocialRepository(
         val localDate = store.profile.value.updatedAt
         val remote = remoteProfile(uid)
         val remoteWins = remote != null && (firstTime || remote.updatedAt > localDate)
+        val sentOn = (remote?.updatedAt ?: 0).let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay() }
         store.receiveProfile { local ->
+            val goesOn = remote != null && remote.streak > local.currentStreak() && sentOn >= LocalDate.now().toEpochDay() - 1
             local.copy(
                 ownerUid = uid,
                 name = pick(remote?.name, local.name, remoteWins).ifBlank { cloud.user.value?.name.orEmpty() },
@@ -112,6 +117,9 @@ class SocialRepository(
                 bio = pick(remote?.bio, local.bio, remoteWins),
                 favorites = (if (remoteWins) remote.favorites.ifEmpty { local.favorites } else local.favorites),
                 bannerUrl = if (local.bannerPath == null) remote?.bannerUrl ?: local.bannerUrl else local.bannerUrl,
+                // The account keeps the streak but not its day: it was still alive when it was last sent.
+                streak = if (goesOn) remote.streak else local.streak,
+                lastReadDay = if (goesOn) sentOn else local.lastReadDay,
                 bestStreak = maxOf(local.bestStreak, remote?.bestStreak ?: 0),
                 chaptersRead = maxOf(local.chaptersRead, remote?.chaptersRead ?: 0),
                 // The account decides: another device must not make public what was hidden from this one.
@@ -281,7 +289,9 @@ class SocialRepository(
 
         val written = cloud.queryEverywhere("comments") { it.whereEqualTo("uid", id) } +
             cloud.queryEverywhere("inbox") { it.whereEqualTo("from", id) } +
-            own("feed", "uid") + own("lists", "ownerUid")
+            own("feed", "uid") + own("lists", "ownerUid") + own("groups", "ownerUid")
+        val joined = cloud.query("groups", Source.SERVER) { it.whereArrayContains("memberIds", id) }
+            .filter { it.getString("ownerUid") != id }
         val diary = all("diary/$id/logs")
         val following = all("users/$id/following")
         val followers = all("users/$id/followers")
@@ -294,6 +304,7 @@ class SocialRepository(
 
         preferences.deletingAccount.set(id)
         images.forEach { cloud.deleteImage(it) }
+        joined.forEach { cloud.writeNow(it.reference.path, Groups.withoutMember(id), merge = true) }
         cloud.deleteNow(
             written.map { it.reference.path } + reviews +
                 following.map { "users/${it.id}/followers/$id" } + followers.map { "users/${it.id}/following/$id" },
@@ -392,8 +403,11 @@ class SocialRepository(
     // region Comments
 
     /** Under a chapter, or under a post when [chapter] is [POST]. */
-    private fun thread(id: String, chapter: String) =
-        if (chapter == POST) "feed/$id/comments" else "manga/$id/chapters/$chapter/comments"
+    private fun thread(id: String, chapter: String) = when {
+        chapter == POST -> "feed/$id/comments"
+        id.startsWith(GROUP) -> "groups/${id.removePrefix(GROUP)}/chapters/$chapter/comments"
+        else -> "manga/$id/chapters/$chapter/comments"
+    }
 
     /** Null when they could not be loaded and there is nothing on the device either. */
     suspend fun comments(canonicalId: String, chapter: String): List<ChapterComment>? {
@@ -447,10 +461,22 @@ class SocialRepository(
             store.saveComment(comment)
         } else {
             publishComment(comment)
-            val postId = canonicalId.takeIf { chapter == POST }.orEmpty()
-            setOfNotNull(answering?.uid, owner).forEach { notify(it, "reply", comment.id, comment.text, postId, work) }
+            val group = canonicalId.takeIf { it.startsWith(GROUP) }?.removePrefix(GROUP)
+            if (group != null) announceTalk(group, chapter, comment.createdAt)
+            val postId = group ?: canonicalId.takeIf { chapter == POST }.orEmpty()
+            // What is said in a group may give away a chapter the other person has not reached.
+            val text = if (group == null) comment.text else ""
+            val type = if (group == null) "reply" else "groupreply"
+            setOfNotNull(answering?.uid, owner).forEach { notify(it, type, comment.id, text, postId, work) }
         }
         return comment
+    }
+
+    private fun announceTalk(groupId: String, chapter: String, at: Long) {
+        store.groups.value.firstOrNull { it.id == groupId }?.let {
+            store.saveGroup(it.copy(talk = it.talk + (chapter to at), updatedAt = at))
+        }
+        cloud.write("groups/$groupId", mapOf("talk" to mapOf(chapter to at), "updatedAt" to at), merge = true)
     }
 
     private fun publishComment(comment: ChapterComment) {
@@ -597,7 +623,7 @@ class SocialRepository(
         if (!isShared) store.setFeed(store.feed.value.filterNot { it.uid == id })
     }
 
-    private fun notify(to: String, type: String, about: String, text: String, postId: String, work: WorkRef?) {
+    internal fun notify(to: String, type: String, about: String, text: String, postId: String, work: WorkRef?) {
         val id = uid ?: return
         if (to.isEmpty() || to == id || isBlocked(to)) return
         cloud.write(
@@ -1017,16 +1043,16 @@ class SocialRepository(
         null
     }
 
-    private fun WorkRef.toMap() = mapOf(
+    internal fun WorkRef.toMap() = mapOf(
         "canonicalId" to canonicalId,
         "title" to title.take(300),
-        "coverUrl" to coverUrl,
+        "coverUrl" to publicCover(coverUrl),
         // As text: the ids of the sources do not fit in a console number.
         "source" to source.toString(),
         "url" to url,
     )
 
-    private fun Map<*, *>.toWorkRef(): WorkRef? {
+    internal fun Map<*, *>.toWorkRef(): WorkRef? {
         return WorkRef(
             canonicalId = this["canonicalId"] as? String ?: return null,
             title = this["title"] as? String ?: return null,
@@ -1094,6 +1120,9 @@ class SocialRepository(
     companion object {
         /** Stands for a chapter in the comments of a post. */
         const val POST = "post"
+
+        /** Before the id of a group, where the id of a work goes. */
+        const val GROUP = "group:"
 
         /** What can be told apart in a report. */
         val REPORT_REASONS = listOf("abuse", "sexual", "spam", "spoiler", "rights", "other")

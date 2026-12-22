@@ -47,11 +47,14 @@ import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.util.Consumer
+import androidx.core.view.ViewCompat
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.lifecycle.lifecycleScope
+import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import app.mokumoku.ui.StatusBarArt
+import app.mokumoku.ui.UpdateScreen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.NavigatorDisposeBehavior
@@ -95,7 +98,6 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
-import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.more.OnboardingScreen
 import eu.kanade.tachiyomi.ui.more.WhatsNewScreen
 import eu.kanade.tachiyomi.util.system.dpToPx
@@ -482,6 +484,7 @@ class MainActivity : BaseActivity() {
             ConfigureExhDialog(run = runExhConfigureDialog, onRunning = { runExhConfigureDialog = false })
             // SY <--
         }
+        keepFrameUnpadded() // MOKU
 
         val startTime = System.currentTimeMillis()
         val sourcesReady = Injekt.get<SourceManager>().isInitialized // MOKU: they load in the background
@@ -621,13 +624,8 @@ class MainActivity : BaseActivity() {
             // Show the new update after the just-updated dialog and What's new screen
             snapshotFlow { isShowingWhatsNew() || navigator.items.any { it is WhatsNewScreen } }
                 .first { !it }
-            val updateScreen = NewUpdateScreen(
-                versionName = release.version,
-                changelogInfo = release.info,
-                releaseLink = release.releaseLink,
-                downloadLink = release.downloadLink,
-            )
-            navigator.push(updateScreen)
+            // MOKU: with the download and the installation inside
+            navigator.push(UpdateScreen(release))
             pendingUpdate = null
         }
         // KMK <--
@@ -650,11 +648,28 @@ class MainActivity : BaseActivity() {
         val navigator = LocalNavigator.currentOrThrow
 
         LaunchedEffect(Unit) {
+            // MOKU --> the installation closes the app without a word
+            val isUpdated = Injekt.get<MokuPreferences>().isFirstOpenOf(BuildConfig.VERSION_CODE)
+            if (isUpdated && preferences.shownOnboardingFlow.get()) {
+                toast(getString(R.string.moku_update_done, BuildConfig.VERSION_NAME), Toast.LENGTH_LONG)
+            }
+            // MOKU <--
             if (!preferences.shownOnboardingFlow.get() && navigator.lastItem !is OnboardingScreen) {
                 navigator.push(OnboardingScreen())
             }
         }
     }
+
+    // MOKU --> Android keeps the window when the activity is recreated (dark to light, for one), and then its frame
+    // pads itself with the system bars: two bands over and under the page. The page already takes care of them.
+    private fun keepFrameUnpadded() {
+        var frame = findViewById<View>(android.R.id.content).parent as? View
+        while (frame != null && frame !== window.decorView) {
+            ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets -> insets }
+            frame = frame.parent as? View
+        }
+    }
+    // MOKU <--
 
     /**
      * Sets custom splash screen exit animation on devices prior to Android 12.
@@ -762,6 +777,14 @@ class MainActivity : BaseActivity() {
                     navigator.popUntilRoot()
                     navigator.push(RestoreBackupScreen(intent.data.toString()))
                 }
+                // MOKU --> the invitation to a reading group
+                else if (intent.scheme == "mokumoku") {
+                    app.mokumoku.data.Groups.codeIn(intent.data.toString())?.let {
+                        navigator.popUntilRoot()
+                        navigator.push(app.mokumoku.ui.GroupScreen(it))
+                    }
+                }
+                // MOKU <--
                 // Deep link to add extension store
                 else if (intent.isAddExtensionStoreIntent()) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->

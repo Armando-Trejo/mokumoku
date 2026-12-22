@@ -181,6 +181,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
     StatusBarArt.Effect(!isCompact)
     var showMenu by remember { mutableStateOf(false) }
+    var isGrouping by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var isLogging by remember { mutableStateOf(false) }
     var showAllReviews by rememberSaveable { mutableStateOf(false) }
@@ -322,6 +323,12 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
 
     if (isLogging) EntrySheet(work, { isLogging = false }, mine)
+    if (isGrouping) {
+        NewGroupSheet(work, { isGrouping = false }) {
+            isGrouping = false
+            navigator.push(GroupScreen(it.id, isNew = true))
+        }
+    }
     if (showMenu) {
         MokuSheet({ showMenu = false }, manga.title) {
             @Composable
@@ -330,6 +337,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                     showMenu = false
                     run()
                 })
+            option(R.string.moku_group_start, MokuIcons.People) { isGrouping = true }
             option(R.string.moku_refresh, MokuIcons.Reread, actions.refresh)
             if (actions.downloadMany != null) option(R.string.moku_download, MokuIcons.Download) { showDownloads = true }
             actions.categories?.let { option(R.string.moku_categories, MokuIcons.Library, it) }

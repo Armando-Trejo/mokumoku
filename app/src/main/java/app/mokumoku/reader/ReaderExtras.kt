@@ -39,11 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +62,7 @@ import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.MokuTheme
+import app.mokumoku.theme.NightTheme
 import app.mokumoku.theme.Seal
 import app.mokumoku.theme.TextAction
 import app.mokumoku.ui.ChapterComments
@@ -235,10 +238,8 @@ private fun CropScreen(crop: ReaderPanel.Crop, onClose: () -> Unit) {
             if (r == null) {
                 drawRect(veil)
             } else {
-                drawRect(veil, Offset.Zero, Size(size.width, r.top))
-                drawRect(veil, Offset(0f, r.bottom), Size(size.width, size.height - r.bottom))
-                drawRect(veil, Offset(0f, r.top), Size(r.left, r.height))
-                drawRect(veil, Offset(r.right, r.top), Size(size.width - r.right, r.height))
+                // One veil with a hole: four pieces side by side leave a thin line at the seams.
+                clipRect(r.left, r.top, r.right, r.bottom, ClipOp.Difference) { drawRect(veil) }
                 drawRect(Color.White, r.topLeft, r.size, style = Stroke(2.dp.toPx()))
             }
         }
@@ -265,37 +266,40 @@ private fun CropScreen(crop: ReaderPanel.Crop, onClose: () -> Unit) {
         }
         val selected = area?.takeIf { it.width > MIN_CROP && it.height > MIN_CROP }
         if (selected != null) {
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(20.dp)
-                    .background(MokuSurface, RoundedCornerShape(32.dp))
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MokuChip(stringResource(R.string.moku_mono), mono, { mono = !mono })
-                MokuPill(
-                    text = stringResource(R.string.moku_save_panel),
-                    icon = MokuIcons.Bookmark,
-                    busy = saving,
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            runCatching {
-                                val bitmap = crop.page.cut(selected, canvas, mono)
-                                Injekt.get<SocialRepository>().savePanel(bitmap, crop.work, crop.chapter)
-                            }.onSuccess {
-                                context.toast(saved)
-                                onClose()
-                            }.onFailure {
-                                saving = false
-                                context.toast(failed)
+            // The bar is black in every mode, and so are its buttons.
+            NightTheme {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(20.dp)
+                        .background(MokuSurface, RoundedCornerShape(32.dp))
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MokuChip(stringResource(R.string.moku_mono), mono, { mono = !mono })
+                    MokuPill(
+                        text = stringResource(R.string.moku_save_panel),
+                        icon = MokuIcons.Bookmark,
+                        busy = saving,
+                        onClick = {
+                            saving = true
+                            scope.launch {
+                                runCatching {
+                                    val bitmap = crop.page.cut(selected, canvas, mono)
+                                    Injekt.get<SocialRepository>().savePanel(bitmap, crop.work, crop.chapter)
+                                }.onSuccess {
+                                    context.toast(saved)
+                                    onClose()
+                                }.onFailure {
+                                    saving = false
+                                    context.toast(failed)
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }

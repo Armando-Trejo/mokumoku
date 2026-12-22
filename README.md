@@ -2,17 +2,21 @@
 
 Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
 
+**[Conoce la app y descárgala](https://armando-trejo.github.io/mokumoku/)**
+
 - **Lee desde el primer minuto.** El catálogo de MangaDex y cómics con licencia libre vienen integrados: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
 - **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
 - **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil, en una reseña o como tu foto.
 - **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
+- **Lee en grupo.** Invita con un enlace, avancen juntos y comenten cada capítulo al terminarlo.
+- **Mira tu año en manga.** Capítulos, horas, racha y retos, con una imagen para compartir.
 - **Encuentra aunque escribas mal.** Lo más leído sale primero, con palabras sencillas, errores de dedo, género, formato o autor. Solo aparecen obras con capítulos para leer.
 - **A tu gusto.** Fondos claros y oscuros, colores de acento y tramas de manga.
 - **Cuida tus datos.** Decide qué se descarga con Wi‑Fi y qué con datos móviles.
 
 ## Instalar
 
-Descarga `MokuMoku-….apk` desde [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y ábrelo en tu teléfono (Android 8 o posterior). El archivo sin nombre de procesador sirve en todos; los demás pesan menos. La app avisa cuando hay una versión nueva.
+Descarga `MokuMoku-….apk` desde [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y ábrelo en tu teléfono (Android 8 o posterior). El archivo sin nombre de procesador sirve en todos; los demás pesan menos. Cuando hay una versión nueva, la app te avisa, la descarga y la instala desde ahí mismo.
 
 ### Agregar más fuentes
 

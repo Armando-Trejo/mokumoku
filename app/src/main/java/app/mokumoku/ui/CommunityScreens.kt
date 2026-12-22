@@ -497,6 +497,7 @@ class NoticesScreen : Screen() {
         fun open(notice: Notice) {
             when {
                 notice.type == "follow" -> navigator.push(FriendScreen(notice.from))
+                notice.type.startsWith("group") -> navigator.push(GroupScreen(notice.postId))
                 notice.postId.isNotEmpty() -> navigator.push(PostScreen(notice.postId))
                 notice.work != null -> openWork(notice.work)
             }
@@ -533,6 +534,8 @@ class NoticesScreen : Screen() {
                         when (notice.type) {
                             "follow" -> R.string.moku_notice_follow
                             "like" -> R.string.moku_notice_like
+                            "group" -> R.string.moku_notice_group
+                            "groupreply" -> R.string.moku_notice_group_reply
                             else -> R.string.moku_notice_reply
                         },
                         name,

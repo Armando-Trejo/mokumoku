@@ -60,3 +60,6 @@ fun Manga.toWorkRef(canonicalId: String) = WorkRef(
     source = source,
     url = url,
 )
+
+/** The cover of a file on this device means nothing elsewhere, and its path is nobody's business. */
+internal fun publicCover(url: String?) = url?.takeIf { it.startsWith("http") }

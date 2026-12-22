@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Te invitan a leer en MokuMoku</title>
+  <meta name="description" content="Una invitación para leer un manga en grupo, capítulo por capítulo y sin spoilers.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#faf9f6">
+  <meta property="og:title" content="Te invitan a leer en grupo">
+  <meta property="og:description" content="Capítulo por capítulo y sin spoilers, en MokuMoku.">
+  <meta property="og:image" content="https://armando-trejo.github.io/mokumoku/assets/compartir.png">
+  <link rel="preload" href="../assets/urbanist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../style.css">
+  <style>
+    .invite { min-height: 100svh; display: grid; align-content: center; justify-items: start; gap: 22px; width: min(560px, 100% - 40px); margin-inline: auto; padding: 48px 0; }
+    .invite .brand { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+    .invite h1 { font-size: clamp(38px, 11vw, 64px); }
+    .invite p { color: var(--soft); }
+    .invite .btn { width: 100%; }
+    .invite .btn.second { background: transparent; color: var(--ink); }
+    .invite .btn.second::before { background: var(--ink); }
+    @media (hover: hover) { .invite .btn.second:hover { color: var(--paper); } }
+    .invite .steps { display: grid; gap: 12px; width: 100%; border-top: 1px solid var(--line); padding-top: 24px; margin-top: 8px; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="invite">
+    <a class="brand" href="../" aria-label="MokuMoku, inicio">
+      <svg viewBox="29 33 50 42" width="38" height="26" aria-hidden="true" style="margin-right:10px"><path d="M37 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM32 48h18M32 60h18M63 36h8a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V41a5 5 0 0 1 5-5zM58 48h18M58 60h18" fill="none" stroke="currentColor" stroke-width="4"/></svg>
+      MokuMoku
+    </a>
+    <h1 id="title">Te invitan a leer en&nbsp;grupo</h1>
+    <p id="text">Avancen capítulo por capítulo y coméntenlo sin&nbsp;spoilers.</p>
+    <a class="btn" id="open" href="../">Abrir en MokuMoku</a>
+    <div class="steps" id="steps">
+      <p id="how">¿Aún no tienes la app? Instálala, crea tu cuenta y vuelve a tocar este&nbsp;enlace.</p>
+      <a class="btn second" href="../#instalar">Descargar MokuMoku</a>
+    </div>
+  </main>
+  <script>
+    var code = (location.hash.match(/^#([0-9a-f]{20})$/) || [])[1];
+    var open = document.getElementById('open');
+    if (code) {
+      open.href = 'mokumoku://group/' + code;
+    } else {
+      document.getElementById('title').textContent = 'A este enlace le falta una parte';
+      document.getElementById('text').textContent = 'Pide que te lo manden otra vez y ábrelo completo.';
+      open.hidden = true;
+      document.getElementById('how').hidden = true;
+    }
+  </script>
+</body>
+</html>

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import androidx.core.net.toUri
+import app.mokumoku.ui.UpdateState
 import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
 import eu.kanade.tachiyomi.util.system.toast
 import tachiyomi.core.common.i18n.stringResource
@@ -54,6 +55,8 @@ class AppUpdateBroadcast : BroadcastReceiver() {
                         // another release by now, which is then left alone.
                         val url = intent.getStringExtra(AppUpdateDownloadJob.EXTRA_DOWNLOAD_URL)
                         if (status == PackageInstaller.STATUS_FAILURE_INVALID && url != null) {
+                            // MOKU: downloaded again from the screen of the update
+                            UpdateState.current.value = UpdateState.Failed
                             AppUpdateDownloadJob.rejectUpdateApk(context, url)
                             appUpdateNotifier.cancelInstallNotification()
                             appUpdateNotifier.onDownloadError(

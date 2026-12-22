@@ -79,7 +79,7 @@ class LibrarySync(
                 "library/$uid/entries/$id",
                 mapOf(
                     "title" to item.manga.ogTitle,
-                    "coverUrl" to item.manga.thumbnailUrl,
+                    "coverUrl" to publicCover(item.manga.thumbnailUrl),
                     "status" to item.status().name,
                     "chapter" to lastRead,
                     "readCount" to item.readCount,

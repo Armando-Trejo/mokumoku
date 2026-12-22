@@ -206,8 +206,10 @@ class Cloud(private val context: Application) {
     }
 
     /** Waits for the answer: for what can be refused, such as a username somebody already has. */
-    suspend fun writeNow(path: String, data: Map<String, Any?>) {
-        withTimeout(TIMEOUT) { document(path)?.set(data)?.result() }
+    suspend fun writeNow(path: String, data: Map<String, Any?>, merge: Boolean = false) {
+        withTimeout(TIMEOUT) {
+            document(path)?.let { if (merge) it.set(data, SetOptions.merge()) else it.set(data) }?.result()
+        }
     }
 
     fun setLiked(path: String, uid: String, liked: Boolean) {

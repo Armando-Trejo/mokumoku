@@ -72,7 +72,6 @@ import app.mokumoku.data.MokuStore
 import app.mokumoku.data.PanelCrop
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
-import app.mokumoku.data.currentStreak
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.IconStyle
 import app.mokumoku.theme.MokuCard
@@ -187,7 +186,20 @@ data object PerfilTab : Tab {
                         FavoriteRow(profile.favorites, onOpen = { favoriteSlot = it }, onAdd = { favoriteSlot = it })
                     }
                 }
+                item("streak") {
+                    Column(Modifier.padding(horizontal = MokuGutter).padding(top = 22.dp)) {
+                        StreakCard(profile, rememberReadChapters(profile).orEmpty()) { navigator.push(ChallengesScreen()) }
+                    }
+                }
                 item("stats") { Stats(profile, diary, hours) }
+                item("year") {
+                    MokuRow(
+                        stringResource(R.string.moku_year_title),
+                        icon = MokuIcons.Image,
+                        summary = stringResource(R.string.moku_year_summary),
+                        onClick = { navigator.push(YearScreen()) },
+                    )
+                }
                 item("panels") { PanelRail(panels) { navigator.push(PanelsScreen()) } }
                 item("lists") {
                     Column(Modifier.padding(top = 24.dp)) {
@@ -218,6 +230,12 @@ data object PerfilTab : Tab {
                                 icon = MokuIcons.Comment,
                                 summary = stringResource(R.string.moku_friends_summary),
                                 onClick = { navigator.push(CommunityScreen()) },
+                            )
+                            MokuRow(
+                                stringResource(R.string.moku_groups),
+                                icon = MokuIcons.Book,
+                                summary = stringResource(R.string.moku_groups_summary),
+                                onClick = { navigator.push(GroupsScreen()) },
                             )
                             MokuRow(
                                 stringResource(R.string.moku_friends),
@@ -408,7 +426,6 @@ fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -
 private fun Stats(profile: MokuProfile, diary: List<DiaryEntry>, hours: Long) {
     val rated = diary.filter { it.rating > 0 }
     val stats = buildList {
-        add(profile.currentStreak().toString() to R.string.moku_stat_streak)
         add(profile.chaptersRead.toString() to R.string.moku_stat_chapters)
         add(diary.size.toString() to R.string.moku_stat_entries)
         add((if (hours > 0) "$hours h" else "0 h") to R.string.moku_stat_time)

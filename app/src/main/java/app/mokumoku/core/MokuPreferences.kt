@@ -51,6 +51,18 @@ class MokuPreferences(
     /** 0 to 100. */
     val halftoneStrength: Preference<Int> = preferenceStore.getInt("moku_halftone_strength", 55)
 
+    /** The version opened last, to say once that the app was updated. */
+    private val openedVersion: Preference<Int> = preferenceStore.getInt("moku_opened_version", 0)
+
+    fun isFirstOpenOf(version: Int): Boolean {
+        val isNew = openedVersion.get() < version
+        if (isNew) openedVersion.set(version)
+        return isNew
+    }
+
+    /** Chapters to read this year, 0 without a goal. */
+    val yearGoal: Preference<Int> = preferenceStore.getInt("moku_year_goal", 0)
+
     val texture: Preference<Boolean> = preferenceStore.getBoolean("moku_texture", true)
 
     private val languageCodes: Preference<String> = preferenceStore.getString("moku_languages", SPANISH)

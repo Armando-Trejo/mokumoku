@@ -142,7 +142,7 @@ service cloud.firestore {
           && itemId.matches('^' + request.auth.uid + '_.*')
           && request.resource.data.from == request.auth.uid
           && request.resource.data.keys().hasOnly(['type', 'from', 'name', 'text', 'postId', 'work', 'createdAt'])
-          && request.resource.data.type in ['follow', 'like', 'reply']
+          && request.resource.data.type in ['follow', 'like', 'reply', 'group', 'groupreply']
           && shortText(request.resource.data.name, 60)
           && optionalText(request.resource.data, 'text', 200)
           && optionalText(request.resource.data, 'postId', 40)
@@ -266,6 +266,75 @@ service cloud.firestore {
           && request.resource.data.isPublic is bool
           && request.resource.data.items is list
           && request.resource.data.items.size() <= 200;
+      }
+    }
+
+    // A few people reading the same work. The id cannot be guessed: whoever has it was invited.
+    match /groups/{groupId} {
+      allow get: if signedIn();
+      allow list: if signedIn()
+        && (request.auth.uid in resource.data.memberIds || resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && validGroup() && notBanned()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid];
+      allow update: if signedIn() && validGroup()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerUid', 'work', 'createdAt'])
+        && (ownPlace() || ownerEdits());
+      allow delete: if ownOrGone('ownerUid') || isModerator();
+
+      function validGroup() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['name', 'work', 'ownerUid', 'memberIds', 'members', 'removed', 'talk',
+            'createdAt', 'updatedAt'])
+          && shortText(data.name, 60) && data.name.size() > 0
+          && data.work is map && data.work.size() <= 5
+          && shortText(data.work.title, 300)
+          && data.memberIds is list && data.memberIds.size() <= 20
+          && data.members is map
+          && data.members.keys().toSet() == data.memberIds.toSet()
+          && data.get('removed', []) is list && data.get('removed', []).size() <= 100
+          && data.get('talk', {}) is map && data.get('talk', {}).size() <= 1500
+          && data.createdAt is int && data.updatedAt is int
+          && data.updatedAt < request.time.toMillis() + 3600000
+          && (!(request.auth.uid in data.members) || validMember(data.members[request.auth.uid]));
+      }
+      function validMember(member) {
+        return member.keys().hasOnly(['name', 'chapter', 'at'])
+          && shortText(member.name, 60)
+          && member.chapter is number
+          && member.at is int;
+      }
+      // Joining, leaving, moving forward or saying in which chapter there is something new to read.
+      function ownPlace() {
+        let me = request.auth.uid;
+        let before = resource.data;
+        let after = request.resource.data;
+        return after.diff(before).affectedKeys().hasOnly(['members', 'memberIds', 'talk', 'updatedAt'])
+          && after.members.diff(before.members).affectedKeys().hasOnly([me])
+          && (me in before.memberIds || me in after.memberIds)
+          && (me in after.memberIds
+            ? (!(me in before.get('removed', [])) && notBanned())
+            : (before.ownerUid != me && !after.diff(before).affectedKeys().hasAny(['talk'])));
+      }
+      // The name, and who stays.
+      function ownerEdits() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return before.ownerUid == request.auth.uid
+          && request.auth.uid in after.memberIds
+          && after.diff(before).affectedKeys().hasOnly(['name', 'members', 'memberIds', 'removed', 'updatedAt'])
+          && after.members.diff(before.members).affectedKeys()
+            == after.members.diff(before.members).removedKeys()
+          && notBanned();
+      }
+
+      match /chapters/{chapterNum}/comments/{commentId} {
+        function group() { return get(/databases/$(database)/documents/groups/$(groupId)).data; }
+        allow read: if isModerator() || (signedIn() && request.auth.uid in group().memberIds);
+        allow create: if signedIn() && validComment() && request.auth.uid in group().memberIds && notBanned();
+        allow update: if onlyOwnLike() && request.auth.uid in group().memberIds;
+        allow delete: if ownOrGone('uid') || isModerator()
+          || (signedIn() && group().ownerUid == request.auth.uid);
       }
     }
   }

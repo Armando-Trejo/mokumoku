@@ -22,6 +22,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +47,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -86,6 +89,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -99,10 +103,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -747,13 +754,61 @@ fun Cover(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        // Shows through while loading, or when there is no cover.
-        Text(
-            title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "目",
-            style = MaterialTheme.typography.displaySmall,
-            color = colors.outline,
-        )
-        AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        var isMissing by remember(model) { mutableStateOf(model == null) }
+        if (isMissing) {
+            TypeCover(title)
+        } else {
+            // Shows through while loading.
+            Text(
+                title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "目",
+                style = MaterialTheme.typography.displaySmall,
+                color = colors.outline,
+            )
+            AsyncImage(
+                model,
+                null,
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onError = { isMissing = true },
+            )
+        }
+    }
+}
+
+/** The cover of a work that has none: its title, set like the spine of a paperback. */
+@Composable
+private fun TypeCover(title: String) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.titleLarge.copy(
+        color = colors.onBackground,
+        fontWeight = FontWeight.ExtraBold,
+        lineHeight = 1.05.em,
+        letterSpacing = (-.02).em,
+    )
+    BoxWithConstraints(Modifier.fillMaxSize().halftone(ToneFrom.BottomEnd, 1.2f)) {
+        val edge = maxWidth * .1f
+        val rule = maxWidth * .22f
+        val density = LocalDensity.current
+        // As large as it can be without splitting a word.
+        val size = remember(title, maxWidth, maxHeight, density, style) {
+            val width = with(density) { (maxWidth - edge * 2).roundToPx() }.coerceAtLeast(1)
+            val height = with(density) { (maxHeight - edge * 2).roundToPx() }.coerceAtLeast(1)
+            val words = title.split(' ')
+            (34 downTo 6).firstOrNull { size ->
+                val sized = style.copy(fontSize = size.sp)
+                words.all { measurer.measure(it, sized, softWrap = false, maxLines = 1).size.width <= width } &&
+                    measurer.measure(title, sized, constraints = Constraints(maxWidth = width)).size.height <= height
+            } ?: 6
+        }
+        Column(Modifier.fillMaxSize().padding(edge)) {
+            BasicText(
+                title,
+                Modifier.weight(1f).fillMaxWidth(),
+                style = style.copy(fontSize = size.sp),
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(Modifier.width(rule).height(2.dp).background(colors.onBackground))
+        }
     }
 }
 

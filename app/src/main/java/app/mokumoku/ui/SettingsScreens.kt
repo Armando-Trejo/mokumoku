@@ -91,7 +91,6 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
-import eu.kanade.tachiyomi.ui.more.NewUpdateScreen
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
@@ -249,12 +248,7 @@ private fun UpdateRow() {
                     try {
                         when (val result = AppUpdateChecker().checkForUpdate(context, forceCheck = true, autoUpdate = false)) {
                             is GetApplicationRelease.Result.NewUpdate -> navigator.push(
-                                NewUpdateScreen(
-                                    versionName = result.release.version,
-                                    changelogInfo = result.release.info,
-                                    releaseLink = result.release.releaseLink,
-                                    downloadLink = result.release.downloadLink,
-                                ),
+                                UpdateScreen(result.release),
                             )
                             else -> context.toast(isLatest)
                         }

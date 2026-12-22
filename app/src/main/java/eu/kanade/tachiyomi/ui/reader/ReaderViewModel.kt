@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.Groups
 import app.mokumoku.data.SocialRepository
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.model.toDbChapter
@@ -711,6 +712,7 @@ class ReaderViewModel @JvmOverloads constructor(
     // MOKU -->
     private val moku: MokuPreferences = Injekt.get()
     private val social: SocialRepository = Injekt.get()
+    private val groups: Groups = Injekt.get()
     private val countedChapters = mutableSetOf<Long>()
     private var preloadedFrom: Long? = null
 
@@ -748,7 +750,11 @@ class ReaderViewModel @JvmOverloads constructor(
 
     private fun onChapterFinished(readerChapter: ReaderChapter) {
         val id = readerChapter.chapter.id ?: return
-        if (countedChapters.add(id)) social.registerChapterRead()
+        if (!incognitoMode && countedChapters.add(id)) {
+            social.registerChapterRead()
+            // The one on the screen: with several sources together that is the work the group knows.
+            manga?.let { groups.registerChapter(it, readerChapter.chapter.chapter_number) }
+        }
         if (id.toString() in moku.preloaded.get()) {
             moku.preloaded.set(moku.preloaded.get() - id.toString())
             enqueueDeleteReadChapters(readerChapter)

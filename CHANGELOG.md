@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.4.0
+
+- Lee en grupo: invita con un enlace, mira en qué capítulo va cada quien y comenten cada capítulo sin spoilers, porque se abre cuando lo terminas.
+- Tu año en manga: capítulos, horas, obras más leídas y tu mejor racha, en una imagen lista para compartir.
+- Retos del mes, sellos y una meta anual que tú eliges. Tu racha está en Perfil.
+- Actualiza sin salir de la app: ves las novedades, el avance de la descarga y el botón de instalar, aunque tengas apagadas las notificaciones.
+- Las obras sin portada ahora tienen una tipográfica con su título.
+- Al pasar de un tema oscuro a uno claro ya no quedan franjas del color anterior arriba y abajo.
+- Tu racha se recupera al entrar con tu cuenta en otro teléfono. Leer en incógnito ya no cuenta para ella.
+
 ## 1.3.1
 
 - Entra con tu cuenta de Google con un toque y elige el nombre que ven los demás.

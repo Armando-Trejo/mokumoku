@@ -21,17 +21,18 @@ Si la creas, se guarda en Firebase, un servicio de Google:
 | Lecturas compartidas | Comunidad | Cualquiera |
 | Comentarios y respuestas | Conversar | Cualquiera |
 | Listas públicas | Compartirlas | Cualquiera |
+| Grupos de lectura: tu nombre, el capítulo en que vas y lo que comentas | Leer juntos | Quien esté en el grupo o tenga su invitación |
 | A quién sigues y a quién bloqueas | Mostrarte su actividad u ocultarla | Solo tú |
 | Quién te sigue | Tu perfil | Quien tenga cuenta |
 | Biblioteca y avance de lectura | Recuperarlos en otro teléfono | Solo tú |
 
-Con el **diario privado** los demás solo ven tu nombre, tu foto, tu usuario y tus comentarios.
+Con el **diario privado** los demás solo ven tu nombre, tu foto, tu usuario y tus comentarios. En los grupos a los que entres también se ve en qué capítulo vas.
 
 De la foto de perfil se guarda únicamente el recorte, reducido a 256 píxeles y sin los datos del original, como el lugar o la fecha. La app no puede ver el resto de tu galería.
 
 Quien administra el proyecto puede acceder a lo guardado para mantener el servicio y atender reportes. Los datos no se venden ni se usan para publicidad.
 
-Tus búsquedas recientes nunca se envían a tu cuenta; puedes borrarlas en Buscar.
+Tus búsquedas recientes nunca se envían a tu cuenta; puedes borrarlas en Buscar. Tu resumen del año, los retos y los sellos se calculan en tu teléfono.
 
 ## Otros servicios
 
@@ -39,7 +40,7 @@ Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes qu
 
 ## Borrar tus datos
 
-En la app: **Ajustes → Cuenta → Borrar cuenta**. Se eliminan del servidor tu cuenta, perfil, foto, usuario, diario, reseñas, comentarios, listas, seguidores y la copia de tu biblioteca. Lo que está en tu teléfono se queda.
+En la app: **Ajustes → Cuenta → Borrar cuenta**. Se eliminan del servidor tu cuenta, perfil, foto, usuario, diario, reseñas, comentarios, listas, grupos que creaste, tu lugar en los demás grupos, seguidores y la copia de tu biblioteca. Lo que está en tu teléfono se queda.
 
 Permanece sin tu nombre: tus me gusta en publicaciones de otras personas y los reportes que enviaste, ligados a un identificador que ya no corresponde a ninguna cuenta. Quien te haya bloqueado conserva tu nombre en su lista privada.
 

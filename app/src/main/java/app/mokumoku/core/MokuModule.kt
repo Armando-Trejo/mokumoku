@@ -5,9 +5,11 @@ import app.mokumoku.data.Avatars
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
 import app.mokumoku.data.Discovery
+import app.mokumoku.data.Groups
 import app.mokumoku.data.LibrarySync
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.NewChapters
+import app.mokumoku.data.ReadingLog
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.TitleIndex
@@ -29,6 +31,8 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { DataUse(app, get()) }
         addSingletonFactory { TitleIndex(app) }
         addSingletonFactory { SocialRepository(get(), get(), get()) }
+        addSingletonFactory { ReadingLog(get(), get(), get()) }
+        addSingletonFactory { Groups(get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }

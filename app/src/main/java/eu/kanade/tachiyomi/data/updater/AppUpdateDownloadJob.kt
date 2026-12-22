@@ -20,6 +20,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
+import app.mokumoku.ui.UpdateState
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -169,6 +170,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
                     savedProgress = progress
                     lastTick = currentTime
                     notifier.onProgressChange(progress)
+                    // MOKU: the screen of the update shows it too
+                    UpdateState.current.value = UpdateState.Downloading(progress.coerceIn(0, 100))
                 }
             }
         }
@@ -193,6 +196,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             // KMK <--
 
             notifier.cancel()
+            // MOKU: in case the question of the system is dismissed
+            UpdateState.current.value = UpdateState.Ready(apkFile.getUriCompat(context))
             // KMK -->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 startInstalling(apkFile, title, url)
@@ -205,6 +210,8 @@ class AppUpdateDownloadJob(private val context: Context, workerParams: WorkerPar
             val shouldCancel = e is CancellationException ||
                 isStopped ||
                 (e is StreamResetException && e.errorCode == ErrorCode.CANCEL)
+            // MOKU: a cancelled one may already have been replaced by another
+            if (!shouldCancel) UpdateState.current.value = UpdateState.Failed
             if (shouldCancel) {
                 notifier.cancel()
             } else {

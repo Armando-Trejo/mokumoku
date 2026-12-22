@@ -128,6 +128,30 @@ data class MokuList(
     val updatedAt: Long = System.currentTimeMillis(),
 ) : java.io.Serializable
 
+/** Where somebody is in the work of a group. [NOT_STARTED] until the first chapter is read. */
+@Immutable
+@Serializable
+data class GroupMember(val name: String = "", val chapter: Double = NOT_STARTED, val at: Long = 0) : java.io.Serializable {
+    companion object {
+        const val NOT_STARTED = -1.0
+    }
+}
+
+/** A few people reading the same work. Its [id] is the invitation. */
+@Immutable
+@Serializable
+data class ReadingGroup(
+    val id: String = newId(),
+    val name: String,
+    val work: WorkRef,
+    val ownerUid: String,
+    val members: Map<String, GroupMember> = emptyMap(),
+    /** When somebody last wrote about each chapter. */
+    val talk: Map<String, Long> = emptyMap(),
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) : java.io.Serializable
+
 @Immutable
 @Serializable
 data class Friend(val uid: String, val name: String)

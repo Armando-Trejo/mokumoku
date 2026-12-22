@@ -78,3 +78,16 @@ WHERE chapter_id = :chapterId;
 getReadDuration:
 SELECT coalesce(sum(time_read), 0)
 FROM history;
+
+-- MOKU -->
+getFinishedChapters:
+SELECT
+C.manga_id,
+C.chapter_number,
+H.last_read,
+H.time_read
+FROM history H
+JOIN chapters C
+ON H.chapter_id = C._id
+WHERE C.read = 1 AND H.last_read > 0;
+-- MOKU <--
