@@ -30,7 +30,7 @@ fun TextPreferenceWidget(
     /** Can be either [ImageVector] or [Painter] */
     icon: Any? = null,
     // KMK <--
-    iconTint: Color = MaterialTheme.colorScheme.primary,
+    iconTint: Color = MaterialTheme.colorScheme.onSurface, // MOKU: like the rest of the settings
     widget: @Composable (() -> Unit)? = null,
     onPreferenceClick: (() -> Unit)? = null,
 ) {

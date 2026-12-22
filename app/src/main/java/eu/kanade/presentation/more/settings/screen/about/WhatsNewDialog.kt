@@ -2,13 +2,13 @@
 
 package eu.kanade.presentation.more.settings.screen.about
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import eu.kanade.tachiyomi.BuildConfig
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.ink.AlertDialog
 import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable

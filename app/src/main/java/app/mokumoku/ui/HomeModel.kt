@@ -1,8 +1,10 @@
 package app.mokumoku.ui
 
 import androidx.compose.runtime.Immutable
+import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
+import app.mokumoku.data.Discovery
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.MangaDexNative
@@ -54,6 +56,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         val popular: List<Manga> = emptyList(),
         val latest: List<Manga> = emptyList(),
         val rising: List<Manga> = emptyList(),
+        /** Title of the last read work and what resembles it. */
+        val because: Pair<String, List<Manga>>? = null,
         val saved: Set<Long> = emptySet(),
     ) {
         /** What was left half read first, then what everyone is reading. */
@@ -70,6 +74,9 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     private val getNextChapters: GetNextChapters = Injekt.get()
     private val updateManga: UpdateManga = Injekt.get()
     private val social: SocialRepository = Injekt.get()
+    private val discovery: Discovery = Injekt.get()
+    private val preferences: MokuPreferences = Injekt.get()
+    private val data: DataUse = Injekt.get()
     private var loading: Job? = null
 
     init {
@@ -86,6 +93,9 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
                         items += HeroItem(manga, next.id, next.chapterNumber)
                     }
                     mutableState.update { it.copy(continuing = items) }
+                    val last = recent.firstOrNull()?.let { getManga.await(it.first) } ?: return@collectLatest
+                    val similar = runCatching { discovery.similarTo(last, except = state.value.saved) }.getOrNull().orEmpty()
+                    if (similar.size >= MIN_SIMILAR) mutableState.update { it.copy(because = last.title to similar) }
                 }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
@@ -93,9 +103,37 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
                 .collectLatest { ids -> mutableState.update { it.copy(saved = ids) } }
         }
         screenModelScope.launch {
-            Injekt.get<MokuPreferences>().languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }
+            preferences.languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }
         }
-        refresh()
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            val age = restore()
+            if (age > if (data.isWifi) WIFI_AGE else MOBILE_AGE) {
+                refresh()
+            } else {
+                launch { runCatching { social.refreshFeed(isForced = false) } }
+                launch { runCatching { social.refreshNotices(5 * SocialRepository.MINUTE) } }
+            }
+        }
+    }
+
+    /** Opens with what was there last time and says how old it is. */
+    private suspend fun restore(): Long {
+        val parts = preferences.home.get().split('|')
+        val at = parts.first().toLongOrNull()?.takeIf { parts.size == 4 } ?: return Long.MAX_VALUE
+        suspend fun works(raw: String) = raw.split(',').mapNotNull { it.toLongOrNull() }.mapNotNull { getManga.await(it) }
+        val popular = works(parts[1])
+        val latest = works(parts[2])
+        if (popular.isEmpty() || latest.isEmpty()) return Long.MAX_VALUE
+        val rising = works(parts[3])
+        mutableState.update { it.copy(popular = popular, latest = latest, rising = rising, isLoading = false) }
+        return (System.currentTimeMillis() - at).let { if (it < 0) Long.MAX_VALUE else it }
+    }
+
+    private fun remember() {
+        val now = state.value
+        if (now.popular.isEmpty() || now.latest.isEmpty()) return
+        fun ids(works: List<Manga>) = works.joinToString(",") { it.id.toString() }
+        preferences.home.set("${System.currentTimeMillis()}|${ids(now.popular)}|${ids(now.latest)}|${ids(now.rising)}")
     }
 
     fun refresh() {
@@ -105,21 +143,18 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
             sourceManager.isInitialized.first { it }
             val native = sourceManager.get(MangaDexNative.ID) as MangaDexNative
             coroutineScope {
-                val candidates = async { runCatching { native.getPopularManga(1).mangas }.getOrNull() }
-                val popular = async { candidates.await()?.let { all -> load { native.filterReadable(all, HERO_SIZE) } } }
-                val latest = async { load { native.getLatestUpdates(1).mangas } }
-                val rising = async { popular.await()?.let { load { native.filterReadable(native.getRising(), RAIL_SIZE) } } }
+                val popular = async { load { native.getReadablePopular(HERO_SIZE + RAIL_SIZE) } }
+                val latest = async { load { native.filterReadable(native.getLatestUpdates(1).mangas, 2 * RAIL_SIZE, isStrict = true) } }
+                val rising = async { popular.await()?.let { load { native.filterReadable(native.getRising(), RAIL_SIZE, isStrict = true) } } }
                 launch { runCatching { social.refreshFeed(isForced = false) } }
                 launch { runCatching { social.refreshNotices(5 * SocialRepository.MINUTE) } }
                 popular.await()?.let { list -> mutableState.update { it.copy(popular = list, isLoading = false) } }
                 latest.await()?.let { list -> mutableState.update { it.copy(latest = list) } }
-                candidates.await()?.let { all -> load { native.filterReadable(all, HERO_SIZE + RAIL_SIZE) } }
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.let { list -> mutableState.update { it.copy(popular = list) } }
                 rising.await()?.let { list -> mutableState.update { it.copy(rising = list) } }
                 mutableState.update {
                     it.copy(isLoading = false, isOffline = popular.await() == null && latest.await() == null)
                 }
+                if (popular.await() != null && latest.await() != null) remember()
             }
         }
     }
@@ -143,5 +178,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         const val HERO_SIZE = 5
         const val RAIL_SIZE = 12
         const val MAX_CONTINUING = 3
+        const val MIN_SIMILAR = 3
+        const val WIFI_AGE = 30 * SocialRepository.MINUTE
+        const val MOBILE_AGE = 180 * SocialRepository.MINUTE
     }
 }

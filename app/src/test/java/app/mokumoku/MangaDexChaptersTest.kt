@@ -37,6 +37,15 @@ class MangaDexChaptersTest {
     )
 
     @Test
+    fun `a story is whole when it starts at the beginning and has no big holes`() {
+        MangaDexChapters.isWhole(emptyList()) shouldBe true
+        MangaDexChapters.isWhole((1..125).map { it.toFloat() }) shouldBe true
+        MangaDexChapters.isWhole(listOf(0f, 1f, 1.5f, 2f, 4f)) shouldBe true
+        MangaDexChapters.isWhole((297..372).map { it.toFloat() }) shouldBe false
+        MangaDexChapters.isWhole(listOf(1f, 2f, 3f, 1201f, 1202f)) shouldBe false
+    }
+
+    @Test
     fun `numbers that start again on every volume are all kept, in reading order`() {
         val all = listOf(upload("1", "1"), upload("2", "1"), upload("1", "2"), upload("2", "2"), upload("2.5", "2"))
         val list = MangaDexChapters.pick("m", all, languages, resets = true)
@@ -97,5 +106,16 @@ class MangaDexChaptersTest {
             chapter_number shouldBe 1f
             name shouldBe "Oneshot"
         }
+    }
+
+    @Test
+    fun `each volume is announced once although uploads disagree`() {
+        val uploads = listOf("34", null, "33", "35", "34", null, "35", null)
+        val tidy = listOf("34", "34", "34", "34", "34", "34", "35", null)
+        MangaDexChapters.tidyVolumes(uploads) shouldBe tidy
+        MangaDexChapters.tidyVolumes(listOf("3", "2", "2", "1")) shouldBe listOf("3", "2", "2", "1")
+        MangaDexChapters.tidyVolumes(listOf(null, "2", "1")) shouldBe listOf(null, "2", "1")
+        MangaDexChapters.tidyVolumes(listOf(null, null)) shouldBe listOf(null, null)
+        MangaDexChapters.tidyVolumes(emptyList()) shouldBe emptyList()
     }
 }

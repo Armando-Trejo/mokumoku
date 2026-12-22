@@ -13,7 +13,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
-// MOKU: one page with languages instead of the setup guide
+// MOKU: the tour of MokuMoku instead of the setup guide
 class OnboardingScreen : Screen() {
 
     @Composable
@@ -26,7 +26,7 @@ class OnboardingScreen : Screen() {
             // Prevent exiting if onboarding hasn't been completed
         }
 
-        WelcomeContent {
+        WelcomeContent(isFirstTime = true) {
             basePreferences.shownOnboardingFlow.set(true)
             navigator.pop()
         }

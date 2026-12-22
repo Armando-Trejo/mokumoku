@@ -57,7 +57,8 @@ internal class HttpPageLoader(
      */
     private val queue = PriorityBlockingQueue<PriorityPage>()
 
-    private val preloadSize = /* SY --> */ readerPreferences.preloadSize.get() // SY <--
+    // MOKU: fewer pages ahead with mobile data
+    private val preloadSize = Injekt.get<app.mokumoku.core.DataUse>().pagesAhead(readerPreferences.preloadSize.get())
 
     // SY -->
     private val dataSaver = DataSaver(source, sourcePreferences)

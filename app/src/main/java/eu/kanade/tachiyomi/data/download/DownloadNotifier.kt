@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import app.mokumoku.ui.Notices
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.core.security.SecurityPreferences
 import eu.kanade.tachiyomi.data.download.model.Download
@@ -219,6 +220,8 @@ internal class DownloadNotifier(private val context: Context) {
      * @param mangaId the id of the entry that the error occurred on
      */
     fun onError(error: String? = null, chapter: String? = null, mangaTitle: String? = null, mangaId: Long? = null) {
+        // MOKU: notifications may be off, and a download must not fail in silence
+        Notices.show(context.getString(R.string.moku_download_failed, mangaTitle.orEmpty()))
         // Create notification
         with(errorNotificationBuilder) {
             setContentTitle(

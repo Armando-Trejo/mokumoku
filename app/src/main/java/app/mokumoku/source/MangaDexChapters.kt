@@ -98,6 +98,46 @@ internal object MangaDexChapters {
         return result
     }
 
+    /**
+     * The volume under which each chapter of a list is shown. Uploads often carry a wrong one (34, 33, 35, 34):
+     * those that break the order follow the chapter before them, so every volume appears only once.
+     */
+    fun tidyVolumes(volumes: List<String?>): List<String?> {
+        val forward = inOrder(volumes)
+        val backward = inOrder(volumes.asReversed())
+        return if (backward.first > forward.first) backward.second.asReversed() else forward.second
+    }
+
+    private fun inOrder(volumes: List<String?>): Pair<Int, List<String?>> {
+        val numbers = volumes.map { it?.toFloatOrNull() }
+        val times = numbers.filterNotNull().groupingBy { it }.eachCount()
+        // The run that never goes back and keeps the most uploads; volumes named more often weigh more.
+        val previous = IntArray(volumes.size) { -1 }
+        val best = sortedMapOf<Float, Pair<Int, Int>>()
+        numbers.forEachIndexed { index, number ->
+            if (number == null) return@forEachIndexed
+            val before = best.headMap(Math.nextUp(number)).values.maxByOrNull { it.first }
+            previous[index] = before?.second ?: -1
+            best[number] = (before?.first ?: 0) + times.getValue(number) to index
+        }
+        val end = best.values.maxByOrNull { it.first }
+        val kept = generateSequence(end?.second) { previous[it].takeIf { at -> at >= 0 } }.toSet()
+        val last = kept.maxOrNull() ?: return 0 to volumes
+        var current = volumes[kept.min()]
+        val tidy = volumes.mapIndexed { index, volume ->
+            if (index in kept) current = volume
+            if (index > last && volume == null) null else current
+        }
+        return end!!.first to tidy
+    }
+
+    /** Whether a story can be followed: it begins at the first chapter and there are no big holes. No numbers: one-shots. */
+    fun isWhole(numbers: List<Float>): Boolean {
+        val whole = numbers.map { it.toInt() }.distinct()
+        if (whole.isEmpty()) return true
+        return whole.min() <= 1 && whole.size >= (whole.max() - whole.min() + 1) * .75f
+    }
+
     /** Volume 2, chapter 1 comes after the last one of volume 1. Halves stay halves. */
     fun runningNumbers(known: List<Known>): Map<Known, Float> {
         var count = 0

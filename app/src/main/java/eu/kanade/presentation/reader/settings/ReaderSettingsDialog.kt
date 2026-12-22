@@ -27,9 +27,10 @@ fun ReaderSettingsDialog(
     screenModel: ReaderSettingsScreenModel,
 ) {
     val tabTitles = persistentListOf(
-        stringResource(MR.strings.pref_category_reading_mode),
+        // MOKU: short, as the three have to fit
+        androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_reader_mode),
         stringResource(MR.strings.pref_category_general),
-        stringResource(MR.strings.custom_filter),
+        androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_reader_filter),
     )
     val pagerState = rememberPagerState { tabTitles.size }
 

@@ -1,10 +1,7 @@
 package tachiyomi.core.common.storage
 
 import android.content.Context
-import android.os.Environment
 import androidx.core.net.toUri
-import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.i18n.MR
 import java.io.File
 
 class AndroidStorageFolderProvider(
@@ -12,18 +9,15 @@ class AndroidStorageFolderProvider(
 ) : FolderProvider {
 
     /**
-     * This will return File: /storage/emulated/0/<app_name>
+     * MOKU: the folder of the app, which can always be written without asking for anything.
+     * The shared one needs a permission or a folder chosen by hand, and without it nothing was downloaded.
      */
     override fun directory(): File {
-        return File(
-            Environment.getExternalStorageDirectory().absolutePath + File.separator +
-                context.stringResource(MR.strings.app_name),
-        )
+        val folder = File(context.getExternalFilesDir(null) ?: context.filesDir, "MokuMoku")
+        folder.mkdirs()
+        return folder
     }
 
-    /**
-     * This will return: file:///storage/emulated/0/<app_name>
-     */
     override fun path(): String {
         return directory().toUri().toString()
     }

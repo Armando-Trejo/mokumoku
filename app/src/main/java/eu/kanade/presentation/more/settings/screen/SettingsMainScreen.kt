@@ -92,7 +92,8 @@ object SettingsMainScreen : Screen() {
             topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
             topBar = { scrollBehavior ->
                 AppBar(
-                    title = stringResource(MR.strings.label_settings),
+                    // MOKU: it is the "Advanced" page of our own settings
+                    title = androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_advanced),
                     navigateUp = backPress::invoke,
                     actions = {
                         AppBarActions(

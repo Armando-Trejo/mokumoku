@@ -42,6 +42,12 @@ data class MdTag(val attributes: MdTagAttributes)
 data class MdTagAttributes(val name: JsonElement? = null, val group: String? = null)
 
 @Serializable
+data class MdAuthor(val id: String, val attributes: MdAuthorAttributes, val relationships: List<MdRelationship> = emptyList())
+
+@Serializable
+data class MdAuthorAttributes(val name: String)
+
+@Serializable
 data class MdRelationship(val id: String, val type: String, val attributes: JsonObject? = null) {
     fun text(key: String): String? = attributes?.get(key)?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
 }
@@ -71,7 +77,11 @@ data class MdAggregate(val volumes: JsonElement? = null)
 data class MdAtHome(val baseUrl: String, val chapter: MdAtHomeChapter)
 
 @Serializable
-data class MdAtHomeChapter(val hash: String, val data: List<String> = emptyList())
+data class MdAtHomeChapter(
+    val hash: String,
+    val data: List<String> = emptyList(),
+    val dataSaver: List<String> = emptyList(),
+)
 
 @Serializable
 data class MdStatistics(val statistics: Map<String, MdStatistic> = emptyMap())

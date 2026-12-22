@@ -1,5 +1,23 @@
 # Cambios
 
+## 1.3.0
+
+- La búsqueda muestra primero lo más leído, con palabras sencillas, errores de dedo, otro idioma o el nombre del autor.
+- Búsquedas recientes: repite una con un toque, quita las que quieras o bórralas todas.
+- Ya no aparecen obras sin capítulos. Las que están incompletas llevan una etiqueta.
+- Se quita el enlace a WEBTOON: todo lo que encuentras se lee dentro de la app.
+- Los capítulos van del primero al último y los tomos mal numerados se corrigen.
+- Explora por géneros y formatos: shonen, shojo, seinen, josei, manga, manhwa, manhua y webtoon.
+- Recomendaciones parecidas en cada obra y en Inicio, según lo que lees.
+- Recorrido de bienvenida; puedes repetirlo en Ajustes → Conoce MokuMoku.
+- Más fondos, colores de acento y tramas de manga, en Ajustes → Apariencia.
+- Elige qué se descarga y se adelanta con Wi‑Fi o con datos móviles, y activa el ahorro.
+- Corrige las descargas: en las versiones anteriores no se guardaban si no habías elegido una carpeta.
+- Lo que descargas se guarda en tu biblioteca para encontrarlo sin conexión.
+- Cola de descargas nueva: avance, orden, pausa y reintento.
+- Los avisos, controles y ventanas principales tienen ahora el estilo de MokuMoku.
+- Avance automático en webtoons, a 2, 4 o 7 segundos.
+
 ## 1.2.1
 
 - Corrige el cierre que impedía volver a abrir la app con algunas cuentas de correo.

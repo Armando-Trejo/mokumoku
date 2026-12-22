@@ -4,9 +4,11 @@ import android.app.Application
 import app.mokumoku.data.Avatars
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
+import app.mokumoku.data.Discovery
 import app.mokumoku.data.LibrarySync
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.SourceSwitcher
 import uy.kohesive.injekt.api.InjektModule
@@ -21,9 +23,12 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { Cloud(app) }
         addSingletonFactory { Avatars(app, get()) }
         addSingletonFactory { CanonicalResolver(get(), get()) }
+        addSingletonFactory { DataUse(app, get()) }
+        addSingletonFactory { TitleIndex(app) }
         addSingletonFactory { SocialRepository(get(), get(), get()) }
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
+        addSingletonFactory { Discovery(get(), get(), get(), get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     }
 }

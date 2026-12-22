@@ -455,7 +455,7 @@ fun reportReason(reason: String): Int = when (reason) {
 // region Notices
 
 @Composable
-fun NoticesButton(style: IconStyle = IconStyle.Plain) {
+fun NoticesButton(modifier: Modifier = Modifier, style: IconStyle = IconStyle.Plain) {
     val navigator = LocalNavigator.currentOrThrow
     val social = remember { Injekt.get<SocialRepository>() }
     val preferences = remember { Injekt.get<MokuPreferences>() }
@@ -464,7 +464,7 @@ fun NoticesButton(style: IconStyle = IconStyle.Plain) {
     val seen by remember { preferences.noticesSeen.changes() }.collectAsState(preferences.noticesSeen.get())
     if (user == null) return
     val unread = notices.count { it.createdAt > seen }
-    Box {
+    Box(modifier) {
         MokuIconButton(MokuIcons.Bell, stringResource(R.string.moku_notices), { navigator.push(NoticesScreen()) }, style = style)
         if (unread > 0) {
             Seal(

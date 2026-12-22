@@ -117,6 +117,10 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
         super<Application>.onCreate()
+        // MOKU -->
+        registerActivityLifecycleCallbacks(app.mokumoku.ui.Notices)
+        eu.kanade.tachiyomi.util.system.ownNotice = app.mokumoku.ui.Notices::show
+        // MOKU <--
         // MOKU: before anything that could fail
         StartGuard.begin(this)
         patchInjekt()

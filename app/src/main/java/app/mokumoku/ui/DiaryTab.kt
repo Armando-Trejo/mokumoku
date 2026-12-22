@@ -99,7 +99,7 @@ data object DiarioTab : Tab {
             Column(Modifier.fillMaxSize().grain().statusBarsPadding()) {
                 TabHeader(stringResource(R.string.moku_tab_diary)) {
                     if (social.cloud.isAvailable) {
-                        NoticesButton()
+                        NoticesButton(Modifier.padding(end = 8.dp), IconStyle.Outlined)
                         MokuIconButton(
                             MokuIcons.People,
                             stringResource(R.string.moku_community_title),

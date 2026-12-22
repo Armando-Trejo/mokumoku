@@ -155,7 +155,7 @@ class SourcePreferences(
     // SY <--
 
     // KMK -->
-    val relatedMangas: Preference<Boolean> = preferenceStore.getBoolean("related_mangas", true)
+    val relatedMangas: Preference<Boolean> = preferenceStore.getBoolean("related_mangas", false) // MOKU: Discovery finds them without searching every source
 
     companion object {
         const val PINNED_SOURCES_PREF_KEY = "pinned_catalogues"

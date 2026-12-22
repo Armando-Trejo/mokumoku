@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.SocialRepository
 import eu.kanade.domain.base.BasePreferences
@@ -53,7 +54,6 @@ import eu.kanade.tachiyomi.util.lang.byteSize
 import eu.kanade.tachiyomi.util.storage.DiskUtil
 import eu.kanade.tachiyomi.util.storage.DiskUtil.MAX_FILE_NAME_BYTES
 import eu.kanade.tachiyomi.util.storage.cacheImageDir
-import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.source.MERGED_SOURCE_ID
 import exh.source.getMainSource
@@ -714,13 +714,12 @@ class ReaderViewModel @JvmOverloads constructor(
     private val countedChapters = mutableSetOf<Long>()
     private var preloadedFrom: Long? = null
 
-    /** On Wi-Fi, keeps the next chapters ready so there is nothing to wait for. */
+    /** Where the person allowed it, keeps the next chapters ready so there is nothing to wait for. */
     private fun preloadNextChapters() {
-        val amount = moku.preloadChapters.get()
+        val amount = Injekt.get<DataUse>().chaptersAhead
         val manga = manga ?: return
         val current = getCurrentChapter()?.chapter?.id ?: return
         if (amount <= 0 || incognitoMode || preloadedFrom == current) return
-        if (!Injekt.get<Application>().isConnectedToWifi()) return
         preloadedFrom = current
         val mangas = state.value.mergedManga ?: mapOf(manga.id to manga)
         viewModelScope.launchIO {

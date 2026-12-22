@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import kotlinx.collections.immutable.ImmutableSet
 import tachiyomi.presentation.core.components.material.padding
 
@@ -141,24 +142,20 @@ fun ReaderAppBars(
                     // SY <--
                 )
                 // SY -->
-                ExhUtils(
-                    isVisible = isExhToolsVisible,
-                    onSetExhUtilsVisibility = onSetExhUtilsVisibility,
-                    backgroundColor = backgroundColor,
-                    isAutoScroll = isAutoScroll,
-                    isAutoScrollEnabled = isAutoScrollEnabled,
-                    onToggleAutoscroll = onToggleAutoscroll,
-                    autoScrollFrequency = autoScrollFrequency,
-                    onSetAutoScrollFrequency = onSetAutoScrollFrequency,
-                    onClickAutoScrollHelp = onClickAutoScrollHelp,
-                    onClickRetryAll = onClickRetryAll,
-                    onClickRetryAllHelp = onClickRetryAllHelp,
-                    onClickBoostPage = onClickBoostPage,
-                    onClickBoostPageHelp = onClickBoostPageHelp,
-                    // KMK -->
-                    windowInsets = navigatorInsets.only(WindowInsetsSides.Horizontal),
-                    // KMK <--
-                )
+                // MOKU --> Only where it is of use: reading a strip without touching the screen
+                if (viewer is WebtoonViewer) {
+                    AutoAdvance(
+                        seconds = autoScrollFrequency.takeIf { isAutoScroll },
+                        onSelect = {
+                            if (it != null) onSetAutoScrollFrequency(it)
+                            onToggleAutoscroll(it != null)
+                        },
+                        modifier = Modifier
+                            .background(backgroundColor)
+                            .windowInsetsPadding(navigatorInsets.only(WindowInsetsSides.Horizontal)),
+                    )
+                }
+                // MOKU <--
             }
             // SY <--
         }

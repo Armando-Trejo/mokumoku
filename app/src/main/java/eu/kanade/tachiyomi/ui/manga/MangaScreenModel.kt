@@ -48,6 +48,7 @@ import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.util.formattedMessage
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.coil.getBestColor
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
@@ -639,8 +640,11 @@ class MangaScreenModel(
                 with(context) { e.formattedMessage }
             }
 
-            screenModelScope.launch {
-                snackbarHostState.showSnackbar(message = message)
+            // MOKU: the page already explains that there are no chapters
+            if (e !is NoChaptersException) {
+                screenModelScope.launch {
+                    snackbarHostState.showSnackbar(message = message)
+                }
             }
             // KMK -->
             writeErrorToDB(state.manga to with(context) { e.formattedMessage })
@@ -1297,19 +1301,11 @@ class MangaScreenModel(
                 downloadChapters(chapters)
             }
 
-            if (!isFavorited && !successState.hasPromptedToAddBefore) {
-                updateSuccessState { state ->
-                    state.copy(hasPromptedToAddBefore = true)
-                }
-                val result = snackbarHostState.showSnackbar(
-                    message = context.stringResource(MR.strings.snack_add_to_library),
-                    actionLabel = context.stringResource(MR.strings.action_add),
-                    withDismissAction = true,
-                )
-                if (result == SnackbarResult.ActionPerformed && !isFavorited) {
-                    toggleFavorite()
-                }
+            // MOKU --> what is downloaded has to be in the library, the only place to find it offline
+            if (!isFavorited && updateManga.awaitUpdateFavorite(successState.manga.id, true)) {
+                snackbarHostState.showSnackbar(context.getString(R.string.moku_kept_offline))
             }
+            // MOKU <--
         }
     }
 

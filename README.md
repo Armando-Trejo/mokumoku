@@ -6,7 +6,9 @@ Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
 - **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
 - **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil, en una reseña o como tu foto.
 - **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
-- **Tres modos.** OLED, Papel Tinta y Kindle.
+- **Encuentra aunque escribas mal.** Lo más leído sale primero, con palabras sencillas, errores de dedo, género, formato o autor. Solo aparecen obras con capítulos para leer.
+- **A tu gusto.** Fondos claros y oscuros, colores de acento y tramas de manga.
+- **Cuida tus datos.** Decide qué se descarga con Wi‑Fi y qué con datos móviles.
 
 ## Instalar
 

@@ -12,11 +12,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.mokumoku.core.Halftone
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
+import tachiyomi.presentation.core.components.ink.LocalInkOrnament
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -29,8 +32,13 @@ data class MokuTokens(
     /** Colour of the pen on buttons, chips and seals. */
     val lineColor: Color = Color(0xFF5A5A5A),
     val texture: Boolean = true,
+    val halftone: Halftone = Halftone.DOTS,
+    /** 0 to 1. */
+    val halftoneStrength: Float = .55f,
+    /** Colour of the dots: the accent, or grey ink. */
+    val halftoneColor: Color = Color.White,
 ) {
-    val isDark get() = mode == MokuMode.OLED
+    val isDark get() = mode.isDark
 }
 
 val LocalMoku = staticCompositionLocalOf { MokuTokens() }
@@ -46,7 +54,6 @@ private val MokuShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MokuTheme(content: @Composable () -> Unit) {
     val preferences = remember { Injekt.get<MokuPreferences>() }
@@ -54,16 +61,37 @@ fun MokuTheme(content: @Composable () -> Unit) {
     val warmth by preferences.warmth.collectAsState()
     val texture by preferences.texture.collectAsState()
 
-    val scheme: ColorScheme = remember(mode, warmth) { mokuColorScheme(mode, warmth) }
-    val tokens = remember(mode, texture, scheme) {
+    val accent by preferences.accent.collectAsState()
+    val halftone by preferences.halftone.collectAsState()
+    val strength by preferences.halftoneStrength.collectAsState()
+    MokuLook(mode, warmth, accent, halftone, strength, texture, content)
+}
+
+/** A look without saving it: the theme of the app and the samples of Apariencia are drawn by the same code. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun MokuLook(
+    mode: MokuMode,
+    warmth: Int,
+    accent: Int,
+    halftone: Halftone,
+    strength: Int,
+    texture: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val scheme: ColorScheme = remember(mode, warmth, accent) { mokuColorScheme(mode, warmth, accent) }
+    val tokens = remember(scheme, texture, halftone, strength) {
         MokuTokens(
             mode = mode,
-            line = if (mode == MokuMode.OLED) 1.dp else 1.5.dp,
-            lineColor = if (mode == MokuMode.OLED) Color(0xFF5A5A5A) else scheme.onBackground,
+            line = if (mode.isDark) 1.dp else 1.5.dp,
+            lineColor = if (mode.isDark) scheme.outline else scheme.onBackground,
             texture = texture,
+            halftone = halftone,
+            halftoneStrength = strength / 100f,
+            halftoneColor = if (accent == 0) scheme.onBackground else scheme.primary,
         )
     }
-    CompositionLocalProvider(LocalMoku provides tokens) {
+    CompositionLocalProvider(LocalMoku provides tokens, LocalInkOrnament provides { Modifier.halftone(ToneFrom.TopEnd, alpha = .8f) }) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             typography = MokuTypography,
@@ -76,7 +104,7 @@ fun MokuTheme(content: @Composable () -> Unit) {
 /** Night colours in any mode, for what is drawn on a black screen. */
 @Composable
 fun NightTheme(content: @Composable () -> Unit) {
-    val tokens = MokuTokens(texture = moku.texture)
+    val tokens = MokuTokens(texture = moku.texture, halftone = moku.halftone, halftoneStrength = moku.halftoneStrength)
     CompositionLocalProvider(LocalMoku provides tokens) {
         MaterialTheme(colorScheme = remember { mokuColorScheme(MokuMode.OLED, 0) }, content = content)
     }

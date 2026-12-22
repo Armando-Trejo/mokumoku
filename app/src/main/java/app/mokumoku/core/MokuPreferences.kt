@@ -13,13 +13,6 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
 
-/** The three looks of the app. */
-enum class MokuMode(@StringRes val label: Int, @StringRes val summary: Int) {
-    OLED(R.string.moku_mode_oled, R.string.moku_mode_oled_summary),
-    PAPER(R.string.moku_mode_paper, R.string.moku_mode_paper_summary),
-    KINDLE(R.string.moku_mode_kindle, R.string.moku_mode_kindle_summary),
-}
-
 /** Languages a person can read manga in. [code] is the one MangaDex uses. */
 enum class MangaLanguage(val code: String, val short: String, @StringRes val label: Int) {
     SPANISH_LATAM("es-la", "ES-LA", R.string.moku_lang_es_la),
@@ -50,11 +43,43 @@ class MokuPreferences(
     /** 0 = cream, 100 = warm sepia. Only used by [MokuMode.KINDLE]. */
     val warmth: Preference<Int> = preferenceStore.getInt("moku_warmth", 20)
 
+    /** ARGB of the accent, 0 for ink. Any colour is valid: [Contrast] keeps it legible. */
+    val accent: Preference<Int> = preferenceStore.getInt("moku_accent", 0)
+
+    val halftone: Preference<Halftone> = preferenceStore.getEnum("moku_halftone", Halftone.DOTS)
+
+    /** 0 to 100. */
+    val halftoneStrength: Preference<Int> = preferenceStore.getInt("moku_halftone_strength", 55)
+
     val texture: Preference<Boolean> = preferenceStore.getBoolean("moku_texture", true)
 
     private val languageCodes: Preference<String> = preferenceStore.getString("moku_languages", SPANISH)
 
-    /** Chapters prepared ahead over Wi-Fi. 0 turns it off. */
+    val saverImages: Preference<SaverImages> = preferenceStore.getEnum("moku_saver_images", SaverImages.MOBILE)
+
+    /** Also gets the next chapters ready with mobile data. */
+    val preloadOnMobile: Preference<Boolean> = preferenceStore.getBoolean("moku_preload_mobile", false)
+
+    /** What the home page showed last, to open with it. */
+    val home: Preference<String> = preferenceStore.getString("moku_home", "")
+
+    /** What was searched lately, the newest first, one per line. It never leaves the phone. */
+    private val searchHistory: Preference<String> = preferenceStore.getString("moku_searches", "")
+    val searches: Flow<List<String>> = searchHistory.changes().map { it.lines().filter(String::isNotBlank) }
+
+    fun rememberSearch(query: String) {
+        val text = query.trim().replace('\n', ' ')
+        if (text.length > 1) searchHistory.set((listOf(text) + searchesExcept(text)).take(MAX_SEARCHES).joinToString("\n"))
+    }
+
+    fun forgetSearch(query: String) = searchHistory.set(searchesExcept(query).joinToString("\n"))
+
+    fun forgetSearches() = searchHistory.set("")
+
+    private fun searchesExcept(query: String) =
+        searchHistory.get().lines().filter { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
+
+    /** Chapters prepared ahead. 0 turns it off. */
     val preloadChapters: Preference<Int> = preferenceStore.getInt("moku_preload_chapters", 3)
 
     /** Chapters fetched ahead by the reader. They are removed once read; the ones the reader downloads are kept. */
@@ -121,17 +146,17 @@ class MokuPreferences(
      */
     fun applyMode() {
         val current = mode.get()
-        val night = if (current == MokuMode.OLED) ThemeMode.DARK else ThemeMode.LIGHT
+        val night = if (current.isDark) ThemeMode.DARK else ThemeMode.LIGHT
         uiPreferences.appTheme.set(AppTheme.MONOCHROME)
         uiPreferences.themeDarkAmoled.set(true)
         uiPreferences.themeCoverBased.set(false)
         if (uiPreferences.themeMode.get() != night) uiPreferences.themeMode.set(night)
         setAppCompatDelegateThemeMode(night)
 
-        readerPreferences.readerTheme.set(if (current == MokuMode.OLED) READER_BLACK else READER_WHITE)
-        if (current == MokuMode.KINDLE) {
+        readerPreferences.readerTheme.set(if (current.isDark) READER_BLACK else READER_WHITE)
+        if (!current.isDark && current != MokuMode.PAPER) {
             readerPreferences.colorFilterMode.set(FILTER_MULTIPLY)
-            readerPreferences.colorFilterValue.set(MokuPaper.paperArgb(warmth.get()))
+            readerPreferences.colorFilterValue.set(current.paper(warmth.get()))
             readerPreferences.colorFilter.set(true)
         } else {
             readerPreferences.colorFilter.set(false)
@@ -140,6 +165,7 @@ class MokuPreferences(
     }
 
     private companion object {
+        const val MAX_SEARCHES = 12
         const val SPANISH = "es-la,es"
         const val READER_WHITE = 0
         const val READER_BLACK = 1

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -43,10 +44,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -143,6 +148,12 @@ class MokuSettingsScreen : Screen() {
                 summary = stringResource(R.string.moku_reading_settings_summary),
                 onClick = { navigator.push(ReadingScreen()) },
             )
+            MokuRow(
+                stringResource(R.string.moku_data),
+                icon = MokuIcons.Download,
+                summary = stringResource(R.string.moku_data_summary),
+                onClick = { navigator.push(DataScreen()) },
+            )
             if (social.cloud.isAvailable) {
                 MokuRow(
                     stringResource(R.string.moku_account),
@@ -164,6 +175,12 @@ class MokuSettingsScreen : Screen() {
                 )
             }
             BrushLine(Modifier.padding(horizontal = MokuGutter, vertical = 14.dp))
+            MokuRow(
+                stringResource(R.string.moku_tour),
+                icon = MokuIcons.Book,
+                summary = stringResource(R.string.moku_tour_summary),
+                onClick = { navigator.push(TourScreen()) },
+            )
             MokuRow(
                 stringResource(R.string.moku_privacy_and_rules),
                 icon = MokuIcons.Lock,
@@ -338,17 +355,9 @@ class AppearanceScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val preferences = remember { Injekt.get<MokuPreferences>() }
         val mode by preferences.mode.collectAsState()
-        val warmth by preferences.warmth.collectAsState()
         SettingsPage(R.string.moku_appearance, navigator::pop) {
-            ModeChoices()
-            AnimatedVisibility(mode == MokuMode.KINDLE) {
-                Column(Modifier.padding(horizontal = MokuGutter, vertical = 14.dp)) {
-                    var position by remember { mutableFloatStateOf(warmth.toFloat()) }
-                    val label = stringResource(R.string.moku_warmth)
-                    Text(label, style = MaterialTheme.typography.titleMedium)
-                    MokuSlider(position, 0f..100f, label, onDone = { preferences.selectWarmth(position.toInt()) }) { position = it }
-                }
-            }
+            LookChoices()
+            Spacer(Modifier.height(14.dp))
             AnimatedVisibility(mode != MokuMode.PAPER) {
                 SwitchRow(R.string.moku_texture, R.string.moku_texture_summary, preferences.texture)
             }
@@ -363,7 +372,6 @@ class ReadingScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val preferences = remember { Injekt.get<MokuPreferences>() }
         val reader = remember { Injekt.get<ReaderPreferences>() }
-        val preload by preferences.preloadChapters.collectAsState()
         val readingMode by reader.defaultReadingMode.collectAsState()
         SettingsPage(R.string.moku_reading_settings, navigator::pop) {
             Tag(stringResource(R.string.moku_reading_direction), Modifier.padding(start = MokuGutter, top = 12.dp, bottom = 10.dp))
@@ -386,24 +394,6 @@ class ReadingScreen : Screen() {
             SwitchRow(R.string.moku_page_number, R.string.moku_page_number_summary, reader.showPageNumber)
             SwitchRow(R.string.moku_split_pages, R.string.moku_split_pages_summary, reader.dualPageSplitPaged)
             SwitchRow(R.string.moku_ask_review, R.string.moku_ask_review_summary, preferences.askForReview)
-            Column(Modifier.padding(horizontal = MokuGutter, vertical = 14.dp)) {
-                Text(stringResource(R.string.moku_preload), style = MaterialTheme.typography.titleMedium)
-                Text(
-                    stringResource(R.string.moku_preload_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0, 3, 4, 5).forEach {
-                        MokuChip(
-                            if (it == 0) stringResource(R.string.moku_off) else it.toString(),
-                            preload == it,
-                            { preferences.preloadChapters.set(it) },
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -416,28 +406,6 @@ private fun SwitchRow(title: Int, summary: Int, preference: Preference<Boolean>)
         summary = stringResource(summary),
         onClick = { preference.set(!value) },
         trailing = { MokuSwitch(value, { preference.set(it) }) },
-    )
-}
-
-@Composable
-fun MokuSlider(
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    label: String,
-    onDone: () -> Unit = {},
-    onChange: (Float) -> Unit,
-) {
-    Slider(
-        value,
-        onChange,
-        Modifier.semantics { contentDescription = label },
-        valueRange = range,
-        onValueChangeFinished = onDone,
-        colors = SliderDefaults.colors(
-            thumbColor = colors.onBackground,
-            activeTrackColor = colors.onBackground,
-            inactiveTrackColor = colors.outlineVariant,
-        ),
     )
 }
 
@@ -601,6 +569,12 @@ class AccountScreen : Screen() {
                 )
                 Tag(stringResource(R.string.moku_or_email), Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
             }
+            val isReady = email.contains('@') && password.length >= 6 && (!isNew || name.isNotBlank())
+            val submit = {
+                attempt {
+                    if (isNew) social.cloud.signUp(name.trim(), email, password) else social.cloud.signIn(email, password)
+                }
+            }
             if (isNew) MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
             MokuTextField(
                 email,
@@ -615,25 +589,28 @@ class AccountScreen : Screen() {
                 stringResource(R.string.moku_password),
                 isLabelled = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions { if (isReady && !busy) submit() },
                 visualTransformation = PasswordVisualTransformation(),
             )
             error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = colors.error) }
             MokuPill(
                 stringResource(if (isNew) R.string.moku_create_account else R.string.moku_sign_in),
-                {
-                    attempt {
-                        if (isNew) social.cloud.signUp(name.trim(), email, password) else social.cloud.signIn(email, password)
-                    }
-                },
+                submit,
                 Modifier.fillMaxWidth(),
                 filled = !social.cloud.hasGoogle,
                 busy = busy,
-                enabled = email.contains('@') && password.length >= 6 && (!isNew || name.isNotBlank()),
+                enabled = isReady,
             )
             if (isNew || social.cloud.hasGoogle) {
                 val navigator = LocalNavigator.currentOrThrow
                 Text(
-                    stringResource(R.string.moku_accept_rules),
+                    buildAnnotatedString {
+                        append(stringResource(R.string.moku_accept_rules))
+                        append(' ')
+                        withStyle(SpanStyle(colors.onBackground, textDecoration = TextDecoration.Underline)) {
+                            append(stringResource(R.string.moku_read_rules))
+                        }
+                    },
                     Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { navigator.push(PrivacyScreen()) }
                         .padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,

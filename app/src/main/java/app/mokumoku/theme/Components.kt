@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +62,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,7 +135,7 @@ fun Modifier.grain(): Modifier = composed {
     val tokens = moku
     if (!tokens.texture || tokens.mode == MokuMode.PAPER) return@composed this
     val brush = remember { ShaderBrush(noise) }
-    val strength = if (tokens.mode == MokuMode.OLED) 0.05f else 0.06f
+    val strength = if (tokens.isDark) 0.05f else 0.06f
     drawWithContent {
         drawContent()
         drawRect(brush, alpha = strength)
@@ -251,12 +254,26 @@ fun MokuPill(
     maxLines: Int = 1,
 ) {
     val source = remember { MutableInteractionSource() }
-    val background = if (filled) colors.primary else Color.Transparent
-    val foreground = if (filled) colors.onPrimary else colors.onBackground
+    // Without its colour it reads as "not yet", instead of as a dirty button
+    val isOff = !enabled && filled
+    val background = if (isOff) {
+        colors.surfaceContainerHighest
+    } else if (filled) {
+        colors.primary
+    } else {
+        Color.Transparent
+    }
+    val foreground = if (isOff) {
+        colors.onSurfaceVariant
+    } else if (filled) {
+        colors.onPrimary
+    } else {
+        colors.onBackground
+    }
     Row(
         modifier
             .pressable(source)
-            .graphicsLayer { alpha = if (enabled) 1f else .4f }
+            .graphicsLayer { alpha = if (enabled || isOff) 1f else .4f }
             .heightIn(min = 48.dp)
             .clip(CircleShape)
             .background(background)
@@ -350,8 +367,16 @@ fun MokuChip(
 ) {
     val background by animateColorAsState(if (selected) colors.primary else Color.Transparent, label = "chip")
     val foreground = if (selected) colors.onPrimary else colors.onBackground
+    val position = remember { BringIntoViewRequester() }
+    val wasSelected = remember { mutableStateOf(selected) }
+    LaunchedEffect(selected) {
+        // Chosen half hidden at the edge of its row, it is shown whole.
+        if (selected && !wasSelected.value) position.bringIntoView()
+        wasSelected.value = selected
+    }
     Row(
         modifier
+            .bringIntoViewRequester(position)
             .heightIn(min = 44.dp)
             .clip(CircleShape)
             .background(background)
@@ -421,7 +446,7 @@ fun MokuPage(
 ) {
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         Column(Modifier.fillMaxSize().grain()) {
-            MokuTopBar(title, onBack, actions = actions)
+            Box(Modifier.halftone(ToneFrom.TopEnd, alpha = .8f)) { MokuTopBar(title, onBack, actions = actions) }
             Box(Modifier.weight(1f).fillMaxWidth(), content = content)
         }
     }
@@ -436,7 +461,7 @@ fun SectionTitle(
     onAction: () -> Unit = {},
 ) {
     Row(
-        modifier.fillMaxWidth().padding(horizontal = MokuGutter).heightIn(min = 44.dp),
+        modifier.fillMaxWidth().padding(horizontal = MokuGutter).padding(bottom = 4.dp).heightIn(min = 44.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -446,7 +471,11 @@ fun SectionTitle(
             Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
         )
-        if (action != null) TextAction(action, onAction)
+        if (action != null) {
+            TextAction(action, onAction)
+        } else {
+            Box(Modifier.width(84.dp).height(24.dp).halftone(ToneFrom.End, alpha = 1.2f, cell = 6.dp))
+        }
     }
 }
 
@@ -463,7 +492,7 @@ fun EmptyState(
         modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 32.dp).appear(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Seal(seal, size = 62.dp)
+        Box(Modifier.size(190.dp, 132.dp).halftone(ToneFrom.Center, cell = 9.dp), Alignment.Center) { Seal(seal, size = 62.dp) }
         Spacer(Modifier.height(22.dp))
         Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))

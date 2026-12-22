@@ -182,4 +182,20 @@
     <string name="pref_discord_show_download_button">Mostrar botón de descarga</string>
     <string name="pref_discord_show_download_button_summary">Muestra un botón para descargar la aplicación</string>
     <string name="pref_discord_show_discord_button">Mostrar botón de Discord</string>
+    <string name="action_clear_manga">Limpiar manga</string>
+    <string name="pref_viewer_nav_smaller_tap_zone">Zonas de toque más pequeñas</string>
+    <string name="pref_landscape_zoom_type">Zoom de las imágenes anchas</string>
+    <string name="pref_webtoon_scale_type">Escala inteligente en pantallas anchas</string>
+    <string name="pref_smart_scale_long_strip_gap">Usar la escala inteligente en la tira con espacios</string>
+    <string name="pref_fetch_manga_metadata_on_add">Traer la ficha al añadir a la biblioteca</string>
+    <string name="pref_fetch_manga_metadata_on_add_description">Trae los datos de un manga nuevo al añadirlo a la biblioteca</string>
+    <string name="pref_fetch_manga_chapters_on_add">Traer los capítulos al añadir a la biblioteca</string>
+    <string name="pref_fetch_manga_chapters_on_add_description">Trae la lista de capítulos de un manga nuevo al añadirlo a la biblioteca</string>
+    <string name="pref_webdav_url">Dirección del servidor WebDAV</string>
+    <string name="pref_webdav_url_summ">Escribe la dirección del servidor WebDAV</string>
+    <string name="pref_webdav_username_summ">Escribe tu usuario de WebDAV</string>
+    <string name="pref_webdav_password_summ">Escribe tu contraseña de WebDAV</string>
+    <string name="pref_webdav_folder">Carpeta de datos en WebDAV</string>
+    <string name="pref_webdav_folder_summ">La app guardará los datos en esta carpeta</string>
+    <string name="whats_new_not_found">Esta versión no tiene notas</string>
 </resources>

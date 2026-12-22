@@ -5,17 +5,23 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import app.mokumoku.core.Contrast
 import app.mokumoku.core.MokuMode
-import app.mokumoku.core.MokuPaper
 
-private val Ink = Color(0xFF0A0A0A)
-private val Charcoal = Color(0xFF1A1A1A)
-private val Paper = Color(0xFFFAF9F6)
-
-fun mokuColorScheme(mode: MokuMode, warmth: Int): ColorScheme = when (mode) {
-    MokuMode.OLED -> oledScheme()
-    MokuMode.PAPER -> inkScheme(paper = Paper, ink = Ink)
-    MokuMode.KINDLE -> inkScheme(paper = Color(MokuPaper.paperArgb(warmth)), ink = Charcoal)
+fun mokuColorScheme(mode: MokuMode, warmth: Int, accent: Int = 0): ColorScheme {
+    val base = when (mode) {
+        MokuMode.OLED -> oledScheme()
+        else -> inkScheme(Color(mode.paper(warmth)), Color(mode.ink), mode.isDark)
+    }
+    if (accent == 0) return base
+    val color = Contrast.legible(accent, mode.paper(warmth), mode.ink)
+    return base.copy(
+        primary = Color(color),
+        onPrimary = Color(Contrast.over(color)),
+        primaryContainer = Color(color),
+        onPrimaryContainer = Color(Contrast.over(color)),
+        surfaceTint = Color(color),
+    )
 }
 
 private fun oledScheme(): ColorScheme {
@@ -60,9 +66,12 @@ private fun oledScheme(): ColorScheme {
     )
 }
 
-private fun inkScheme(paper: Color, ink: Color): ColorScheme {
+private fun inkScheme(paper: Color, ink: Color, isDark: Boolean): ColorScheme {
+    // Between dark tones the eye tells fewer steps apart.
+    fun soft(amount: Float) = lerp(paper, ink, if (isDark) amount * 1.35f else amount)
     fun tone(amount: Float) = lerp(paper, ink, amount)
-    return lightColorScheme(
+    val scheme = if (isDark) darkColorScheme() else lightColorScheme()
+    return scheme.copy(
         primary = ink,
         onPrimary = paper,
         primaryContainer = ink,
@@ -80,24 +89,24 @@ private fun inkScheme(paper: Color, ink: Color): ColorScheme {
         onBackground = ink,
         surface = paper,
         onSurface = ink,
-        surfaceVariant = tone(0.06f),
+        surfaceVariant = soft(0.06f),
         onSurfaceVariant = tone(0.70f),
         surfaceTint = ink,
         inverseSurface = ink,
         inverseOnSurface = paper,
-        error = Color(0xFF93000A),
+        error = if (isDark) Color(0xFFFFB4AB) else Color(0xFF93000A),
         onError = paper,
-        errorContainer = Color(0xFFFFDAD6),
-        onErrorContainer = Color(0xFF410002),
-        outline = ink,
+        errorContainer = if (isDark) Color(0xFF3A1512) else Color(0xFFFFDAD6),
+        onErrorContainer = if (isDark) Color(0xFFFFDAD6) else Color(0xFF410002),
+        outline = if (isDark) tone(0.45f) else ink,
         outlineVariant = tone(0.18f),
         scrim = Color.Black,
         surfaceBright = paper,
         surfaceDim = tone(0.08f),
         surfaceContainerLowest = paper,
-        surfaceContainerLow = tone(0.02f),
-        surfaceContainer = tone(0.03f),
-        surfaceContainerHigh = tone(0.05f),
-        surfaceContainerHighest = tone(0.08f),
+        surfaceContainerLow = soft(0.02f),
+        surfaceContainer = soft(0.03f),
+        surfaceContainerHigh = soft(0.05f),
+        surfaceContainerHighest = soft(0.08f),
     )
 }

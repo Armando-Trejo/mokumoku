@@ -87,8 +87,10 @@ import app.mokumoku.theme.MokuTextField
 import app.mokumoku.theme.Seal
 import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Tag
+import app.mokumoku.theme.ToneFrom
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
+import app.mokumoku.theme.halftone
 import app.mokumoku.theme.moku
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -299,7 +301,7 @@ fun ProfileHeader(
                 AsyncImage(banner, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = InkOnly)
             } else {
                 // An open brush circle, cut by the edge, until there is a panel of your own.
-                Canvas(Modifier.fillMaxSize()) {
+                Canvas(Modifier.fillMaxSize().halftone(ToneFrom.TopEnd, 1.4f, 10.dp, Color.White)) {
                     val radius = size.height * .52f
                     val center = Offset(size.width * .8f, size.height * .4f)
                     listOf(0f to 9f, 7f to 3.5f, 13f to 1.5f).forEachIndexed { index, (gap, stroke) ->

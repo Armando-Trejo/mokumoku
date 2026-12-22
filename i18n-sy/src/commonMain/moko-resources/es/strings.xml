@@ -623,4 +623,10 @@
     <string name="filename">Nombre de archivo</string>
     <string name="pref_include_chapter_url_hash_desc">Añade las primeras seis letras del hash MD5 de la dirección URL del capítulo al nombre de archivo o carpeta local.</string>
     <string name="pref_include_chapter_url_hash">Incluir el hash de la URL del capítulo</string>
+    <string name="pref_show_vert_seekbar_landscape">Barra vertical con el teléfono acostado</string>
+    <string name="pref_show_vert_seekbar_landscape_summary">Muestra la barra de páginas a un lado en horizontal</string>
+    <string name="pref_left_handed_vertical_seekbar">Barra vertical para zurdos</string>
+    <string name="pref_left_handed_vertical_seekbar_summary">Cambia de lado la barra de páginas</string>
+    <string name="pref_force_horz_seekbar">Barra siempre horizontal</string>
+    <string name="pref_force_horz_seekbar_summary">Quita la barra vertical y deja solo la horizontal</string>
 </resources>

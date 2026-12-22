@@ -4,7 +4,7 @@ Vigente desde la versión 1.2.0 de MokuMoku.
 
 ## Sin cuenta
 
-Todo se queda en tu teléfono: biblioteca, avance, diario, listas y viñetas. La app no tiene anuncios, estadísticas de uso ni rastreadores.
+Todo se queda en tu teléfono: biblioteca, avance, diario, listas, viñetas y búsquedas recientes. La app no tiene anuncios, estadísticas de uso ni rastreadores.
 
 ## Con cuenta
 
@@ -28,6 +28,8 @@ Con el **diario privado** los demás solo ven tu nombre, tu foto, tu usuario y t
 De la foto de perfil se guarda únicamente el recorte, reducido a 256 píxeles y sin los datos del original, como el lugar o la fecha. La app no puede ver el resto de tu galería.
 
 Quien administra el proyecto puede acceder a lo guardado para mantener el servicio y atender reportes. Los datos no se venden ni se usan para publicidad.
+
+Tus búsquedas recientes nunca se envían a tu cuenta; puedes borrarlas en Buscar.
 
 ## Otros servicios
 

@@ -5,6 +5,9 @@ import android.widget.Toast
 import dev.icerock.moko.resources.StringResource
 import tachiyomi.core.common.i18n.stringResource
 
+/** MOKU: returns whether the app showed the message by itself. */
+var ownNotice: (String, Boolean) -> Boolean = { _, _ -> false }
+
 /**
  * Display a toast in this context.
  *
@@ -32,6 +35,7 @@ fun Context.toast(
 ): Toast {
     return Toast.makeText(applicationContext, text.orEmpty(), duration).also {
         block(it)
-        it.show()
+        // MOKU: shown with the look of the app when it is on screen
+        if (!ownNotice(text.orEmpty(), duration == Toast.LENGTH_LONG)) it.show()
     }
 }

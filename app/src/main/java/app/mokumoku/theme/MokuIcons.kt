@@ -35,6 +35,7 @@ object MokuIcons {
         icon("Diary", "M7 4h10.5A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 4v16 M12 8.5h4 M12 12h3")
     }
     val Profile by lazy { icon("Profile", "M12 4.5a3.7 3.7 0 1 0 0 7.4 3.7 3.7 0 0 0 0-7.4z M4.8 20c.6-3.6 3.5-5.4 7.2-5.4s6.600 1.8 7.200 5.4") }
+    val Clock by lazy { icon("Clock", "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M12 7.500V12l3 2") }
     val Search by lazy { icon("Search", "M10.800 4.500a6.300 6.300 0 1 0 0 12.600 6.300 6.300 0 0 0 0-12.600z M15.400 15.400L20 20") }
     val Bookmark by lazy { icon("Bookmark", "M7 4.500h10a1 1 0 0 1 1 1V20l-6-4.200L6 20V5.500a1 1 0 0 1 1-1z") }
     val BookmarkFilled by lazy {

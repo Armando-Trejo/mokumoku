@@ -312,7 +312,8 @@ class Downloader(
             addAllToQueue(chaptersToQueue)
 
             // Start downloader if needed
-            if (autoStart && wasEmpty) {
+            // MOKU: also when the queue sleeps waiting for a network, as the new ones may be allowed to use this one
+            if (autoStart && (wasEmpty || DownloadJob.isWaiting(context))) {
                 val queuedDownloads = queueState.value.count { it.source !is UnmeteredSource }
                 val maxDownloadsFromSource = queueState.value
                     .groupBy { it.source }

@@ -144,7 +144,7 @@
     <string name="notification_new_chapters">Nuevos capítulos encontrados</string>
     <string name="notification_first_add_to_library">Primero tienes que añadir el título a tu biblioteca</string>
     <string name="file_select_cover">Elige una imagen de portada</string>
-    <string name="file_select_backup">Elige una copia de respaldo</string>
+    <string name="file_select_backup">Elige una copia de seguridad</string>
     <string name="update_check_confirm">Descargar</string>
     <string name="update_check_no_new_updates">Ya estás usando la última versión disponible</string>
     <string name="update_check_notification_download_in_progress">Descargando…</string>
@@ -204,7 +204,7 @@
     <string name="pref_create_backup_summ">Se puede utilizar para restaurar la biblioteca actual</string>
     <string name="pref_restore_backup">Restaurar copia de seguridad</string>
     <string name="pref_restore_backup_summ">Restaurar la biblioteca a partir de una copia de seguridad</string>
-    <string name="pref_backup_interval">Frecuencia de respaldo automático</string>
+    <string name="pref_backup_interval">Frecuencia de la copia automática</string>
     <string name="backup_created">Copia de seguridad creada</string>
     <string name="restore_completed">Restauración completada</string>
     <string name="backup_choice">¿De qué quieres hacer una copia de seguridad?</string>
@@ -320,7 +320,7 @@
     <string name="hide_notification_content">Ocultar el contenido de las notificaciones</string>
     <string name="pref_disable_battery_optimization">Desactivar la optimización de batería</string>
     <string name="email">Correo electrónico</string>
-    <string name="pref_disable_battery_optimization_summary">Mejora la cadencia de las actualizaciones y las copias de respaldo que se hagan en segundo plano</string>
+    <string name="pref_disable_battery_optimization_summary">Mejora la cadencia de las actualizaciones y las copias de seguridad que se hagan en segundo plano</string>
     <string name="battery_optimization_disabled">La optimización de la batería ya está desactivada</string>
     <string name="pref_always_show_chapter_transition">Hacer transición entre capítulos</string>
     <string name="action_menu">Menú</string>
@@ -350,7 +350,7 @@
     <string name="label_downloaded_only">Sólo ya descargados</string>
     <string name="recent_manga_time">Caps. %1$s-%2$s</string>
     <string name="restoring_backup_canceled">Se ha cancelado la restauración</string>
-    <string name="restoring_backup_error">Ha fallado la restauración de la copia de respaldo</string>
+    <string name="restoring_backup_error">Ha fallado la restauración de la copia de seguridad</string>
     <string name="restore_in_progress">La restauración ya está en curso</string>
     <string name="creating_backup_error">No se han podido respaldar los datos</string>
     <string name="backup_in_progress">La copia de seguridad ya está en curso</string>
@@ -473,7 +473,7 @@
     <string name="pref_create_folder_per_manga">Guardar las páginas en carpetas independientes</string>
     <string name="pref_reader_actions">Acciones</string>
     <string name="pref_grayscale">Escala de grises</string>
-    <string name="restore_miui_warning">Es posible que las funciones de copia de respaldo y restauración no funcionen correctamente si la opción «Optimización de MIUI» está desactivada.</string>
+    <string name="restore_miui_warning">Es posible que las funciones de copia de seguridad y restauración no funcionen correctamente si la opción «Optimización de MIUI» está desactivada.</string>
     <string name="theme_midnightdusk">Crepúsculo de medianoche</string>
     <string name="theme_strawberrydaiquiri">Daiquiri de fresa</string>
     <string name="pref_dark_theme_pure_black">Modo oscuro negro puro</string>
@@ -537,7 +537,7 @@
     <string name="label_warning">Advertencia</string>
     <string name="notification_size_warning">Las actualizaciones grandes pueden implicar un mayor uso de la batería y que los distintos servicios bloqueen o ralenticen el acceso a tu dispositivo. Toca aquí para más información.</string>
     <string name="action_display_language_badge">Idioma</string>
-    <string name="backup_info">Es una buena idea tener copias de respaldo fuera de tu dispositivo. Ten en cuenta que incluyen contraseñas y otros datos privados que seguramente no quieras compartir.</string>
+    <string name="backup_info">Es una buena idea tener copias de seguridad fuera de tu dispositivo. Ten en cuenta que incluyen contraseñas y otros datos privados que seguramente no quieras compartir.</string>
     <string name="connected_to_wifi">Solo con Wi-Fi</string>
     <string name="update_72hour">Cada 3 días</string>
     <string name="download_queue_size_warning">Advertencia: Las descargas grandes pueden llevar a que las fuentes se vuelvan cada vez más lentas y en casos extremos que los servidores limiten o impidan el acceso a %s. Toca aquí para más información.</string>
@@ -705,7 +705,7 @@
     <string name="information_cloudflare_help">Toca aquí para solucionar problemas de acceso con Cloudflare</string>
     <string name="download_cache_invalidated">Reconstruyendo el índice de descargas</string>
     <string name="track_activity_name">Iniciar sesión en el servicio</string>
-    <string name="create_backup_file_error">No se ha podido crear un archivo de respaldo</string>
+    <string name="create_backup_file_error">No se ha podido crear un archivo de copia de seguridad</string>
     <string name="exception_unknown_host">«%s» no parece estar disponible</string>
     <string name="exception_http">HTTP %d, prueba abriendo la página web en WebView</string>
     <string name="exception_offline">Sin conexión a Internet</string>
@@ -750,7 +750,7 @@
     <string name="onboarding_storage_info">Elige una carpeta donde %1$s pueda guardar capítulos descargados, copias de seguridad y otras cosas.\n\nTe recomendamos que sea solo y exclusivamente para %1$s.\n\nCarpeta seleccionada: %2$s</string>
     <string name="onboarding_permission_install_apps">Permiso para instalar aplicaciones</string>
     <string name="onboarding_permission_notifications">Permitir notificaciones</string>
-    <string name="onboarding_permission_ignore_battery_opts_description">Previene cortes y retrasos al procesar tareas en segundo plano que tarden un poco; como al buscar y descargar contenido nuevo, así como al restaurar copias de respaldo.</string>
+    <string name="onboarding_permission_ignore_battery_opts_description">Previene cortes y retrasos al procesar tareas en segundo plano que tarden un poco; como al buscar y descargar contenido nuevo, así como al restaurar copias de seguridad.</string>
     <string name="onboarding_permission_ignore_battery_opts">Uso de batería en segundo plano</string>
     <string name="onboarding_permission_install_apps_description">Para poder instalar extensiones que te dejen encontrar y descargar contenido.</string>
     <string name="onboarding_permission_notifications_description">Recibe notificaciones cuando aparece contenido nuevo en tu biblioteca y otras cosas.</string>

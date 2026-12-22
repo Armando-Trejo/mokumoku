@@ -63,6 +63,7 @@ class DownloadManager(
 
     // For use by DownloadService only
     fun downloaderStart() = downloader.start()
+    fun downloaderPause() = downloader.pause() // MOKU: waiting for the network keeps the queue
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
     val isDownloaderRunning
