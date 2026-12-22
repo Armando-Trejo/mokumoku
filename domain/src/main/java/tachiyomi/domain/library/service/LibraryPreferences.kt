@@ -224,7 +224,8 @@ class LibraryPreferences(
 
     val sortChapterByAscendingOrDescending: Preference<Long> = preferenceStore.getLong(
         "default_chapter_sort_by_ascending_or_descending",
-        Manga.CHAPTER_SORT_DESC,
+        // MOKU: a work is listed from its first chapter
+        Manga.CHAPTER_SORT_ASC,
     )
 
     fun setChapterSettingsDefault(manga: Manga) {

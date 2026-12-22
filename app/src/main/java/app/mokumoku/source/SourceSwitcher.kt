@@ -52,12 +52,11 @@ class SourceSwitcher(
         return null
     }
 
-    /** The built-in catalogue first, then the reader's own sources by language preference. */
+    /** The built-in catalogue first, then the reader's own sources, only in the chosen languages. */
     private fun candidates(manga: Manga): List<Source> {
         val languages = preferences.languages
         fun priority(source: Source): Int {
             if (source.id == MangaDexNative.ID) return -1
-            if (source.lang == "all") return languages.size
             return languages.indexOfFirst { it.matches(source.lang) }.let { if (it < 0) Int.MAX_VALUE else it }
         }
         return sourceManager.getVisibleOnlineSources()

@@ -1,6 +1,7 @@
 package app.mokumoku.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,11 +61,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
-import app.mokumoku.data.FriendActivity
+import app.mokumoku.data.FeedPost
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.source.MangaDexNative
+import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.IconStyle
@@ -121,7 +123,7 @@ data object InicioTab : Tab {
     override fun Content() {
         val model = rememberScreenModel { HomeModel() }
         val state by model.state.collectAsStateFlow()
-        val activity by remember { Injekt.get<MokuStore>() }.activity.collectAsStateFlow()
+        val feed by remember { Injekt.get<MokuStore>() }.feed.collectAsStateFlow()
         val navigator = LocalNavigator.currentOrThrow
         val list = rememberLazyListState()
         var showModes by remember { mutableStateOf(false) }
@@ -170,7 +172,7 @@ data object InicioTab : Tab {
                     }
                     if (!state.isEmpty || state.isLoading) {
                         item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
-                        item("friends") { FriendsSection(activity) }
+                        item("community") { CommunitySection(remember(feed) { feed.take(12) }) }
                         item("popular") {
                             Rail(stringResource(R.string.moku_most_read), "人", state.popularRest, state.isLoading)
                         }
@@ -178,7 +180,12 @@ data object InicioTab : Tab {
                     }
                 }
                 val overImage by remember {
-                    derivedStateOf { state.hero.isNotEmpty() && list.firstVisibleItemIndex == 0 }
+                    derivedStateOf {
+                        // Ends before the title and the button of the cover reach the bar.
+                        val cover = list.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0
+                        state.hero.isNotEmpty() && list.firstVisibleItemIndex == 0 &&
+                            list.firstVisibleItemScrollOffset <= cover * .4f
+                    }
                 }
                 StatusBarArt.Effect(overImage)
                 HomeBar(
@@ -195,15 +202,23 @@ data object InicioTab : Tab {
     private fun HomeBar(overImage: Boolean, onSearch: () -> Unit, onModes: () -> Unit) {
         Box {
             // Keeps the clock and the buttons legible over any art.
-            Box(
-                Modifier.fillMaxWidth().height(150.dp).background(
-                    Brush.verticalGradient(
-                        0f to if (overImage) Color.Black.copy(alpha = .78f) else colors.background,
-                        .55f to if (overImage) Color.Black.copy(alpha = .5f) else colors.background.copy(alpha = .7f),
-                        1f to Color.Transparent,
+            if (overImage) {
+                Box(
+                    Modifier.fillMaxWidth().height(150.dp).background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = .78f),
+                            .55f to Color.Black.copy(alpha = .5f),
+                            1f to Color.Transparent,
+                        ),
                     ),
-                ),
-            )
+                )
+            }
+            AnimatedVisibility(!overImage, enter = fadeIn(), exit = fadeOut()) {
+                Column(Modifier.fillMaxWidth().background(colors.background)) {
+                    Box(Modifier.statusBarsPadding().height(62.dp))
+                    BrushLine()
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -327,45 +342,55 @@ data object InicioTab : Tab {
     }
 
     @Composable
-    private fun FriendsSection(activity: List<FriendActivity>) {
+    private fun CommunitySection(posts: List<FeedPost>) {
         val navigator = LocalNavigator.currentOrThrow
         val social = remember { Injekt.get<SocialRepository>() }
-        // A build without accounts has no friends to show.
+        // A build without accounts has no community to show.
         if (!social.cloud.isAvailable) return
         Column(Modifier.padding(top = 26.dp)) {
             SectionTitle(
-                stringResource(R.string.moku_friends_activity),
+                stringResource(R.string.moku_community_title),
                 seal = "友",
-                action = stringResource(R.string.moku_friends),
-                onAction = { navigator.push(FriendsScreen()) },
+                action = stringResource(R.string.moku_see_all),
+                onAction = { navigator.push(CommunityScreen()) },
             )
             Spacer(Modifier.height(8.dp))
-            if (activity.isEmpty()) {
-                MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter), { navigator.push(FriendsScreen()) }) {
-                    Text(stringResource(R.string.moku_friends_empty_title), style = MaterialTheme.typography.titleMedium)
+            if (posts.isEmpty()) {
+                MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter), { navigator.push(CommunityScreen()) }) {
+                    Text(stringResource(R.string.moku_feed_empty_title), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        stringResource(R.string.moku_friends_empty_text),
+                        stringResource(R.string.moku_feed_empty_text),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
             } else {
-                val open = rememberWorkNavigator()
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = MokuGutter),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(activity, key = { it.uid + it.entry.id }) { item ->
-                        MokuCard(Modifier.width(286.dp), { open(item.entry.work) }) {
+                    items(posts, key = { it.id }) { post ->
+                        MokuCard(Modifier.width(286.dp), { navigator.push(PostScreen(post.id, post)) }) {
                             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Cover(item.entry.work.coverUrl, item.entry.work.title, Modifier.width(66.dp), 11.dp)
+                                Cover(post.entry.work.coverUrl, post.entry.work.title, Modifier.width(66.dp), 11.dp)
                                 Column(Modifier.weight(1f)) {
-                                    Text(item.name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.entry.work.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        post.author.ifBlank { stringResource(R.string.moku_reader) },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        post.entry.work.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Spacer(Modifier.height(6.dp))
-                                    if (item.entry.rating > 0) Stars(item.entry.rating)
-                                    Text(epochDayLabel(item.entry.day), style = MokuMeta, color = colors.onSurfaceVariant)
+                                    if (post.entry.rating > 0) Stars(post.entry.rating)
+                                    Text(relativeTime(post.entry.updatedAt), style = MokuMeta, color = colors.onSurfaceVariant)
                                 }
                             }
                         }

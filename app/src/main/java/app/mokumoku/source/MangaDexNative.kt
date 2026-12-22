@@ -2,7 +2,6 @@ package app.mokumoku.source
 
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
-import app.mokumoku.data.chapterLabel
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
@@ -40,7 +39,6 @@ import okhttp3.Response
 import uy.kohesive.injekt.injectLazy
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
@@ -69,6 +67,10 @@ class MangaDexNative : HttpSource() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val nodes = ConcurrentHashMap<String, Node>()
+    private val readable = ConcurrentHashMap<String, Char>()
+
+    @Volatile
+    private var readableStamp = ""
 
     private class Node(val base: String, val since: Long = System.currentTimeMillis()) {
         val isFresh get() = System.currentTimeMillis() - since < NODE_LIFETIME
@@ -104,34 +106,92 @@ class MangaDexNative : HttpSource() {
         return MangasPage(ids.mapNotNull(works::get), chapters.offset + chapters.limit < minOf(chapters.total, MAX_FEED))
     }
 
-    /** Many famous works are only listed here, with no chapters. Keeps the ones that can really be read. */
-    suspend fun filterReadable(works: List<SManga>, want: Int): List<SManga> = coroutineScope {
+    /**
+     * Many famous works are only listed here, or begin at chapter 114. Keeps the ones that can be read from
+     * the start and, unless [allowShort], have enough to get into them.
+     */
+    suspend fun filterReadable(works: List<SManga>, want: Int, allowShort: Boolean = false): List<SManga> = coroutineScope {
         val languages = preferences.languages.joinToString(",") { it.code }
-        val stamp = "${LocalDate.now(ZoneOffset.UTC)};$languages"
-        val saved = preferences.readable.get()
-        val known = ConcurrentHashMap<String, Boolean>()
-        if (saved.substringBeforeLast(';', "") == stamp) {
-            saved.substringAfterLast(';').split(',').filter { it.length > 1 }.forEach { known[it.drop(1)] = it[0] == '+' }
+        val stamp = "2;${LocalDate.now(ZoneOffset.UTC)};$languages"
+        val known = if (readableStamp == stamp) {
+            readable
+        } else {
+            val saved = preferences.readable.get()
+            readable.clear()
+            if (saved.substringBeforeLast(';', "") == stamp) {
+                saved.substringAfterLast(';').split(',').filter { it.length > 1 }.forEach { readable[it.drop(1)] = it[0] }
+            }
+            readableStamp = stamp
+            readable
         }
         val result = mutableListOf<SManga>()
         for (group in works.chunked(6)) {
             val checks = group.map { work ->
                 val id = work.url.substringAfterLast('/')
-                async { known[id] ?: countReadable(id)?.let { it >= MIN_READABLE }?.also { known[id] = it } ?: false }
+                async { known[id] ?: checkStart(id)?.also { known[id] = it } }
             }.awaitAll()
-            result += group.filterIndexed { index, _ -> checks[index] }
+            result += group.filterIndexed { index, _ -> checks[index] == COMPLETE || (allowShort && checks[index] == SHORT) }
             if (result.size >= want) break
         }
-        preferences.readable.set("$stamp;" + known.entries.joinToString(",") { (if (it.value) "+" else "-") + it.key })
+        preferences.readable.set("$stamp;" + known.entries.joinToString(",") { it.value + it.key })
         result.take(want)
     }
 
-    private suspend fun countReadable(mangaId: String): Int? = try {
+    private suspend fun checkStart(mangaId: String): Char? = optional {
         val url = apiUrl("manga", mangaId, "feed") {
-            addQueryParameter("limit", "1")
+            addQueryParameter("limit", "12")
+            addQueryParameter("order[chapter]", "asc")
             onlyReadable()
         }
-        get<MdList<MdChapter>>(url).total
+        val feed = get<MdList<MdChapter>>(url)
+        val isOneshot = feed.total > 0 && feed.data.all { it.attributes.chapter == null }
+        when {
+            !isOneshot && feed.data.none { (it.attributes.chapter?.toFloatOrNull() ?: 2f) <= 1f } -> NO_START
+            feed.total >= MIN_READABLE -> COMPLETE
+            else -> SHORT
+        }
+    }
+
+    /** Where the publisher offers a work that is not complete here; [chapter] is null for a search on its site. */
+    class OfficialStart(val chapter: String?, val site: String, val url: String)
+
+    suspend fun officialStart(mangaId: String, title: String, isWebtoon: Boolean): OfficialStart? =
+        linkedStart(mangaId) ?: webtoonSearch(title).takeIf { isWebtoon }
+
+    private fun webtoonSearch(title: String): OfficialStart {
+        val language = if (preferences.languages.first().code.startsWith("es")) "es" else "en"
+        val url = "https://www.webtoons.com/$language/search".toHttpUrl().newBuilder()
+            .addQueryParameter("keyword", title).build()
+        return OfficialStart(null, "WEBTOON", url.toString())
+    }
+
+    private suspend fun linkedStart(mangaId: String): OfficialStart? = optional {
+        val url = apiUrl("manga", mangaId, "feed") {
+            addQueryParameter("limit", "40")
+            addQueryParameter("order[chapter]", "asc")
+            addQueryParameter("includeExternalUrl", "1")
+            preferences.languages.forEach { addQueryParameter("translatedLanguage[]", it.code) }
+            RATINGS.forEach { addQueryParameter("contentRating[]", it) }
+        }
+        val order = preferences.languages.map { it.code }
+        get<MdList<MdChapter>>(url).data.map { it.attributes }
+            .filter { it.externalUrl?.startsWith("https://") == true && (it.chapter?.toFloatOrNull() ?: 9f) <= 1f }
+            .minByOrNull { order.indexOf(it.translatedLanguage) }
+            ?.let { OfficialStart(it.chapter!!, siteName(it.externalUrl!!), it.externalUrl) }
+    }
+
+    private fun siteName(url: String): String {
+        val host = url.toHttpUrl().host.removePrefix("www.")
+        return when {
+            host.startsWith("mangaplus") -> "MANGA Plus"
+            host.endsWith("webtoons.com") -> "WEBTOON"
+            host.endsWith("namicomi.com") -> "NamiComi"
+            else -> host
+        }
+    }
+
+    private suspend fun <T> optional(block: suspend () -> T): T? = try {
+        block()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -231,7 +291,14 @@ class MangaDexNative : HttpSource() {
         SMangaUpdate(details?.await() ?: manga, list?.await() ?: chapters)
     }
 
-    private suspend fun fetchChapters(mangaId: String): List<SChapter> {
+    private suspend fun fetchChapters(mangaId: String): List<SChapter> = coroutineScope {
+        // Both only improve the order, so the list never depends on them.
+        val known = async {
+            optional { MangaDexChapters.known(get<MdAggregate>(apiUrl("manga", mangaId, "aggregate") {}).volumes) }.orEmpty()
+        }
+        val resets = async {
+            optional { get<MdOne<MdManga>>(apiUrl("manga", mangaId) {}).data.attributes.chapterNumbersResetOnNewVolume } == true
+        }
         val languages = preferences.languages
         val all = mutableListOf<MdChapter>()
         var offset = 0
@@ -248,7 +315,7 @@ class MangaDexNative : HttpSource() {
             all += page.data
             offset += FEED_SIZE
         } while (offset < page.total && offset < MAX_FEED)
-        return pickChapters(mangaId, all, languages)
+        MangaDexChapters.pick(mangaId, all, languages, known.await(), resets.await())
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
@@ -268,16 +335,21 @@ class MangaDexNative : HttpSource() {
     }
 
     private suspend fun findAlternative(chapter: SChapter, failedId: String): Pair<String, MdAtHome>? {
-        val mangaId = runCatching { chapter.memo[MANGA_KEY]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: return null
+        fun memo(key: String) = runCatching { chapter.memo[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
+        val mangaId = memo(MangaDexChapters.MANGA_KEY) ?: return null
+        val number = memo(MangaDexChapters.NUMBER_KEY) ?: return null
+        val volume = memo(MangaDexChapters.VOLUME_KEY)
         val languages = preferences.languages
         val url = apiUrl("chapter") {
             addQueryParameter("manga", mangaId)
-            addQueryParameter("chapter", chapterLabel(chapter.chapter_number.toDouble()))
+            addQueryParameter("chapter", number)
             languages.forEach { addQueryParameter("translatedLanguage[]", it.code) }
         }
         val order = languages.map { it.code }
         return get<MdList<MdChapter>>(url).data
             .filter { it.id != failedId && it.attributes.externalUrl == null && it.attributes.pages > 0 }
+            // The same number in another volume can be another chapter.
+            .filter { volume == null || it.attributes.volume == null || it.attributes.volume == volume }
             .sortedBy { order.indexOf(it.attributes.translatedLanguage) }
             .firstNotNullOfOrNull { option ->
                 try {
@@ -432,11 +504,13 @@ class MangaDexNative : HttpSource() {
         private const val API = "https://api.mangadex.org"
         private const val UPLOADS = "https://uploads.mangadex.org"
         private const val REPORT = "https://api.mangadex.network/report"
-        private const val MANGA_KEY = "mokumoku.manga"
         private const val PAGE_SIZE = 30
         private const val FEED_SIZE = 500
         private const val LATEST_SIZE = 60
         private const val MIN_READABLE = 5
+        private const val COMPLETE = '+'
+        private const val SHORT = '~'
+        private const val NO_START = '-'
         private const val MAX_FEED = 10_000
         private const val NODE_LIFETIME = 10 * 60 * 1000L
         private val RATINGS = listOf("safe", "suggestive")
@@ -449,41 +523,5 @@ class MangaDexNative : HttpSource() {
         /** MangaDex serves reduced covers by suffix; the full one is for hero images. */
         fun fullCover(url: String?): String? =
             url?.takeIf { it.startsWith("$UPLOADS/covers/") }?.removeSuffix(".512.jpg")?.removeSuffix(".256.jpg") ?: url
-
-        /** One entry per chapter number: the preferred language wins, then the most recent upload. */
-        internal fun pickChapters(mangaId: String, all: List<MdChapter>, languages: List<MangaLanguage>): List<SChapter> {
-            val order = languages.withIndex().associate { (index, value) -> value.code to index }
-            val readable = all.filter { it.attributes.externalUrl == null && it.attributes.pages > 0 }
-            val chosen = readable
-                .groupBy { it.attributes.chapter?.toFloatOrNull() }
-                .mapNotNull { (_, options) ->
-                    options.minWithOrNull(
-                        compareBy<MdChapter> { order[it.attributes.translatedLanguage] ?: Int.MAX_VALUE }
-                            .thenByDescending { it.attributes.publishAt.orEmpty() },
-                    )
-                }
-                .sortedByDescending { it.attributes.chapter?.toFloatOrNull() ?: 0f }
-            return chosen.map { it.toSChapter(mangaId, isOnly = chosen.size == 1) }
-        }
-
-        private fun MdChapter.toSChapter(mangaId: String, isOnly: Boolean): SChapter {
-            val data = attributes
-            val group = relationships.filter { it.type == "scanlation_group" }.mapNotNull { it.text("name") }
-                .joinToString(" & ")
-            val language = MangaLanguage.fromCode(data.translatedLanguage)?.short ?: data.translatedLanguage.uppercase()
-            val chapter = SChapter.create()
-            chapter.url = "/chapter/$id"
-            chapter.name = listOfNotNull(
-                data.volume?.takeIf(String::isNotBlank)?.let { "Vol. $it" },
-                data.chapter?.takeIf(String::isNotBlank)?.let { "Cap. $it" },
-                data.title?.takeIf(String::isNotBlank),
-            ).joinToString(" · ").ifEmpty { "Oneshot" }
-            chapter.chapter_number = data.chapter?.toFloatOrNull() ?: if (isOnly) 1f else 0f
-            chapter.scanlator = listOf(language, group).filter(String::isNotBlank).joinToString(" · ")
-            chapter.date_upload = data.publishAt
-                ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() } ?: 0L
-            chapter.memo = buildJsonObject { put(MANGA_KEY, mangaId) }
-            return chapter
-        }
     }
 }

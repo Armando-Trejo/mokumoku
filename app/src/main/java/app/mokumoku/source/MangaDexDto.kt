@@ -32,6 +32,7 @@ data class MdMangaAttributes(
     val year: Int? = null,
     val tags: List<MdTag> = emptyList(),
     val lastChapter: String? = null,
+    val chapterNumbersResetOnNewVolume: Boolean? = null,
 )
 
 @Serializable
@@ -62,6 +63,9 @@ data class MdChapterAttributes(
     val pages: Int = 0,
     val publishAt: String? = null,
 )
+
+@Serializable
+data class MdAggregate(val volumes: JsonElement? = null)
 
 @Serializable
 data class MdAtHome(val baseUrl: String, val chapter: MdAtHomeChapter)

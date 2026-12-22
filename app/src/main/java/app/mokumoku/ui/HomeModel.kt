@@ -108,7 +108,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
                 val popular = async { candidates.await()?.let { all -> load { native.filterReadable(all, HERO_SIZE) } } }
                 val latest = async { load { native.getLatestUpdates(1).mangas } }
                 val rising = async { popular.await()?.let { load { native.filterReadable(native.getRising(), RAIL_SIZE) } } }
-                launch { runCatching { social.refreshActivity() } }
+                launch { runCatching { social.refreshFeed() } }
+                launch { runCatching { social.refreshNotices() } }
                 popular.await()?.let { list -> mutableState.update { it.copy(popular = list, isLoading = false) } }
                 latest.await()?.let { list -> mutableState.update { it.copy(latest = list) } }
                 candidates.await()?.let { all -> load { native.filterReadable(all, HERO_SIZE + RAIL_SIZE) } }

@@ -10,17 +10,21 @@ import com.google.android.gms.tasks.Task
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.userProfileChangeRequest
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.storageMetadata
+import eu.kanade.tachiyomi.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,11 +42,19 @@ import kotlin.coroutines.resumeWithException
  */
 class Cloud(private val context: Application) {
 
-    private val app: FirebaseApp? = runCatching { FirebaseApp.initializeApp(context) }.getOrNull()
+    private val emulator = BuildConfig.FIREBASE_EMULATOR
+
+    private val app: FirebaseApp? = runCatching {
+        if (emulator.isEmpty()) FirebaseApp.initializeApp(context) else FirebaseApp.initializeApp(context, demo)
+    }.getOrNull()
     val isAvailable = app != null
 
-    private val auth by lazy { app?.let(FirebaseAuth::getInstance) }
-    private val db by lazy { app?.let(FirebaseFirestore::getInstance) }
+    private val auth by lazy {
+        app?.let(FirebaseAuth::getInstance)?.apply { if (emulator.isNotEmpty()) useEmulator(emulator, 9099) }
+    }
+    private val db by lazy {
+        app?.let(FirebaseFirestore::getInstance)?.apply { if (emulator.isNotEmpty()) useEmulator(emulator, 8080) }
+    }
     private val storage by lazy { app?.let { runCatching { FirebaseStorage.getInstance(it) }.getOrNull() } }
 
     private val _user = MutableStateFlow(auth?.currentUser?.toCloudUser())
@@ -51,6 +63,13 @@ class Cloud(private val context: Application) {
     init {
         auth?.addAuthStateListener { _user.value = it.currentUser?.toCloudUser() }
     }
+
+    /** A project that exists only in the emulators. */
+    private val demo get() = FirebaseOptions.Builder()
+        .setProjectId("demo-mokumoku")
+        .setApplicationId("1:1:android:1")
+        .setApiKey("demo")
+        .build()
 
     // region Account
 
@@ -62,7 +81,12 @@ class Cloud(private val context: Application) {
     }
     val hasGoogle get() = isAvailable && webClientId != null
 
+    /** The account exists, and is announced, a moment before it has its name. */
+    @Volatile
+    private var newName = ""
+
     suspend fun signUp(name: String, email: String, password: String) {
+        newName = name
         val user = requireAuth().createUserWithEmailAndPassword(email, password).result().user ?: return
         user.updateProfile(userProfileChangeRequest { displayName = name }).result()
         _user.value = CloudUser(user.uid, name, user.email)
@@ -89,12 +113,13 @@ class Cloud(private val context: Application) {
     }
 
     fun signOut() {
+        newName = ""
         auth?.signOut()
     }
 
     private fun requireAuth() = auth ?: error("Accounts are not available in this build")
 
-    private fun FirebaseUser.toCloudUser() = CloudUser(uid, displayName.orEmpty(), email)
+    private fun FirebaseUser.toCloudUser() = CloudUser(uid, displayName.orEmpty().ifEmpty { newName }, email)
 
     // endregion
 
@@ -107,6 +132,17 @@ class Cloud(private val context: Application) {
         task.addOnFailureListener { logcat(LogPriority.WARN, it) { "Could not save $path" } }
     }
 
+    /** Waits for the answer: for what can be refused, such as a username somebody already has. */
+    suspend fun writeNow(path: String, data: Map<String, Any?>) {
+        withTimeout(TIMEOUT) { document(path)?.set(data)?.result() }
+    }
+
+    fun setLiked(path: String, uid: String, liked: Boolean) {
+        val change = if (liked) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
+        document(path)?.update("likedBy", change)
+            ?.addOnFailureListener { logcat(LogPriority.WARN, it) { "Could not like $path" } }
+    }
+
     fun delete(path: String) {
         document(path)?.delete()?.addOnFailureListener { logcat(LogPriority.WARN, it) { "Could not delete $path" } }
     }
@@ -117,6 +153,11 @@ class Cloud(private val context: Application) {
     suspend fun query(collection: String, block: (Query) -> Query = { it }): List<DocumentSnapshot> {
         val reference = db?.collection(collection) ?: return emptyList()
         return withTimeout(TIMEOUT) { block(reference).get().result() }.documents
+    }
+
+    suspend fun count(collection: String): Int? {
+        val reference = db?.collection(collection) ?: return null
+        return withTimeout(TIMEOUT) { reference.count().get(AggregateSource.SERVER).result() }.count.toInt()
     }
 
     private fun document(path: String): DocumentReference? = db?.document(path)

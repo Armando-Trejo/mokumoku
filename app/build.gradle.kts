@@ -51,14 +51,16 @@ android {
     defaultConfig {
         applicationId = "app.mokumoku"
 
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 110
+        versionName = "1.1.0"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = false)}\"")
         buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
+        // MOKU: host of the Firebase emulators, only for debug builds made with -Pmoku.emulator=10.0.2.2
+        buildConfigField("String", "FIREBASE_EMULATOR", "\"\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -67,6 +69,8 @@ android {
         val debug = getByName("debug") {
             // MOKU: same id in debug, so one Firebase client covers every build
             versionNameSuffix = "-debug"
+            // MOKU
+            buildConfigField("String", "FIREBASE_EMULATOR", "\"${findProperty("moku.emulator") ?: ""}\"")
             signingConfigs.findByName("moku")?.let { signingConfig = it }
         }
         val release = getByName("release") {
@@ -228,6 +232,8 @@ dependencies {
 
     // MOKU -->
     implementation(platform(libs.firebase.bom))
+    // MOKU: the Drive client brings a newer grpc-api than the one Firestore runs on; keep them together
+    implementation(platform(libs.grpc.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.storage)

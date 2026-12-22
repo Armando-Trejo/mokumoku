@@ -272,7 +272,8 @@ class MangaScreen(
         val languages by remember { Injekt.get<app.mokumoku.core.MokuPreferences>().languagesFlow }
             .collectAsState(null)
         LaunchedEffect(languages) {
-            val signature = languages?.joinToString(",") { it.code } ?: return@LaunchedEffect
+            // The prefix changes when chapters are chosen in another way, so saved works are listed again.
+            val signature = "2:" + (languages?.joinToString(",") { it.code } ?: return@LaunchedEffect)
             if (successState.source.id == app.mokumoku.source.MangaDexNative.ID &&
                 Injekt.get<app.mokumoku.data.MokuStore>().chapterLanguagesChanged(mangaId, signature)
             ) {
@@ -286,7 +287,6 @@ class MangaScreen(
             app.mokumoku.ui.WorkActions(
                 back = navigator::pop,
                 open = { openChapter(context, it) },
-                resume = { continueReading(context, screenModel.getNextUnreadChapter()) },
                 toggleSaved = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     screenModel.toggleFavorite()
@@ -498,10 +498,6 @@ class MangaScreen(
                 onConfirm = screenModel::setExcludedScanlators,
             )
         }
-    }
-
-    private fun continueReading(context: Context, unreadChapter: Chapter?) {
-        if (unreadChapter != null) openChapter(context, unreadChapter)
     }
 
     private fun openChapter(context: Context, chapter: Chapter) {

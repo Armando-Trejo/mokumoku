@@ -37,6 +37,8 @@ class MokuStore(context: Application, private val json: Json) {
     private val _comments = persisted("comments", ListSerializer(ChapterComment.serializer()), emptyList())
     private val _following = persisted("following", ListSerializer(Friend.serializer()), emptyList())
     private val _activity = persisted("activity", ListSerializer(FriendActivity.serializer()), emptyList())
+    private val _blocked = persisted("blocked", ListSerializer(Friend.serializer()), emptyList())
+    private val _feed = persisted("feed", ListSerializer(FeedPost.serializer()), emptyList())
     private val _canonical =
         persisted("canonical", MapSerializer(String.serializer(), String.serializer()), emptyMap())
     private val _pushedLibrary =
@@ -51,6 +53,10 @@ class MokuStore(context: Application, private val json: Json) {
     val comments: StateFlow<List<ChapterComment>> = _comments.asStateFlow()
     val following: StateFlow<List<Friend>> = _following.asStateFlow()
     val activity: StateFlow<List<FriendActivity>> = _activity.asStateFlow()
+    val blocked: StateFlow<List<Friend>> = _blocked.asStateFlow()
+
+    /** The last community feed seen, so it is there without a connection. */
+    val feed: StateFlow<List<FeedPost>> = _feed.asStateFlow()
     val canonical: StateFlow<Map<String, String>> = _canonical.asStateFlow()
     val pushedLibrary: StateFlow<Map<String, String>> = _pushedLibrary.asStateFlow()
 
@@ -94,6 +100,14 @@ class MokuStore(context: Application, private val json: Json) {
         _activity.value = items
     }
 
+    fun setBlocked(people: List<Friend>) {
+        _blocked.value = people.distinctBy { it.uid }
+    }
+
+    fun setFeed(posts: List<FeedPost>) {
+        _feed.value = posts
+    }
+
     fun rememberCanonical(key: String, id: String) = _canonical.update { it + (key to id) }
 
     /** Remembers with which languages the chapters of a work were listed; true when they changed since. */
@@ -128,6 +142,7 @@ class MokuStore(context: Application, private val json: Json) {
         _comments.value = emptyList()
         _following.value = emptyList()
         _activity.value = emptyList()
+        _blocked.value = emptyList()
         _pushedLibrary.value = emptyMap()
         _profile.value = MokuProfile(ownerUid = uid)
     }

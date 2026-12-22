@@ -1,15 +1,18 @@
 package app.mokumoku.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,10 +30,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.data.ChapterComment
+import app.mokumoku.data.Friend
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import app.mokumoku.theme.EmptyState
@@ -98,33 +105,88 @@ fun ChapterComments(work: WorkRef, chapter: String, mangaId: Long, chapterId: Lo
                     }
                 },
             )
-            true -> Conversation(work, chapter)
+            true -> Conversation(work, work.canonicalId, chapter)
         }
     }
 }
 
+/** The comments of a chapter, or those of a post under its own [header]. */
 @Composable
-private fun Conversation(work: WorkRef, chapter: String) {
+fun Conversation(
+    work: WorkRef,
+    threadId: String,
+    chapter: String,
+    owner: String? = null,
+    header: (@Composable () -> Unit)? = null,
+) {
     val social = remember { Injekt.get<SocialRepository>() }
     val user by social.user.collectAsState()
+    val navigator = LocalNavigator.current
     var comments by remember { mutableStateOf<List<ChapterComment>?>(null) }
+    var hasFailed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
     var draft by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(work.canonicalId, chapter, user?.uid) { comments = social.comments(work.canonicalId, chapter) }
+    var answering by remember { mutableStateOf<ChapterComment?>(null) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(threadId, chapter, user?.uid, attempt) {
+        val loaded = social.comments(threadId, chapter)
+        hasFailed = loaded == null && social.cloud.isAvailable
+        comments = loaded.orEmpty()
+    }
+    LaunchedEffect(answering) { if (answering != null) runCatching { focus.requestFocus() } }
+
+    fun replace(old: ChapterComment, new: ChapterComment?) {
+        comments = comments.orEmpty().mapNotNull { if (it.id == old.id) new else it }
+    }
 
     Column(Modifier.fillMaxSize()) {
         val shown = comments
-        when {
-            shown == null -> Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Spinner() }
-            shown.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                EmptyState("話", stringResource(R.string.moku_comments_empty_title), stringResource(R.string.moku_comments_empty_text))
-            }
-            else -> LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
-                items(shown, key = { it.id }) { comment ->
-                    CommentRow(comment, Modifier.animateItem(), social.isMine(comment)) {
-                        social.deleteComment(comment)
-                        comments = shown - comment
+        val threads = remember(shown) { SocialRepository.threads(shown.orEmpty()) }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (header != null) item("header") { header() }
+            when {
+                shown == null -> item("loading") { Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Spinner() } }
+                threads.isEmpty() -> item("empty") {
+                    if (hasFailed) {
+                        EmptyState(
+                            "話",
+                            stringResource(R.string.moku_comments_failed),
+                            stringResource(R.string.moku_offline_text),
+                            action = stringResource(R.string.moku_try_again),
+                            onAction = { attempt++ },
+                        )
+                    } else {
+                        EmptyState(
+                            "話",
+                            stringResource(R.string.moku_comments_empty_title),
+                            stringResource(if (header == null) R.string.moku_comments_empty_text else R.string.moku_post_empty_text),
+                        )
                     }
                 }
+            }
+            items(threads, key = { it.id }) { comment ->
+                CommentRow(
+                    comment,
+                    Modifier.animateItem(),
+                    uid = user?.uid,
+                    isMine = social.isMine(comment),
+                    onPerson = navigator?.takeIf { comment.uid.isNotEmpty() && comment.uid != user?.uid }
+                        ?.let { { it.push(FriendScreen(comment.uid)) } },
+                    onLike = {
+                        val liked = social.toggleLike(comment)
+                        if (liked != null) replace(comment, liked) else navigator?.push(AccountScreen())
+                    },
+                    onReply = { answering = comment },
+                    onDelete = {
+                        social.deleteComment(comment)
+                        replace(comment, null)
+                    },
+                    onReport = { social.report(comment) },
+                    onBlock = {
+                        social.block(Friend(comment.uid, comment.author))
+                        comments = comments.orEmpty().filterNot { it.uid == comment.uid }
+                    },
+                )
             }
         }
         if (user == null && social.cloud.isAvailable) {
@@ -135,6 +197,18 @@ private fun Conversation(work: WorkRef, chapter: String) {
                 color = colors.onSurfaceVariant,
             )
         }
+        answering?.let {
+            Row(Modifier.fillMaxWidth().padding(start = MokuGutter, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.moku_replying_to, it.author.ifBlank { stringResource(R.string.moku_reader) }),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_cancel), { answering = null })
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -143,8 +217,8 @@ private fun Conversation(work: WorkRef, chapter: String) {
             MokuTextField(
                 draft,
                 { draft = it },
-                stringResource(R.string.moku_comment_hint),
-                Modifier.weight(1f).heightIn(max = 160.dp),
+                stringResource(if (answering == null) R.string.moku_comment_hint else R.string.moku_reply_hint),
+                Modifier.weight(1f).heightIn(max = 160.dp).focusRequester(focus),
                 singleLine = false,
                 maxLength = 1000,
             )
@@ -152,12 +226,13 @@ private fun Conversation(work: WorkRef, chapter: String) {
                 MokuIcons.Up,
                 stringResource(R.string.moku_send),
                 {
-                    val sent = social.addComment(work.canonicalId, chapter, draft.trim())
+                    val sent = social.addComment(threadId, chapter, draft, work, answering, owner)
                     comments = comments.orEmpty() + sent
                     draft = ""
+                    answering = null
                 },
                 style = IconStyle.Filled,
-                enabled = draft.isNotBlank(),
+                enabled = draft.isNotBlank() && comments != null,
                 size = 50.dp,
             )
         }
@@ -165,15 +240,33 @@ private fun Conversation(work: WorkRef, chapter: String) {
 }
 
 @Composable
-private fun CommentRow(comment: ChapterComment, modifier: Modifier, isMine: Boolean, onDelete: () -> Unit) {
+private fun CommentRow(
+    comment: ChapterComment,
+    modifier: Modifier,
+    uid: String?,
+    isMine: Boolean,
+    onPerson: (() -> Unit)?,
+    onLike: () -> Unit,
+    onReply: () -> Unit,
+    onDelete: () -> Unit,
+    onReport: () -> Unit,
+    onBlock: () -> Unit,
+) {
+    val name = comment.author.ifBlank { stringResource(R.string.moku_reader) }
+    // Waiting on the device for an account: nobody else can see it yet.
+    val isPublished = comment.uid.isNotEmpty()
     Row(
-        modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 11.dp),
+        modifier.fillMaxWidth().padding(
+            start = if (comment.replyTo != null) MokuGutter + 40.dp else MokuGutter,
+            end = 12.dp,
+            top = 11.dp,
+        ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val name = comment.author.ifBlank { stringResource(R.string.moku_reader) }
-        Seal(name.take(1).uppercase(), size = 36.dp)
+        val open = if (onPerson != null) Modifier.clickable(role = Role.Button, onClick = onPerson) else Modifier
+        Seal(name.take(1).uppercase(), open, size = if (comment.replyTo != null) 30.dp else 36.dp)
         Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(open, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     name,
                     Modifier.weight(1f, fill = false),
@@ -183,8 +276,19 @@ private fun CommentRow(comment: ChapterComment, modifier: Modifier, isMine: Bool
                 )
                 Tag(relativeTime(comment.createdAt))
             }
-            Text(comment.text, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodyLarge)
-            if (isMine) TextAction(stringResource(R.string.moku_delete), onDelete)
+            Text(comment.text, Modifier.padding(top = 3.dp, end = 8.dp), style = MaterialTheme.typography.bodyLarge)
+            Row(Modifier.offset(x = (-10).dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isPublished) {
+                    LikeButton(uid in comment.likedBy, comment.likedBy.size, onLike)
+                    TextAction(stringResource(R.string.moku_reply), onReply)
+                }
+                Spacer(Modifier.weight(1f))
+                if (isMine) {
+                    TextAction(stringResource(R.string.moku_delete), onDelete)
+                } else if (uid != null) {
+                    PersonMenu(name, onReport, onBlock)
+                }
+            }
         }
     }
 }

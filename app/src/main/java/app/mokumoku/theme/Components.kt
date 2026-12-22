@@ -248,6 +248,7 @@ fun MokuPill(
     filled: Boolean = true,
     enabled: Boolean = true,
     busy: Boolean = false,
+    maxLines: Int = 1,
 ) {
     val source = remember { MutableInteractionSource() }
     val background = if (filled) colors.primary else Color.Transparent
@@ -274,7 +275,8 @@ fun MokuPill(
             text,
             color = foreground,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -327,7 +329,7 @@ fun MokuIconButton(
                     IconStyle.Plain -> Modifier
                     IconStyle.Outlined -> Modifier.border(moku.line, moku.lineColor, CircleShape)
                     IconStyle.Filled -> Modifier.background(colors.primary)
-                    IconStyle.OnImage -> Modifier.background(Color.Black.copy(alpha = .5f))
+                    IconStyle.OnImage -> Modifier.background(Color.Black.copy(alpha = .68f))
                 },
             )
             .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
@@ -561,6 +563,9 @@ fun MokuTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    /** In forms: the name of the field stays visible above what was written. */
+    isLabelled: Boolean = false,
+    isWrong: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(if (singleLine) 26.dp else 22.dp)
@@ -579,7 +584,7 @@ fun MokuTextField(
     ) { field ->
         Row(
             Modifier.heightIn(min = 52.dp).clip(shape).background(colors.surfaceContainerLow)
-                .border(moku.line, colors.outlineVariant, shape)
+                .border(moku.line, if (isWrong) colors.error else colors.outlineVariant, shape)
                 .padding(start = 18.dp, end = 5.dp, top = 3.dp, bottom = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
@@ -595,7 +600,14 @@ fun MokuTextField(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                field()
+                if (isLabelled && value.isNotEmpty()) {
+                    Column(Modifier.padding(vertical = if (singleLine) 5.dp else 0.dp)) {
+                        Tag(placeholder)
+                        field()
+                    }
+                } else {
+                    field()
+                }
             }
             trailing()
         }

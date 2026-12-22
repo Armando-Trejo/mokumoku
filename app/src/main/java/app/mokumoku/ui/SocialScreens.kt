@@ -54,12 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import app.mokumoku.data.FeedPost
 import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuList
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.PanelCrop
 import app.mokumoku.data.PublicProfile
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.GutterPadding
@@ -81,6 +83,7 @@ import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
+import app.mokumoku.theme.plural
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
@@ -108,12 +111,14 @@ class FriendsScreen : Screen() {
         var query by rememberSaveable { mutableStateOf("") }
         var results by remember { mutableStateOf<List<PublicProfile>?>(null) }
         var isSearching by remember { mutableStateOf(false) }
+        val suggestions by produceState(emptyList<PublicProfile>(), user?.uid) { value = social.suggestions() }
+        val followers by produceState<List<Friend>?>(null, user?.uid) { value = social.followers() }
 
         fun search() {
             if (query.isBlank() || isSearching) return
             scope.launch {
                 isSearching = true
-                results = social.findPeople(query)
+                results = runCatching { social.findPeople(query) }.getOrDefault(emptyList())
                 isSearching = false
             }
         }
@@ -172,10 +177,15 @@ class FriendsScreen : Screen() {
                         }
                     }
                     items(people, key = { "r" + it.uid }) { person ->
-                        PersonRow(person.profile.name.ifBlank { "@" + person.profile.handle }, "@" + person.profile.handle) {
-                            navigator.push(FriendScreen(person.uid))
-                        }
+                        Person(person)
                     }
+                }
+                if (results == null && suggestions.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(16.dp))
+                        SectionTitle(stringResource(R.string.moku_suggestions), seal = "縁")
+                    }
+                    items(suggestions.take(6), key = { "s" + it.uid }) { Person(it) }
                 }
                 item {
                     Spacer(Modifier.height(16.dp))
@@ -192,29 +202,35 @@ class FriendsScreen : Screen() {
                     }
                 }
                 items(following, key = { it.uid }) { friend ->
-                    PersonRow(friend.name.ifBlank { stringResource(R.string.moku_reader) }, null) {
-                        navigator.push(FriendScreen(friend.uid))
+                    PersonRow(friend.name.ifBlank { stringResource(R.string.moku_reader) }, null, { navigator.push(FriendScreen(friend.uid)) })
+                }
+                item {
+                    Spacer(Modifier.height(16.dp))
+                    SectionTitle(stringResource(R.string.moku_followers), seal = "人")
+                    if (followers?.isEmpty() == true) {
+                        Text(
+                            stringResource(R.string.moku_followers_empty),
+                            Modifier.padding(GutterPadding),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
                     }
+                }
+                items(followers.orEmpty(), key = { "f" + it.uid }) { person ->
+                    val name = person.name.ifBlank { stringResource(R.string.moku_reader) }
+                    PersonRow(name, null, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
                 }
             }
         }
     }
+}
 
-    @Composable
-    private fun PersonRow(name: String, handle: String?, onClick: () -> Unit) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = MokuGutter, vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Seal(name.trimStart('@').take(1).uppercase(), size = 44.dp)
-            Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (handle != null) Tag(handle)
-            }
-        }
-    }
+@Composable
+private fun Person(person: PublicProfile) {
+    val navigator = LocalNavigator.currentOrThrow
+    val handle = person.profile.handle.takeIf { it.isNotBlank() }?.let { "@$it" }
+    val name = person.profile.name.ifBlank { handle.orEmpty() }
+    PersonRow(name, handle, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
 }
 
 class FriendScreen(private val uid: String) : Screen() {
@@ -224,7 +240,7 @@ class FriendScreen(private val uid: String) : Screen() {
         val social = remember { Injekt.get<SocialRepository>() }
         val store = remember { Injekt.get<MokuStore>() }
         val mine by store.diary.collectAsState()
-        val following by store.following.collectAsState()
+        val user by social.user.collectAsState()
         val open = rememberWorkNavigator()
         val loaded by produceState<Result<PublicProfile?>?>(null) { value = runCatching { social.profileOf(uid) } }
         val person = loaded?.getOrNull()
@@ -252,8 +268,9 @@ class FriendScreen(private val uid: String) : Screen() {
                 return@Surface
             }
             val name = person.profile.name.ifBlank { "@" + person.profile.handle }
-            val isFollowing = following.any { it.uid == uid }
             val match = remember(mine, person) { SocialRepository.tasteMatch(mine, person.diary) }
+            var posts by remember(person) { mutableStateOf(person.diary.map { FeedPost(uid, name, it, isOpen = false) }) }
+            LaunchedEffect(person) { posts = social.postsOf(person, name) }
             LazyColumn(Modifier.fillMaxSize().grain(), contentPadding = PaddingValues(bottom = 40.dp)) {
                 item {
                     Box {
@@ -272,21 +289,23 @@ class FriendScreen(private val uid: String) : Screen() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                match?.let { "$it %" } ?: "—",
-                                style = MaterialTheme.typography.displaySmall,
-                            )
+                            if (match != null) Text("$match %", style = MaterialTheme.typography.displaySmall)
                             Text(
                                 stringResource(if (match != null) R.string.moku_taste_match else R.string.moku_taste_unknown),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
+                            person.followers?.takeIf { it > 0 }?.let {
+                                Tag(plural(R.string.moku_one_follower, R.string.moku_many_followers, it), Modifier.padding(top = 4.dp))
+                            }
                         }
-                        MokuPill(
-                            stringResource(if (isFollowing) R.string.moku_unfollow else R.string.moku_follow),
-                            { if (isFollowing) social.unfollow(uid) else social.follow(Friend(uid, name)) },
-                            filled = !isFollowing,
-                        )
+                        FollowButton(uid, name)
+                        if (user != null && user?.uid != uid) {
+                            PersonMenu(name, null) {
+                                social.block(Friend(uid, name))
+                                navigator.pop()
+                            }
+                        }
                     }
                 }
                 if (person.profile.favorites.isNotEmpty()) {
@@ -318,7 +337,12 @@ class FriendScreen(private val uid: String) : Screen() {
                         )
                     }
                 }
-                items(person.diary, key = { it.id }) { DiaryRow(it, hideSpoiler = true) { open(it.work) } }
+                items(posts, key = { it.id }) { post ->
+                    PostCard(post, onOpen = { navigator.push(PostScreen(post.id, post)) }) { changed ->
+                        posts = posts.mapNotNull { if (it.id == post.id) changed else it }
+                    }
+                    BrushLine(Modifier.padding(horizontal = MokuGutter))
+                }
             }
         }
     }
@@ -540,11 +564,12 @@ fun ListEditor(list: MokuList?, onDismiss: () -> Unit, onSave: (MokuList) -> Uni
     var isPublic by rememberSaveable { mutableStateOf(list?.isPublic ?: false) }
     MokuSheet(onDismiss, stringResource(if (list == null) R.string.moku_new_list else R.string.moku_edit_list)) {
         Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MokuTextField(title, { title = it }, stringResource(R.string.moku_list_title), maxLength = 80)
+            MokuTextField(title, { title = it }, stringResource(R.string.moku_list_title), maxLength = 80, isLabelled = true)
             MokuTextField(
                 description,
                 { description = it },
                 stringResource(R.string.moku_list_description),
+                isLabelled = true,
                 singleLine = false,
                 minLines = 2,
                 maxLength = 500,

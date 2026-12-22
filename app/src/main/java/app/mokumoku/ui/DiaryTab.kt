@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.data.DiaryEntry
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
@@ -54,7 +55,9 @@ import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
+import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.util.Tab
@@ -84,6 +87,8 @@ data object DiarioTab : Tab {
     @Composable
     override fun Content() {
         val diary by remember { Injekt.get<MokuStore>() }.diary.collectAsState()
+        val social = remember { Injekt.get<SocialRepository>() }
+        val navigator = LocalNavigator.currentOrThrow
         val list = rememberLazyListState()
         var isPicking by remember { mutableStateOf(false) }
         var logging by remember { mutableStateOf<WorkRef?>(null) }
@@ -93,6 +98,16 @@ data object DiarioTab : Tab {
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             Column(Modifier.fillMaxSize().grain().statusBarsPadding()) {
                 TabHeader(stringResource(R.string.moku_tab_diary)) {
+                    if (social.cloud.isAvailable) {
+                        NoticesButton()
+                        MokuIconButton(
+                            MokuIcons.People,
+                            stringResource(R.string.moku_community_title),
+                            { navigator.push(CommunityScreen()) },
+                            Modifier.padding(end = 8.dp),
+                            IconStyle.Outlined,
+                        )
+                    }
                     MokuIconButton(
                         MokuIcons.Plus,
                         stringResource(R.string.moku_log_reading),

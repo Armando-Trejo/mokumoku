@@ -81,6 +81,7 @@ import exh.log.xLogD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import logcat.AndroidLogcatLogger
 import logcat.LogPriority
 import logcat.LogcatLogger
@@ -93,6 +94,7 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.SetMangaDefaultChapterFlags
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.widget.WidgetManager
@@ -224,6 +226,14 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         // MOKU -->
         Injekt.get<MokuPreferences>().applyMode()
         Injekt.get<LibrarySync>().start()
+        val listOrder = Injekt.get<MokuPreferences>().firstChapterFirst
+        if (!listOrder.get()) {
+            Injekt.get<MokuPreferences>().onlySpanishByDefault()
+            scope.launch {
+                Injekt.get<SetMangaDefaultChapterFlags>().awaitAll()
+                listOrder.set(true)
+            }
+        }
         // MOKU <--
 
         // KMK -->

@@ -347,6 +347,7 @@ class AccountScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val social = remember { Injekt.get<SocialRepository>() }
         val user by social.user.collectAsStateFlow()
+        val preferences = remember { Injekt.get<MokuPreferences>() }
         var askSignOut by remember { mutableStateOf(false) }
         SettingsPage(R.string.moku_account, navigator::pop) {
             val account = user
@@ -361,7 +362,21 @@ class AccountScreen : Screen() {
                     color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
+                val isShared by preferences.shareDiary.collectAsState()
+                MokuRow(
+                    stringResource(R.string.moku_share_diary),
+                    icon = MokuIcons.Globe,
+                    summary = stringResource(R.string.moku_share_diary_summary),
+                    onClick = { social.setSharing(!isShared) },
+                    trailing = { MokuSwitch(isShared, social::setSharing) },
+                )
+                MokuRow(
+                    stringResource(R.string.moku_blocked_people),
+                    icon = MokuIcons.Lock,
+                    onClick = { navigator.push(BlockedScreen()) },
+                )
+                Spacer(Modifier.height(18.dp))
                 MokuPill(
                     stringResource(R.string.moku_sign_out),
                     { askSignOut = true },
@@ -425,7 +440,7 @@ class AccountScreen : Screen() {
                 style = MaterialTheme.typography.displaySmall,
             )
             Text(
-                stringResource(R.string.moku_account_text),
+                stringResource(if (isNew) R.string.moku_account_new_text else R.string.moku_account_text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -439,17 +454,19 @@ class AccountScreen : Screen() {
                 )
                 Tag(stringResource(R.string.moku_or_email), Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
             }
-            if (isNew) MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40)
+            if (isNew) MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
             MokuTextField(
                 email,
                 { email = it.trim() },
                 stringResource(R.string.moku_email),
+                isLabelled = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
             )
             MokuTextField(
                 password,
                 { password = it },
                 stringResource(R.string.moku_password),
+                isLabelled = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 visualTransformation = PasswordVisualTransformation(),
             )

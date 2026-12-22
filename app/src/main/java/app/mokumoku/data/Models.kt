@@ -2,6 +2,8 @@ package app.mokumoku.data
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
 
 /** A work as it is referred to in the diary, lists and favourites. */
@@ -52,7 +54,7 @@ data class DiaryEntry(
     val panelId: String? = null,
     val panelUrl: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
-)
+) : java.io.Serializable
 
 @Immutable
 @Serializable
@@ -75,6 +77,36 @@ data class ChapterComment(
     val author: String = "",
     val text: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /** The comment that opened the conversation, never another reply. */
+    val replyTo: String? = null,
+    val replyName: String? = null,
+    val likedBy: List<String> = emptyList(),
+)
+
+/** A diary entry as the community sees it. It shares the id of the entry. */
+@Immutable
+@Serializable
+data class FeedPost(
+    val uid: String,
+    val author: String,
+    val entry: DiaryEntry,
+    val likedBy: List<String> = emptyList(),
+    /** False when its author keeps it out of the community: it can be read, not liked or answered. */
+    val isOpen: Boolean = true,
+) : java.io.Serializable {
+    val id get() = entry.id
+}
+
+@Immutable
+data class Notice(
+    val id: String,
+    val type: String,
+    val from: String,
+    val name: String,
+    val text: String,
+    val postId: String,
+    val work: WorkRef?,
+    val createdAt: Long,
 )
 
 @Immutable
@@ -109,6 +141,8 @@ data class WorkReview(
     val reread: Boolean = false,
     val panelUrl: String? = null,
     val updatedAt: Long = 0,
+    /** The same text in the community, where it is liked and answered. */
+    val postId: String? = null,
 )
 
 @Immutable
@@ -121,16 +155,11 @@ data class PublicProfile(
     val profile: MokuProfile,
     val diary: List<DiaryEntry> = emptyList(),
     val lists: List<MokuList> = emptyList(),
+    val followers: Int? = null,
 )
 
 fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 
-/** 12.0 -> "12", 12.5 -> "12.5". */
+/** 12.0 -> "12", 12.5 -> "12.5". Numbers come from sources as floats, so 10.1 arrives as 10.1000003. */
 fun chapterLabel(number: Double): String =
-    if (number < 0) {
-        "—"
-    } else if (number % 1.0 == 0.0) {
-        number.toLong().toString()
-    } else {
-        number.toString()
-    }
+    if (number < 0) "—" else BigDecimal(number).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()

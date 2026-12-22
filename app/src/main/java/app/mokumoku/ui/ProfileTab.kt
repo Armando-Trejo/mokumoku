@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,6 +78,7 @@ import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
+import app.mokumoku.theme.MokuMeta
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSheet
@@ -96,6 +98,7 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -213,9 +216,15 @@ data object PerfilTab : Tab {
                     item("friends") {
                         Column(Modifier.padding(top = 18.dp)) {
                             MokuRow(
+                                stringResource(R.string.moku_community_title),
+                                icon = MokuIcons.Comment,
+                                summary = stringResource(R.string.moku_friends_summary),
+                                onClick = { navigator.push(CommunityScreen()) },
+                            )
+                            MokuRow(
                                 stringResource(R.string.moku_friends),
                                 icon = MokuIcons.People,
-                                summary = stringResource(R.string.moku_friends_summary),
+                                summary = stringResource(R.string.moku_friends_find),
                                 onClick = { navigator.push(FriendsScreen()) },
                             )
                         }
@@ -317,7 +326,7 @@ fun ProfileHeader(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (profile.handle.isNotBlank()) Tag("@${profile.handle}", color = Color.White.copy(alpha = .8f))
+            if (profile.handle.isNotBlank()) Text("@${profile.handle}", style = MokuMeta, color = Color.White.copy(alpha = .8f), maxLines = 1)
             if (profile.bio.isNotBlank()) {
                 Text(
                     profile.bio,
@@ -460,23 +469,49 @@ private fun EditProfileSheet(profile: MokuProfile, onBanner: () -> Unit, onDismi
     var name by rememberSaveable { mutableStateOf(profile.name) }
     var handle by rememberSaveable { mutableStateOf(profile.handle) }
     var bio by rememberSaveable { mutableStateOf(profile.bio) }
+    var problem by remember { mutableStateOf<Int?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun save() {
+        if (handle != profile.handle && handle.isNotBlank()) {
+            problem = if (handle.length < 3) {
+                R.string.moku_handle_short
+            } else {
+                when (social.claimHandle(handle)) {
+                    SocialRepository.HandleResult.Saved -> null
+                    SocialRepository.HandleResult.Taken -> R.string.moku_handle_taken
+                    SocialRepository.HandleResult.Offline -> R.string.moku_handle_offline
+                }
+            }
+            if (problem != null) return
+        }
+        social.saveProfile { it.copy(name = name.trim(), handle = handle, bio = bio.trim()) }
+        if (handle != profile.handle) social.releaseHandle(profile.handle)
+        onDismiss()
+    }
     MokuSheet(onDismiss, stringResource(R.string.moku_edit_profile)) {
         Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40)
+            MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
             if (social.cloud.isAvailable) {
                 MokuTextField(
                     handle,
-                    { value -> handle = value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' } },
+                    { value ->
+                        problem = null
+                        handle = value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }
+                    },
                     stringResource(R.string.moku_handle),
                     maxLength = 24,
+                    isLabelled = true,
+                    isWrong = problem != null,
                 )
                 Text(
-                    stringResource(R.string.moku_handle_hint),
+                    stringResource(problem ?: R.string.moku_handle_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    color = if (problem != null) colors.error else colors.onSurfaceVariant,
                 )
             }
-            MokuTextField(bio, { bio = it }, stringResource(R.string.moku_bio), singleLine = false, minLines = 2, maxLength = 280)
+            MokuTextField(bio, { bio = it }, stringResource(R.string.moku_bio), singleLine = false, minLines = 2, maxLength = 280, isLabelled = true)
             MokuPill(
                 stringResource(R.string.moku_change_banner),
                 onBanner,
@@ -487,10 +522,15 @@ private fun EditProfileSheet(profile: MokuProfile, onBanner: () -> Unit, onDismi
             MokuPill(
                 stringResource(R.string.moku_save),
                 {
-                    social.saveProfile { it.copy(name = name.trim(), handle = handle, bio = bio.trim()) }
-                    onDismiss()
+                    scope.launch {
+                        isSaving = true
+                        save()
+                        isSaving = false
+                    }
                 },
                 Modifier.fillMaxWidth(),
+                busy = isSaving,
+                enabled = !isSaving,
             )
         }
     }

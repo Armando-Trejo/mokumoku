@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,11 +69,13 @@ import app.mokumoku.data.WorkRef
 import app.mokumoku.data.WorkReview
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
+import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.IconStyle
+import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
@@ -104,6 +107,7 @@ import eu.kanade.tachiyomi.ui.manga.RelatedManga
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
+import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -111,7 +115,6 @@ import uy.kohesive.injekt.api.get
 class WorkActions(
     val back: () -> Unit,
     val open: (Chapter) -> Unit,
-    val resume: () -> Unit,
     val toggleSaved: () -> Unit,
     val refresh: () -> Unit,
     val sortAndFilter: () -> Unit,
@@ -156,17 +159,35 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
 
     BackHandler(isSelecting) { actions.selectAll(false) }
 
-    val next = remember(state.chapters) {
-        state.chapters.filterNot { it.chapter.read }.minByOrNull { it.chapter.chapterNumber }?.chapter
-    }
     val hasStarted = state.chapters.any { it.chapter.read || it.chapter.lastPageRead > 0 }
+    val next = remember(state.chapters) {
+        val inOrder = state.chapters.map { it.chapter }.sortedBy { it.chapterNumber }
+        // After the last chapter read, or the one left halfway; from the very first when nothing was read.
+        val last = inOrder.indexOfLast { it.read || it.lastPageRead > 0 }
+        inOrder.drop(last.coerceAtLeast(0)).firstOrNull { !it.read } ?: inOrder.firstOrNull { !it.read }
+    }
     val first = remember(state.chapters) { state.chapters.minByOrNull { it.chapter.chapterNumber }?.chapter }
+    // The bar shares its width with the title.
+    val shortLabel = if (hasStarted && next != null) {
+        stringResource(R.string.moku_chapter_short, chapterLabel(next.chapterNumber))
+    } else {
+        stringResource(R.string.moku_read)
+    }
     val readLabel = when {
         hasStarted && next != null -> stringResource(R.string.moku_continue_chapter, chapterLabel(next.chapterNumber))
         hasStarted -> stringResource(R.string.moku_read_again)
         else -> stringResource(R.string.moku_read)
     }
-    val onRead = { if (next != null) actions.resume() else first?.let(actions.open) ?: Unit }
+    val onRead = { (next ?: first)?.let(actions.open) ?: Unit }
+    val links = LocalUriHandler.current
+    val isMissingStart = if (first == null) !state.isRefreshingData else first.chapterNumber >= 2
+    val beginning by produceState<MangaDexNative.OfficialStart?>(null, manga.id, isMissingStart) {
+        if (isMissingStart && manga.source == MangaDexNative.ID) {
+            val native = Injekt.get<SourceManager>().get(MangaDexNative.ID) as? MangaDexNative
+            val isWebtoon = manga.genre.orEmpty().any { it.equals("Long Strip", ignoreCase = true) }
+            value = native?.officialStart(manga.url.substringAfterLast('/'), manga.ogTitle, isWebtoon)
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         BoxWithConstraints(Modifier.fillMaxSize().grain()) {
@@ -194,7 +215,16 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (first == null && !state.isRefreshingData && actions.changeSource != null) {
+                        val official = beginning.takeIf { first == null }
+                        if (official != null) {
+                            MokuPill(
+                                official.label(),
+                                { links.openUri(official.url) },
+                                Modifier.weight(1f),
+                                icon = MokuIcons.Globe,
+                                maxLines = 2,
+                            )
+                        } else if (first == null && !state.isRefreshingData && actions.changeSource != null) {
                             MokuPill(
                                 stringResource(R.string.moku_change_source),
                                 actions.changeSource,
@@ -227,6 +257,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         )
                     }
                 }
+                if (isMissingStart && (first != null || beginning != null)) {
+                    item("latestart") { LateStart(first, beginning, actions.changeSource) }
+                }
                 item("about") { About(manga) }
                 if (mine != null) {
                     item("mine") {
@@ -236,10 +269,13 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         }
                     }
                 }
-                chapterItems(state, chapters, isSelecting, actions, { showDownloads = true }) { chapter ->
-                    navigator.push(
-                        CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
-                    )
+                // Without a single chapter, the card above already says it and offers the way out.
+                if (state.chapters.isNotEmpty() || state.isRefreshingData || beginning == null) {
+                    chapterItems(state, chapters, isSelecting, actions, { showDownloads = true }) { chapter ->
+                        navigator.push(
+                            CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
+                        )
+                    }
                 }
                 reviewItems(social, reviews, user?.uid, showAllReviews, { showAllReviews = true }) { isLogging = true }
                 val related = state.relatedMangasSorted?.filterIsInstance<RelatedManga.Success>()
@@ -272,7 +308,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                     }
                 }
             }
-            WorkBar(manga.title, readLabel, isCompact, first != null, actions.back, onRead) { showMenu = true }
+            WorkBar(manga.title, shortLabel, isCompact, first != null, actions.back, onRead) { showMenu = true }
             AnimatedVisibility(
                 isSelecting,
                 Modifier.align(Alignment.BottomCenter),
@@ -393,7 +429,7 @@ private fun WorkBar(
                 }
             }
             if (isCompact && canRead) {
-                MokuPill(readLabel, onRead, Modifier.widthIn(max = 190.dp))
+                MokuPill(readLabel, onRead, Modifier.widthIn(max = 170.dp), icon = MokuIcons.Book)
             }
             MokuIconButton(MokuIcons.More, stringResource(R.string.moku_more), onMenu, style = style)
         }
@@ -433,6 +469,53 @@ private fun About(manga: Manga) {
         }
     }
 }
+
+@Composable
+private fun MangaDexNative.OfficialStart.label() =
+    stringResource(if (chapter == null) R.string.moku_search_on else R.string.moku_start_on, site)
+
+/** Said before reading: the first chapter here is not the first one of the story. */
+@Composable
+private fun LateStart(first: Chapter?, beginning: MangaDexNative.OfficialStart?, onChangeSource: (() -> Unit)?) {
+    val links = LocalUriHandler.current
+    MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
+        Text(
+            if (first == null) {
+                stringResource(R.string.moku_no_chapters_title)
+            } else {
+                stringResource(R.string.moku_late_start_title, chapterLabel(first.chapterNumber))
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            when {
+                beginning == null -> stringResource(R.string.moku_late_start_text)
+                beginning.chapter == null -> stringResource(R.string.moku_official_search, beginning.site)
+                first == null -> stringResource(R.string.moku_official_only, beginning.site)
+                else -> stringResource(R.string.moku_late_start_official)
+            },
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        if (first != null && (beginning != null || onChangeSource != null)) {
+            FlowRow(
+                Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (beginning != null) {
+                    MokuPill(beginning.label(), { links.openUri(beginning.url) }, icon = MokuIcons.Globe)
+                }
+                if (onChangeSource != null) {
+                    MokuPill(stringResource(R.string.moku_change_source), onChangeSource, icon = MokuIcons.Swap, filled = beginning == null)
+                }
+            }
+        }
+    }
+}
+
+private val VOLUME = Regex("^Vol\\. ([^ ]+)")
 
 private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     state: MangaScreenModel.State.Success,
@@ -475,13 +558,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
             }
         }
     }
-    items(chapters, key = { "c" + it.id }, contentType = { "chapter" }) { item ->
-        ChapterRow(item, isSelecting, actions) { onComments(item.chapter) }
+    val volumes = chapters.map { VOLUME.find(it.chapter.name)?.groupValues?.get(1) }
+    val hasVolumes = volumes.any { it != null }
+    chapters.forEachIndexed { index, item ->
+        if (hasVolumes && (index == 0 || volumes[index] != volumes[index - 1])) {
+            item("v$index", "volume") {
+                Tag(
+                    volumes[index]?.let { stringResource(R.string.moku_volume_n, it) } ?: stringResource(R.string.moku_no_volume),
+                    Modifier.padding(start = MokuGutter, end = MokuGutter, top = 20.dp, bottom = 4.dp),
+                    colors.onBackground,
+                )
+            }
+        }
+        item("c" + item.id, "chapter") {
+            ChapterRow(item, hasVolumes, isSelecting, actions) { onComments(item.chapter) }
+        }
     }
 }
 
 @Composable
-private fun ChapterRow(item: ChapterList.Item, isSelecting: Boolean, actions: WorkActions, onComments: () -> Unit) {
+private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting: Boolean, actions: WorkActions, onComments: () -> Unit) {
     val chapter = item.chapter
     val haptic = LocalHapticFeedback.current
     Row(
@@ -500,7 +596,7 @@ private fun ChapterRow(item: ChapterList.Item, isSelecting: Boolean, actions: Wo
     ) {
         Column(Modifier.weight(1f).alpha(if (chapter.read) .5f else 1f)) {
             Text(
-                chapter.name.ifBlank { stringResource(R.string.moku_chapter_short, chapterLabel(chapter.chapterNumber)) },
+                (if (hasVolumes) chapter.name.replaceFirst(VOLUME, "").removePrefix(" · ") else chapter.name).ifBlank { stringResource(R.string.moku_chapter_short, chapterLabel(chapter.chapterNumber)) },
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -522,9 +618,11 @@ private fun ChapterRow(item: ChapterList.Item, isSelecting: Boolean, actions: Wo
             }
         } else {
             MokuIconButton(
-                if (chapter.read) MokuIcons.Comment else MokuIcons.Lock,
+                MokuIcons.Comment,
                 stringResource(if (chapter.read) R.string.moku_comments else R.string.moku_comments_locked),
                 onComments,
+                // Nothing is locked or paid: it only warns that they may tell what happens.
+                Modifier.alpha(if (chapter.read) 1f else .4f),
             )
             if (actions.download != null) DownloadButton(item, actions.download, actions.delete)
         }
@@ -678,6 +776,15 @@ private fun ReviewRow(review: WorkReview) {
                         .background(colors.surfaceContainerHighest, androidx.compose.foundation.shape.RoundedCornerShape(16.dp)),
                 )
             }
+        }
+        review.postId?.let { id ->
+            TextAction(
+                stringResource(R.string.moku_see_replies),
+                {
+                    navigator.push(PostScreen(id))
+                },
+                Modifier.offset(x = (-10).dp),
+            )
         }
     }
 }

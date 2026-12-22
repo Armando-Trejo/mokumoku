@@ -14,16 +14,58 @@ service cloud.firestore {
       return value is number && value >= 0 && value <= 5 && (value * 2) == math.floor(value * 2);
     }
 
+    // Comments and posts keep who liked them in 'likedBy'. A person can only add or remove their own uid.
+    function onlyOwnLike() {
+      let before = resource.data.get('likedBy', []).toSet();
+      let after = request.resource.data.get('likedBy', []).toSet();
+      return signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+        && request.resource.data.likedBy is list
+        && request.resource.data.likedBy.size() <= 5000
+        && before.difference(after).union(after.difference(before)).hasOnly([request.auth.uid]);
+    }
+    function validComment() {
+      return request.resource.data.keys().hasOnly(['uid', 'author', 'text', 'createdAt', 'replyTo', 'replyName'])
+        && request.resource.data.uid == request.auth.uid
+        && shortText(request.resource.data.text, 1000)
+        && request.resource.data.text.size() > 0
+        && shortText(request.resource.data.author, 60)
+        && request.resource.data.createdAt is int
+        && optionalText(request.resource.data, 'replyTo', 40)
+        && optionalText(request.resource.data, 'replyName', 60);
+    }
+    // Who was blocked cannot follow or notify the person who blocked them.
+    function notBlockedBy(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid)/blocked/$(request.auth.uid));
+    }
+    function ownHandle(data, uid) {
+      return data.get('handle', '') == ''
+        || get(/databases/$(database)/documents/handles/$(data.handle)).data.uid == uid;
+    }
+
+    // One document per username, so nobody can take somebody else's.
+    match /handles/{handle} {
+      allow read: if true;
+      allow create, update: if signedIn()
+        && handle.matches('^[a-z0-9_.]{3,24}$')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && (resource == null || resource.data.uid == request.auth.uid);
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Public profile. Never holds the email address.
     match /users/{uid} {
       allow read: if true;
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
-          'name', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl',
+          'name', 'nameKey', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl',
           'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt'
         ])
         && shortText(request.resource.data.name, 60)
+        && optionalText(request.resource.data, 'nameKey', 60)
         && optionalText(request.resource.data, 'handle', 30)
+        && ownHandle(request.resource.data, uid)
         && optionalText(request.resource.data, 'bio', 300)
         && optionalText(request.resource.data, 'bannerUrl', 1000)
         && optionalText(request.resource.data, 'avatarUrl', 1000)
@@ -34,6 +76,35 @@ service cloud.firestore {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid) && uid != otherUid
           && request.resource.data.keys().hasOnly(['name', 'since']);
+      }
+
+      // The other side of 'following', written by whoever follows.
+      match /followers/{followerUid} {
+        allow read: if signedIn();
+        allow create, update: if isOwner(followerUid) && uid != followerUid
+          && request.resource.data.keys().hasOnly(['name', 'since'])
+          && shortText(request.resource.data.name, 60)
+          && notBlockedBy(uid);
+        allow delete: if isOwner(followerUid) || isOwner(uid);
+      }
+
+      match /blocked/{otherUid} {
+        allow read, write: if isOwner(uid);
+      }
+
+      // Likes, replies and new followers. The id starts with the sender, who can only write as themselves.
+      match /inbox/{itemId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if signedIn() && request.auth.uid != uid
+          && itemId.matches('^' + request.auth.uid + '_.*')
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.keys().hasOnly(['type', 'from', 'name', 'text', 'postId', 'work', 'createdAt'])
+          && request.resource.data.type in ['follow', 'like', 'reply']
+          && shortText(request.resource.data.name, 60)
+          && optionalText(request.resource.data, 'text', 200)
+          && optionalText(request.resource.data, 'postId', 40)
+          && request.resource.data.createdAt is int
+          && notBlockedBy(uid);
       }
     }
 
@@ -67,14 +138,56 @@ service cloud.firestore {
 
       match /chapters/{chapterNum}/comments/{commentId} {
         allow read: if true;
-        allow create: if signedIn()
-          && request.resource.data.keys().hasOnly(['uid', 'author', 'text', 'createdAt'])
-          && request.resource.data.uid == request.auth.uid
-          && shortText(request.resource.data.text, 1000)
-          && request.resource.data.text.size() > 0
-          && shortText(request.resource.data.author, 60);
+        allow create: if signedIn() && validComment();
+        allow update: if onlyOwnLike();
         allow delete: if signedIn() && resource.data.uid == request.auth.uid;
       }
+    }
+
+    // The community feed: one post per diary entry, with the same id.
+    match /feed/{postId} {
+      allow read: if true;
+      allow create: if signedIn() && validPost() && !('likedBy' in request.resource.data);
+      allow update: if onlyOwnLike() || (signedIn() && validPost()
+        && resource.data.uid == request.auth.uid
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['likedBy']));
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+
+      function validPost() {
+        let data = request.resource.data;
+        return data.uid == request.auth.uid
+          && data.keys().hasOnly(['uid', 'author', 'canonicalId', 'title', 'coverUrl', 'source', 'url', 'day',
+            'rating', 'reread', 'review', 'spoiler', 'panelUrl', 'updatedAt', 'likedBy'])
+          && shortText(data.author, 60)
+          && shortText(data.canonicalId, 200)
+          && shortText(data.title, 300)
+          && optionalText(data, 'coverUrl', 1000)
+          && optionalText(data, 'url', 1000)
+          && optionalText(data, 'panelUrl', 1000)
+          && shortText(data.review, 4000)
+          && validRating(data.rating)
+          && data.spoiler is bool
+          // Nobody can stay on top with a date in the future.
+          && data.updatedAt is int && data.updatedAt < request.time.toMillis() + 3600000;
+      }
+
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if signedIn() && validComment();
+        allow update: if onlyOwnLike();
+        allow delete: if signedIn() && (resource.data.uid == request.auth.uid
+          || get(/databases/$(database)/documents/feed/$(postId)).data.uid == request.auth.uid);
+      }
+    }
+
+    // Only read from the Firebase console.
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['from', 'author', 'path', 'text', 'createdAt'])
+        && request.resource.data.from == request.auth.uid
+        && shortText(request.resource.data.author, 128)
+        && shortText(request.resource.data.path, 300)
+        && shortText(request.resource.data.text, 1000);
     }
 
     match /lists/{listId} {

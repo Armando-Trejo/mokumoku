@@ -52,7 +52,7 @@ class MokuPreferences(
 
     val texture: Preference<Boolean> = preferenceStore.getBoolean("moku_texture", true)
 
-    private val languageCodes: Preference<String> = preferenceStore.getString("moku_languages", "es-la,es,en")
+    private val languageCodes: Preference<String> = preferenceStore.getString("moku_languages", SPANISH)
 
     /** Chapters prepared ahead over Wi-Fi. 0 turns it off. */
     val preloadChapters: Preference<Int> = preferenceStore.getInt("moku_preload_chapters", 3)
@@ -62,6 +62,15 @@ class MokuPreferences(
 
     /** What was checked today: which works have chapters to read in the chosen languages. */
     val readable: Preference<String> = preferenceStore.getString("moku_readable", "")
+
+    /** Works saved before chapters were listed from the first one still had the previous order. */
+    val firstChapterFirst: Preference<Boolean> = preferenceStore.getBoolean("moku_first_chapter_first", false)
+
+    /** The diary also appears in the community feed. */
+    val shareDiary: Preference<Boolean> = preferenceStore.getBoolean("moku_share_diary", true)
+
+    /** Time of the latest notice already seen. */
+    val noticesSeen: Preference<Long> = preferenceStore.getLong("moku_notices_seen", 0)
 
     /** Shows the review sheet when a volume or the whole series ends. */
     val askForReview: Preference<Boolean> = preferenceStore.getBoolean("moku_ask_review", true)
@@ -74,7 +83,12 @@ class MokuPreferences(
     val languagesFlow: Flow<List<MangaLanguage>> = languageCodes.changes().map(::parse)
 
     private fun parse(raw: String) = raw.split(',').mapNotNull(MangaLanguage::fromCode)
-        .ifEmpty { listOf(MangaLanguage.ENGLISH) }
+        .ifEmpty { listOf(MangaLanguage.SPANISH_LATAM, MangaLanguage.SPANISH_SPAIN) }
+
+    /** 1.0 also listed works in English unless told otherwise; whoever never touched the list reads in Spanish now. */
+    fun onlySpanishByDefault() {
+        if (languageCodes.get() == "es-la,es,en") languageCodes.set(SPANISH)
+    }
 
     fun selectMode(value: MokuMode) {
         mode.set(value)
@@ -111,6 +125,7 @@ class MokuPreferences(
     }
 
     private companion object {
+        const val SPANISH = "es-la,es"
         const val READER_WHITE = 0
         const val READER_BLACK = 1
         const val FILTER_DEFAULT = 0
