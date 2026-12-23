@@ -41,6 +41,34 @@ class SourceSetupTest {
         SourceSetup.ownersOf(link) shouldBe "example.org, github.com/someone"
     }
 
+    private fun readme(slot: String) = "# MokuMoku\n\n[Web](https://example.org/web)\n\n## Ampliar catálogo\n\n$slot\n\n## Créditos\n\nhttps://example.org/credits\n"
+
+    @Test
+    fun `the link of the project is read from its place in the README`() {
+        val address = "https://example.org/repo/index.min.json"
+        listOf(
+            address,
+            "Enlace: $address",
+            "[Enlace]($address)",
+            "[$address]($address)",
+            "<$address>",
+            "`$address`",
+            "```\n$address\n```",
+            "<!-- Pega el enlace aquí -->\n$address\nPor el momento no hay enlace.",
+        ).forEach { slot -> SourceSetup.addressesIn(SourceSetup.catalogIn(readme(slot))!!) shouldBe listOf(address) }
+        SourceSetup.addressesIn(SourceSetup.catalogIn(readme(address).replace("\n", "\r\n"))!!) shouldBe listOf(address)
+        SourceSetup.addressesIn(SourceSetup.catalogIn("## ampliar catalogo\n$address")!!) shouldBe listOf(address)
+    }
+
+    @Test
+    fun `without a link in its place there is nothing, whatever other links there are`() {
+        SourceSetup.catalogIn(readme("Por el momento no hay enlace.")) shouldBe null
+        SourceSetup.catalogIn(readme("<!-- Ejemplo: https://example.org/index.pb -->")) shouldBe null
+        SourceSetup.catalogIn(readme("")) shouldBe null
+        SourceSetup.catalogIn("# MokuMoku\n\nhttps://example.org/index.pb") shouldBe null
+        SourceSetup.catalogIn("") shouldBe null
+    }
+
     @Test
     fun `a private address is never shared`() {
         SourceSetup.linkFor(emptyList()) shouldBe null

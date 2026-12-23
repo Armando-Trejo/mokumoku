@@ -318,7 +318,7 @@ fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
             }
             val onAdd = {
                 onDismiss()
-                navigator.push(SourcesScreen())
+                navigator.push(SourcesScreen(startsNow = true, title = manga.title))
             }
             if (list.isEmpty() && better.isUnheard) {
                 MokuPill(
@@ -331,14 +331,14 @@ fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
                 )
             } else if (list.isEmpty()) {
                 MokuPill(
-                    stringResource(R.string.moku_add_source),
+                    stringResource(R.string.moku_expand),
                     onAdd,
                     Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
                     icon = MokuIcons.Plus,
                 )
             } else {
                 MokuRow(
-                    stringResource(R.string.moku_add_source),
+                    stringResource(R.string.moku_expand),
                     icon = MokuIcons.Plus,
                     summary = stringResource(R.string.moku_editions_add),
                     onClick = onAdd,

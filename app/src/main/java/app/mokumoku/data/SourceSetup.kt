@@ -7,6 +7,9 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.awaitSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +28,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.extension.interactor.AddExtensionStore
 import mihon.domain.extension.interactor.GetExtensionStores
+import okhttp3.CacheControl
+import okio.IOException
 import tachiyomi.core.common.util.system.logcat
 import java.net.URI
 import java.net.URLDecoder
@@ -32,7 +37,7 @@ import java.net.URLEncoder
 
 /**
  * From the address of a repository to everything in the reader's languages ready to use, in one step.
- * The address always comes from the person: the app brings none and suggests none.
+ * The app brings no address: it comes from the person, or from the one the project keeps (or not) in its README.
  */
 class SourceSetup(
     private val addStore: AddExtensionStore,
@@ -40,6 +45,7 @@ class SourceSetup(
     private val extensions: ExtensionManager,
     private val sourcePreferences: SourcePreferences,
     private val basePreferences: BasePreferences,
+    private val network: NetworkHelper,
 ) {
     sealed interface State {
         data object Idle : State
@@ -50,6 +56,10 @@ class SourceSetup(
 
         /** It answered, but has nothing new in those languages. */
         data object Nothing : State
+
+        /** The README has no address for now, or it does not work. */
+        data object Unavailable : State
+        data object Offline : State
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
@@ -64,18 +74,34 @@ class SourceSetup(
     /** What a friend needs to get the same sources by touching a link, or null while there is nothing to share. */
     val shareLink = stores.subscribe().map { list -> linkFor(list.map { it.indexUrl }) }
 
+    fun activate(address: String, languages: Set<MangaLanguage>) = start(State.WrongAddress) { run(address, languages) }
+
+    /** «Ampliar catálogo»: nobody has to know what a source is, the project says where they are. */
+    fun expand(languages: Set<MangaLanguage>) = start(State.Unavailable) {
+        val readme = try {
+            withTimeoutOrNull(README_WAIT) {
+                network.client.newCall(GET(README, cache = CacheControl.FORCE_NETWORK)).awaitSuccess().use { it.body.string() }
+            }
+        } catch (e: IOException) {
+            logcat(LogPriority.INFO, e) { "The README did not arrive" }
+            null
+        } ?: return@start State.Offline
+        val address = catalogIn(readme) ?: return@start State.Unavailable
+        run(address, languages).let { if (it is State.WrongAddress) State.Unavailable else it }
+    }
+
     /** Goes on although the page is left. */
-    fun activate(address: String, languages: Set<MangaLanguage>) {
+    private fun start(failure: State, work: suspend () -> State) {
         if (job?.isActive == true) return
         job = scope.launch {
             try {
                 mutableState.value = State.Looking
-                mutableState.value = run(address, languages)
+                mutableState.value = work()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 logcat(LogPriority.WARN, e) { "Could not add the sources" }
-                mutableState.value = State.WrongAddress
+                mutableState.value = failure
             }
         }
     }
@@ -121,9 +147,20 @@ class SourceSetup(
     companion object {
         private const val LIST_WAIT = 10_000L
         private const val INSTALL_WAIT = 90_000L
+        private const val README_WAIT = 15_000L
+        private const val README = "https://raw.githubusercontent.com/Armando-Trejo/mokumoku/main/README.md"
         private const val MAX_SHARED = 5
         private const val SHARE_PAGE = "https://armando-trejo.github.io/mokumoku/f/#"
-        private val ADDRESS = Regex("""https://[^\s"'<>]+""")
+        private val ADDRESS = Regex("""https://[^\s"'<>\[\]()`|]+""")
+        private val COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
+        private val CATALOG = Regex(
+            """^#{1,6}[ \t]*Ampliar cat[aá]logo[ \t]*$(.*?)(?=^#{1,6}[ \t]|\z)""",
+            setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+        )
+
+        /** What is written under the heading «Ampliar catálogo» of the README, if there is a link there. */
+        fun catalogIn(readme: String): String? =
+            CATALOG.find(readme.replace("\r\n", "\n").replace(COMMENT, ""))?.groupValues?.get(1)?.takeIf { addressesIn(it).isNotEmpty() }
 
         fun isWanted(extension: Extension.Available, languages: Set<MangaLanguage>): Boolean =
             !extension.isNsfw &&

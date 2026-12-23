@@ -5,12 +5,11 @@ import eu.kanade.domain.extension.interactor.RefreshExtensionStores
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.extension.model.Extension
-import eu.kanade.tachiyomi.extension.model.LoadResult
 import eu.kanade.tachiyomi.extension.model.findAvailable
 import eu.kanade.tachiyomi.extension.model.isOutdatedComparedTo
-import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import exh.source.BlacklistedSources
 import exh.source.ExhPreferences
+import kotlinx.coroutines.flow.first
 import mihon.domain.extension.model.FetchedExtensions
 import mihon.domain.extension.repository.ExtensionStoreRepository
 import tachiyomi.core.common.util.lang.withIOContext
@@ -62,9 +61,8 @@ internal class ExtensionApi {
         val blacklistEnabled = sourcePreferences.enableSourceBlacklist.get()
         // SY <--
 
-        val installedExtensions = ExtensionLoader.loadExtensions(context)
-            .filterIsInstance<LoadResult.Success>()
-            .map { it.extension }
+        // MOKU: the ones already loaded. Reading them all again, on the main thread, froze the start for seconds
+        val installedExtensions = extensionManager.loadedExtensionsFlow.first()
             // SY -->
             .filterNot { it.isBlacklisted(blacklistEnabled) }
         // SY <--

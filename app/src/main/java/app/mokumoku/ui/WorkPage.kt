@@ -296,12 +296,12 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 if (better.found != null || better.isBusy || better.cameFrom != null) {
                     item("better") { BetterEditionCard(better, manga, hasStarted, isOnlyWay = first == null) }
                 } else if (coverage.missing > 0 && better.hasLooked && !hasStarted && !isLocal && !state.isRefreshingData) {
-                    item("missing") { MissingChapters(state.source.name.substringBefore(" · "), coverage, better, onChangeSource) }
+                    item("missing") { MissingChapters(manga.title, state.source.name.substringBefore(" · "), coverage, better, onChangeSource) }
                 }
                 if (first == null && !state.isRefreshingData && state.hasFailed) {
                     item("failed") { CouldNotLoad(onChangeSource) }
                 } else if (first == null && !state.isRefreshingData && !better.isBusy && better.found?.isEnglishOnly != false && !isLocal) {
-                    item("nolanguage") { NothingInLanguages() }
+                    item("nolanguage") { NothingInLanguages(manga.title) }
                 }
                 item("about") { About(manga) }
                 if (mine != null) {
@@ -566,7 +566,7 @@ private fun CouldNotLoad(onChangeSource: (() -> Unit)?) {
 
 /** The chapters depend on the languages, so the way to change them is where they are missed. */
 @Composable
-private fun NothingInLanguages() {
+private fun NothingInLanguages(title: String) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
         Text(stringResource(R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
@@ -577,8 +577,7 @@ private fun NothingInLanguages() {
             color = colors.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val navigator = LocalNavigator.currentOrThrow
-            MokuPill(stringResource(R.string.moku_add_source), { navigator.push(SourcesScreen()) }, icon = MokuIcons.Plus)
+            ExpandPill(title)
             MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
         }
     }
@@ -587,8 +586,7 @@ private fun NothingInLanguages() {
 
 /** Said before reading: what is missing here, that it was already looked for, and where it may be. */
 @Composable
-private fun MissingChapters(source: String, coverage: Coverage, better: BetterEdition, onSeeOthers: (() -> Unit)?) {
-    val navigator = LocalNavigator.currentOrThrow
+private fun MissingChapters(title: String, source: String, coverage: Coverage, better: BetterEdition, onSeeOthers: (() -> Unit)?) {
     MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
         Text(stringResource(R.string.moku_missing_title), style = MaterialTheme.typography.titleMedium)
         Text(
@@ -615,12 +613,7 @@ private fun MissingChapters(source: String, coverage: Coverage, better: BetterEd
             color = colors.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            MokuPill(
-                stringResource(R.string.moku_add_source),
-                { navigator.push(SourcesScreen()) },
-                icon = MokuIcons.Plus,
-                filled = false,
-            )
+            ExpandPill(title)
             if (better.hasOthers && onSeeOthers != null) {
                 MokuPill(stringResource(R.string.moku_see_others), onSeeOthers, icon = MokuIcons.Swap, filled = false)
             }

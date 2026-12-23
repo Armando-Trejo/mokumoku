@@ -4,13 +4,11 @@ import android.content.Context
 import eu.kanade.domain.extension.interactor.RefreshExtensionStores
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.extension.ExtensionManager
-import eu.kanade.tachiyomi.extension.util.ExtensionLoader
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import mihon.domain.extension.model.ChangedExtensionStore
 import mihon.domain.extension.model.ExtensionStore
@@ -47,16 +45,14 @@ class ExtensionApiTest {
             addSingleton(extensionManager)
             addSingleton(sourcePreferences)
         }
-        // Reading the installed extensions needs the package manager; none are installed here.
-        mockkObject(ExtensionLoader)
-        every { ExtensionLoader.loadExtensions(any()) } returns emptyList()
+        // MOKU: the installed extensions come from the manager; none are installed here.
+        every { extensionManager.loadedExtensionsFlow } returns flowOf(emptyList())
         coEvery { refreshExtensionStores() } returns emptyList()
         coEvery { repository.fetchExtensions(any()) } returns FetchedExtensions()
     }
 
     @AfterEach
     fun tearDown() {
-        unmockkObject(ExtensionLoader)
         Injekt = previousInjekt
     }
 

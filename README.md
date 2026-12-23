@@ -17,10 +17,18 @@
 <h3 align="center">
   <a href="https://github.com/Armando-Trejo/mokumoku/releases/latest">Descargar la app</a> &nbsp;·&nbsp;
   <a href="https://armando-trejo.github.io/mokumoku/">Ver la página</a> &nbsp;·&nbsp;
-  <a href="CHANGELOG.md">Qué hay de nuevo</a>
+  <a href="CHANGELOG.md">Qué&nbsp;hay&nbsp;de&nbsp;nuevo</a>
 </h3>
 
 <p align="center">Busca un manga, léelo en tu idioma y lleva el registro de lo que lees.<br>Gratis, sin anuncios y de código abierto.</p>
+
+## Instalar
+
+1. En tu teléfono, abre [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y descarga el archivo `MokuMoku-….apk`. Si hay varios, elige el de nombre más corto: sirve en todos los teléfonos con Android 8 o posterior.
+2. Ábrelo. Si Android te lo pide, permite instalar apps desde tu navegador. Si Play Protect pregunta, elige «Más detalles» y luego «Instalar de todas formas».
+3. Elige tu idioma y empieza a leer.
+
+Cuando hay una versión nueva, la app te avisa, la descarga y la instala.
 
 ## Qué puedes hacer
 
@@ -66,33 +74,33 @@
 También:
 
 - **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo.
-- **Encuentra aunque escribas mal.** Busca por título, autor, género o formato, con errores de dedo. Solo salen obras con capítulos para leer.
+- **Encuentra aunque escribas mal.** Busca por título, autor, género o formato. Solo salen obras con capítulos para leer.
 - **Lee sin internet.** Descarga capítulos y decide qué se baja con Wi‑Fi y qué con datos móviles.
 - **Decide qué compartes.** Tu biblioteca y tu historial se guardan en tu teléfono. Tú eliges qué se ve en tu perfil.
 
-## Instalar
+## Ampliar catálogo
 
-1. En tu teléfono, abre [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y descarga el archivo `MokuMoku-….apk`.
-2. Ábrelo. Si Android te lo pide, permite instalar apps desde tu navegador. Si Play Protect pregunta, elige «Más detalles» y luego «Instalar de todas formas».
-3. Elige tu idioma y empieza a leer.
+<img src="docs/assets/readme/catalogo.webp" alt="Una persona lee entre estantes llenos hasta el techo" width="100%">
 
-Si hay varios archivos, elige el de nombre más corto: sirve en todos los teléfonos con Android 8 o posterior. Cuando hay una versión nueva, la app te avisa, la descarga y la instala.
+¿No encuentras el título que buscas? Toca **«Ampliar catálogo»** y la app agrega más fuentes en tu idioma: los sitios de donde toma los mangas. El botón está en la bienvenida, en Ajustes y en la búsqueda, cuando un título no aparece.
 
-## ¿Te falta un manga?
+<!--
+  PARA QUIEN ADMINISTRA EL PROYECTO
+  La app toma de aquí el enlace. Para ponerlo o cambiarlo: borra «Por el momento no hay enlace.» en la línea de abajo, pega el enlace en su lugar y guarda.
+  Para quitarlo, vuelve a escribir «Por el momento no hay enlace.». No pongas otros enlaces en esta sección.
+-->
+**Enlace que usa la app:** Por el momento no hay enlace.
 
-Ya puedes leer sin hacer nada más. Para tener más títulos, agrega **fuentes**: los sitios de donde la app los toma.
+> Las fuentes las hacen otras personas, que responden por lo que publican. MokuMoku ya trae incluidos MangaDex y cómics con licencia libre.
 
-1. **Pídelas a un amigo.** En Ajustes → Agregar fuentes, la app escribe el mensaje por ti.
-2. **Toca su enlace.** Se abre MokuMoku con todo puesto.
-3. **Actívalas** con un botón.
-
-¿Ya tienes fuentes? Ahí mismo está «Compartir mis fuentes». Se activan todas las de tu idioma, menos las de adultos.
-
-> **Importante:** las fuentes las hacen otras personas. MokuMoku solo incluye MangaDex y cómics libres, y no recomienda otras: agrega las que conozcas y que tengan permiso para publicar lo que ofrecen.
+## Más información
 
 [Aviso de privacidad](PRIVACIDAD.md) · [Reglas de la comunidad](REGLAS.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
 
-## Compilar
+<details>
+<summary><b>Para quien programa: compilar, Firebase, firma y carpetas</b></summary>
+
+### Compilar
 
 Necesitas JDK 21 y el SDK de Android 37.
 
@@ -102,7 +110,7 @@ Necesitas JDK 21 y el SDK de Android 37.
 
 Los APK quedan en `app/build/outputs/apk/debug/`. Sin configurar Firebase la app compila y funciona igual: todo se guarda en el teléfono.
 
-### Cuentas y parte social
+#### Cuentas y parte social
 
 1. En Firebase, registra una app Android con el paquete `app.mokumoku` y la huella SHA-1 de tu llave.
 2. Guarda el archivo en `app/google-services.json`. Git lo ignora.
@@ -120,7 +128,7 @@ Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebas
 
 **Actualizaciones.** La app busca versiones nuevas si se compila con `-Penable-updater`. El repositorio se define en `AppUpdateChecker.kt`; cada versión se publica con la etiqueta `v1.2.3`.
 
-### Firma
+#### Firma
 
 | Variable | Contenido |
 |---|---|
@@ -128,7 +136,7 @@ Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebas
 | `MOKUMOKU_KEYSTORE_PASSWORD` | Contraseña |
 | `MOKUMOKU_KEY_ALIAS` | Alias, por omisión `mokumoku` |
 
-## Dónde está cada cosa
+### Dónde está cada cosa
 
 | Carpeta | Contenido |
 |---|---|
@@ -140,6 +148,8 @@ Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebas
 
 Los cambios sobre archivos de Komikku van marcados con `// MOKU -->` y `// MOKU <--`.
 
+</details>
+
 ## Créditos y licencia
 
 Construido sobre [Komikku](https://github.com/komikku-app/komikku), que parte de [Mihon](https://github.com/mihonapp/mihon) y [TachiyomiSY](https://github.com/jobobby04/TachiyomiSY). No está afiliado a esos proyectos, a MangaDex ni a sus fuentes de contenido.
@@ -149,5 +159,7 @@ Copyright 2015 Javier Tomás y quienes colaboran en Mihon, TachiyomiSY y Komikku
 Licencia Apache 2.0. El texto completo está en [LICENSE](LICENSE).
 
 Cómics libres incluidos, de [David Revoy](https://www.peppercarrot.com) y sin cambios: «Pepper & Carrot» ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) y «MiniFantasyTheater» ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Cada episodio lleva el crédito de quien lo tradujo.
+
+Manga de las imágenes: ブラックジャックによろしく 佐藤秀峰 (Give My Regards to Black Jack, SHUHO SATO), con sus [condiciones de uso libre](https://densho810.com/free/).
 
 Tipografías Urbanist y Azeret Mono, con licencia SIL Open Font.

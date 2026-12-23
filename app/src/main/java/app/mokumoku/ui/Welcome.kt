@@ -113,8 +113,8 @@ fun WelcomeContent(isFirstTime: Boolean, onDone: () -> Unit) {
                         MangaLanguageChoice()
                     }
                     WelcomePage.SOURCES -> Choice("源", R.string.moku_welcome_sources, R.string.moku_welcome_sources_text) {
-                        SourceSteps()
-                        SourcesChoice()
+                        CatalogPicture(1.5f)
+                        ExpandCatalog()
                     }
                     WelcomePage.ACCOUNT -> Account()
                 }

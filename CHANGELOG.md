@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.11.0
+
+- «Ampliar catálogo»: un solo botón agrega más fuentes en tu idioma, sin pegar enlaces. Está en la bienvenida y en Ajustes. Si por el momento no hay más fuentes disponibles, la app te lo dice.
+- Cuando no encuentras un título, o le faltan capítulos, el mismo botón aparece ahí. Al terminar, vuelves a buscarlo con un toque.
+- La bienvenida va más despacio, para que se alcance a leer, y sus imágenes son de un manga real: Give My Regards to Black Jack, de Shuho Sato.
+- Textos más claros al agregar y compartir fuentes.
+- Corregido: con muchas fuentes, la app se quedaba congelada unos segundos al abrirla.
+
 ## 1.10.0
 
 - Corregido: tu portada, tu foto y los títulos que estabas leyendo ya no desaparecen. Si te falta alguno, ábrelo otra vez.

@@ -36,7 +36,7 @@ Tus búsquedas recientes nunca se envían a tu cuenta; puedes borrarlas en Busca
 
 ## Otros servicios
 
-Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives; las listas de populares, de AniList; las actualizaciones, de GitHub. Como cualquier página, reciben tu dirección IP.
+Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives; las listas de populares, de AniList; las actualizaciones y el enlace de «Ampliar catálogo», de GitHub. Como cualquier página, reciben tu dirección IP.
 
 ## Borrar tus datos
 

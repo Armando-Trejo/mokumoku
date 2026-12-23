@@ -195,7 +195,7 @@ class MokuSettingsScreen : Screen() {
             if (updaterEnabled) UpdateRow()
             LastErrorRow()
             MokuRow(
-                stringResource(R.string.moku_other_sources),
+                stringResource(R.string.moku_expand),
                 icon = MokuIcons.Swap,
                 summary = stringResource(R.string.moku_other_sources_summary),
                 onClick = { navigator.push(SourcesScreen()) },

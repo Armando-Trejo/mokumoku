@@ -2,6 +2,7 @@ package app.mokumoku.ui
 
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -13,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,22 +49,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -86,12 +89,11 @@ import app.mokumoku.theme.halftone
 import app.mokumoku.theme.moku
 import eu.kanade.tachiyomi.R
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 
-/** What the app does, one short scene for each thing. [seconds] leaves time to read once the drawing has ended. */
+/** What the app does, one short scene for each thing. [seconds] leaves time to read once the drawing has ended, before [PACE]. */
 enum class Scene(@param:StringRes val title: Int, @param:StringRes val text: Int, val seconds: Float) {
-    SEARCH(R.string.moku_scene_search, R.string.moku_scene_search_text, 4.8f),
+    SEARCH(R.string.moku_scene_search, R.string.moku_scene_search_text, 5.4f),
     NOTICES(R.string.moku_scene_notices, R.string.moku_scene_notices_text, 4f),
     DIARY(R.string.moku_scene_diary, R.string.moku_scene_diary_text, 5f),
     FRIENDS(R.string.moku_scene_friends, R.string.moku_scene_friends_text, 4.6f),
@@ -100,6 +102,9 @@ enum class Scene(@param:StringRes val title: Int, @param:StringRes val text: Int
 
 /** Seconds since the scene began. Read while drawing, so that nothing is composed again on each frame. */
 private typealias Clock = () -> Float
+
+/** How much slower than written everything plays: the text and the pages have to be read at ease. */
+private const val PACE = 1.7f
 
 private val overshoot = CubicBezierEasing(.2f, 1.4f, .4f, 1f)
 
@@ -124,7 +129,7 @@ fun TourScenes(scene: Scene, isShown: Boolean, onScene: (Scene) -> Unit) {
 
     LaunchedEffect(scene, isShown, isHeld) {
         if (isStill || !isShown || isHeld) return@LaunchedEffect
-        clock.animateTo(1f, tween(((1 - clock.value) * scene.seconds * 1000).toInt(), easing = LinearEasing))
+        clock.animateTo(1f, tween(((1 - clock.value) * scene.seconds * PACE * 1000).toInt(), easing = LinearEasing))
         go(1)
     }
 
@@ -171,11 +176,12 @@ fun TourScenes(scene: Scene, isShown: Boolean, onScene: (Scene) -> Unit) {
             Alignment.Center,
         ) {
             // Drawn for 320 x 300 and enlarged as a picture, whatever the screen or the size of the text.
-            val fit = minOf(constraints.maxWidth / 320f, constraints.maxHeight / 300f)
+            val credit = with(LocalDensity.current) { 26.dp.toPx() }
+            val fit = minOf(constraints.maxWidth / 320f, (constraints.maxHeight - credit * 2) / 300f)
             CompositionLocalProvider(LocalDensity provides Density(fit, 1f)) {
                 AnimatedContent(
                     scene,
-                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) },
+                    transitionSpec = { fadeIn(tween(420)) togetherWith fadeOut(tween(260)) },
                     label = "scene",
                 ) { shown ->
                     val time: Clock = { if (shown == scene) clock.value * shown.seconds else shown.seconds }
@@ -190,6 +196,15 @@ fun TourScenes(scene: Scene, isShown: Boolean, onScene: (Scene) -> Unit) {
                     }
                 }
             }
+            // Its author lets anyone use the manga as long as this is said next to it.
+            Text(
+                "Give My Regards to Black Jack · SHUHO SATO",
+                Modifier.align(Alignment.BottomStart).padding(8.dp).clip(CircleShape).background(colors.surfaceContainerLow)
+                    .padding(horizontal = 8.dp, vertical = 1.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
         // As tall as the longest text, so that the drawing does not change its size between scenes.
         Box(Modifier.padding(horizontal = MokuGutter).padding(bottom = 6.dp)) {
@@ -233,42 +248,44 @@ private fun BoxScope.SearchScene(time: Clock) {
         Icon(MokuIcons.Search, null, Modifier.size(20.dp), colors.onBackground)
         Words(written, 17, FontWeight.Medium)
     }
-    repeat(3) { row ->
+    val chapter = R.string.moku_history_chapter
+    listOf(
+        Triple(R.drawable.moku_tour_cover, "Give My Regards to Black Jack", stringResource(R.string.moku_scene_result)),
+        Triple(R.drawable.moku_tour_page_one, stringResource(chapter, "1"), null),
+        Triple(R.drawable.moku_tour_page_two, stringResource(chapter, "2"), null),
+    ).forEachIndexed { row, (picture, title, facts) ->
         Row(
             Modifier.offset(20.dp, (82 + row * 68).dp).width(280.dp).leave(time, 2.4f).rise(time, 1.45f + row * .12f),
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {
-            Art(Modifier.size(42.dp, 58.dp), Drawing.entries[row], 8.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (row == 0) {
-                    Words("Pepper & Carrot", 17, FontWeight.Bold)
-                    Words(stringResource(R.string.moku_scene_result), 13, color = colors.onSurfaceVariant)
-                } else {
-                    Line(if (row == 1) 130.dp else 100.dp, 10.dp)
-                    Line(70.dp, 7.dp)
-                }
+            Art(picture, Modifier.size(42.dp, 58.dp), 6.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Words(title, 15, FontWeight.Bold)
+                if (facts != null) Words(facts, 13, color = colors.onSurfaceVariant)
             }
         }
     }
-    Touch(time, 2.1f, 110.dp, 111.dp)
-    // The cover opens into its first page, and the page turns.
-    val first = time
-    Box(Modifier.offset(70.dp, 12.dp).size(180.dp, 276.dp).clip(RoundedCornerShape(10.dp)).clipToBounds()) {
-        repeat(2) { page ->
-            Page(
-                Modifier.fillMaxSize().graphicsLayer {
-                    val open = first.part(2.4f, 2.9f)
-                    if (page == 0) {
-                        alpha = if (open > 0) 1f else 0f
-                        scaleX = between(.23f, 1f, open)
-                        scaleY = between(.21f, 1f, open)
-                        transformOrigin = TransformOrigin(0f, .36f)
-                    } else {
-                        translationX = -(1 - first.part(3.3f, 3.75f)) * size.width * 1.02f
-                    }
-                },
-                isOther = page == 1,
+    Touch(time, 2.1f, 90.dp, 179.dp)
+    // The chapter opens into its first page, and the page turns to the right, as manga is read.
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.offset(70.dp, 12.dp).size(180.dp, 276.dp)) {
+        Art(
+            R.drawable.moku_tour_page_one,
+            Modifier.fillMaxSize().graphicsLayer {
+                val open = time.part(2.4f, 2.9f)
+                alpha = if (open > 0) 1f else 0f
+                scaleX = between(.23f, 1f, open)
+                scaleY = between(.21f, 1f, open)
+                transformOrigin = TransformOrigin(-.362f, .633f)
+            },
+            10.dp,
+        )
+        Box(Modifier.fillMaxSize().clip(shape)) {
+            Art(
+                R.drawable.moku_tour_page_two,
+                Modifier.fillMaxSize().graphicsLayer { translationX = -(1 - time.part(3.6f, 4.05f)) * size.width * 1.02f },
+                10.dp,
             )
         }
     }
@@ -281,7 +298,7 @@ private fun BoxScope.NoticesScene(time: Clock) {
     Box(
         Modifier.offset(100.dp, 78.dp).graphicsLayer { translationY = between(0f, 26.dp.toPx(), time.part(1.2f, 1.7f)) },
     ) {
-        Art(Modifier.size(120.dp, 168.dp), Drawing.EYE, 14.dp)
+        Art(R.drawable.moku_tour_cover, Modifier.size(120.dp, 168.dp), 14.dp)
         Box(
             Modifier.offset(88.dp, 134.dp).size(46.dp).clip(CircleShape).background(colors.primary),
             Alignment.Center,
@@ -305,20 +322,20 @@ private fun BoxScope.NoticesScene(time: Clock) {
             alpha = time.part(1.5f, 1.65f)
             translationY = (down - 1) * 90.dp.toPx()
         }.card(20.dp).padding(12.dp),
-        Arrangement.spacedBy(12.dp),
+        Arrangement.spacedBy(9.dp),
         Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A0A0A)), Alignment.Center) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A0A0A)), Alignment.Center) {
             MokuMark(15.dp, color = Color(0xFFFAF9F6))
         }
         Column(Modifier.weight(1f)) {
             Words(stringResource(R.string.moku_scene_notice), 16, FontWeight.Bold)
-            Words(stringResource(R.string.moku_scene_notice_text), 13, color = colors.onSurfaceVariant)
+            Words("Give My Regards to Black Jack", 12, color = colors.onSurfaceVariant)
         }
         Icon(
             MokuIcons.Bell,
             null,
-            Modifier.size(24.dp).graphicsLayer {
+            Modifier.size(20.dp).graphicsLayer {
                 transformOrigin = TransformOrigin(.5f, .1f)
                 val swing = ((time() - 1.9f) / 1.1f).coerceIn(0f, 1f)
                 rotationZ = sin(swing * 6 * PI.toFloat()) * 22f * (1 - swing)
@@ -331,17 +348,19 @@ private fun BoxScope.NoticesScene(time: Clock) {
 /** A panel leaves its page and becomes the picture of a review, with its stars. */
 @Composable
 private fun BoxScope.DiaryScene(time: Clock) {
-    Page(
+    Art(
+        R.drawable.moku_tour_page_three,
         Modifier.offset(70.dp, 12.dp).size(180.dp, 276.dp).graphicsLayer {
             alpha = 1 - time.part(1.45f, 1.8f)
             translationY = time.part(1.45f, 1.9f) * 40.dp.toPx()
         },
+        10.dp,
     )
     Column(
-        Modifier.offset(24.dp, 22.dp).size(272.dp, 256.dp).graphicsLayer {
+        Modifier.offset(24.dp, 6.dp).size(272.dp, 288.dp).graphicsLayer {
             alpha = time.part(1.45f, 1.8f)
             translationY = (1 - time.part(1.45f, 1.9f)) * 50.dp.toPx()
-        }.card(22.dp).padding(start = 16.dp, end = 16.dp, top = 150.dp),
+        }.card(22.dp).padding(start = 16.dp, end = 16.dp, top = 188.dp),
         Arrangement.spacedBy(9.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -368,44 +387,57 @@ private fun BoxScope.DiaryScene(time: Clock) {
     }
     // From its place in the page to its place in the card.
     val ink = colors.primary
+    val paper = colors.onPrimary
     Box(
         Modifier.offset(70.dp, 12.dp).graphicsLayer {
             val go = time.part(1.2f, 1.75f)
             alpha = if (time() > 1.05f) 1f else 0f
-            translationX = between(8.dp.toPx(), (-34).dp.toPx(), go)
-            translationY = between(176.dp.toPx(), 22.dp.toPx(), go)
+            translationX = between(17.2.dp.toPx(), (-30).dp.toPx(), go)
+            translationY = between(0f, 8.dp.toPx(), go)
             transformOrigin = TransformOrigin(0f, 0f)
-            scaleX = between(164f / 248f, 1f, go)
-            scaleY = between(92f / 116f, 1f, go)
+            scaleX = between(145.5f / 240f, 1f, go)
+            scaleY = between(96.4f / 159f, 1f, go)
         },
-    ) { Art(Modifier.size(248.dp, 116.dp), Drawing.EYE, 12.dp) }
+    ) { Art(R.drawable.moku_tour_panel, Modifier.size(240.dp, 159.dp), 12.dp) }
     Canvas(Modifier.fillMaxSize()) {
         val close = time.part(.3f, .95f)
         val gone = time.part(1.1f, 1.3f)
         if (gone == 1f) return@Canvas
-        val from = Offset(between(58f, 74f, close).dp.toPx(), between(2f, 184f, close).dp.toPx())
-        val to = Offset(between(262f, 246f, close).dp.toPx(), between(298f, 284f, close).dp.toPx())
-        corners(from, to, ink.copy(alpha = 1 - gone))
+        val from = Offset(between(66f, 84.2f, close).dp.toPx(), between(4f, 9f, close).dp.toPx())
+        val to = Offset(between(254f, 235.7f, close).dp.toPx(), between(296f, 111.4f, close).dp.toPx())
+        // The rest of the page goes dark, as when cropping, and the marks are seen on the white of the paper.
+        clipRect(from.x, from.y, to.x, to.y, ClipOp.Difference) {
+            drawRoundRect(
+                Color.Black.copy(alpha = .5f * close * (1 - gone)),
+                Offset(70.dp.toPx(), 12.dp.toPx()),
+                Size(180.dp.toPx(), 276.dp.toPx()),
+                CornerRadius(10.dp.toPx()),
+            )
+        }
+        corners(from, to, paper.copy(alpha = 1 - gone), 9.dp.toPx())
+        corners(from, to, ink.copy(alpha = 1 - gone), 5.dp.toPx())
     }
 }
 
 /** Who reads along, how far they are, and the comments that wait until the chapter ends. */
 @Composable
 private fun BoxScope.FriendsScene(time: Clock) {
-    val names = listOf("Ana", "Leo", stringResource(R.string.moku_scene_you))
+    val people = listOf(
+        "Ana" to R.drawable.moku_tour_ana,
+        "Leo" to R.drawable.moku_tour_leo,
+        stringResource(R.string.moku_scene_you) to R.drawable.moku_tour_you,
+    )
     Column(
         Modifier.offset(20.dp, 18.dp).width(280.dp).card(20.dp).padding(14.dp),
         Arrangement.spacedBy(11.dp),
     ) {
         Words(stringResource(R.string.moku_scene_group), 13, color = colors.onSurfaceVariant)
-        names.forEachIndexed { index, name ->
+        people.forEachIndexed { index, (name, face) ->
             val ink = colors.primary
-            val track = colors.outline
+            // The outline is as dark as the ink in the light themes, and the bars looked full.
+            val track = colors.primary.copy(alpha = .16f)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(28.dp).clip(CircleShape).background(if (index == 2) colors.primary else colors.onBackground),
-                    Alignment.Center,
-                ) { Words(name.take(1), 14, FontWeight.Bold, if (index == 2) colors.onPrimary else colors.background) }
+                Art(face, Modifier.size(30.dp), 15.dp)
                 Words(name, 15, FontWeight.SemiBold, modifier = Modifier.width(36.dp))
                 Box(
                     Modifier.weight(1f).height(8.dp).clip(CircleShape).drawBehind {
@@ -422,18 +454,18 @@ private fun BoxScope.FriendsScene(time: Clock) {
         }
     }
     Column(
-        Modifier.offset(20.dp, 186.dp).size(280.dp, 92.dp).graphicsLayer { alpha = 1 - time.part(2f, 2.2f) }.card(20.dp),
+        Modifier.offset(20.dp, 198.dp).size(280.dp, 88.dp).graphicsLayer { alpha = 1 - time.part(2f, 2.2f) }.card(20.dp),
         Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         Alignment.CenterHorizontally,
     ) {
         Icon(MokuIcons.Lock, null, Modifier.size(24.dp), colors.onBackground)
         Words(stringResource(R.string.moku_scene_locked), 14, FontWeight.SemiBold)
     }
-    Bubble(time, 2.15f, stringResource(R.string.moku_scene_comment_one), Modifier.offset(20.dp, 186.dp), isMine = false)
-    Bubble(time, 2.6f, stringResource(R.string.moku_scene_comment_two), Modifier.align(Alignment.TopEnd).offset((-20).dp, 236.dp), isMine = true)
+    Bubble(time, 2.15f, stringResource(R.string.moku_scene_comment_one), Modifier.offset(20.dp, 198.dp), isMine = false)
+    Bubble(time, 2.6f, stringResource(R.string.moku_scene_comment_two), Modifier.align(Alignment.TopEnd).offset((-20).dp, 246.dp), isMine = true)
 }
 
-/** Three advantages, each with its mark. */
+/** A city to read in, and three advantages, each with its mark. */
 @Composable
 private fun BoxScope.FreeScene(time: Clock) {
     val lines = listOf(
@@ -441,6 +473,7 @@ private fun BoxScope.FreeScene(time: Clock) {
         MokuIcons.Flag to R.string.moku_scene_no_ads,
         MokuIcons.Download to R.string.moku_scene_offline,
     )
+    Art(R.drawable.moku_tour_city, Modifier.offset(20.dp, 12.dp).size(280.dp, 108.dp).rise(time, 0f), 18.dp)
     lines.forEachIndexed { index, (icon, text) -> Advantage(time, .2f + index * .65f, index, icon, stringResource(text)) }
 }
 
@@ -449,13 +482,13 @@ private fun Advantage(time: Clock, from: Float, index: Int, icon: ImageVector, t
     val ink = colors.primary
     val onInk = colors.onPrimary
     Row(
-        Modifier.offset(20.dp, (30 + index * 84).dp).size(280.dp, 72.dp).rise(time, from).card(22.dp).padding(horizontal = 16.dp),
+        Modifier.offset(20.dp, (130 + index * 55).dp).size(280.dp, 48.dp).rise(time, from).card(16.dp).padding(horizontal = 14.dp),
         Arrangement.spacedBy(14.dp),
         Alignment.CenterVertically,
     ) {
-        Icon(icon, null, Modifier.size(28.dp), colors.onBackground)
-        Words(text, 19, FontWeight.Bold, modifier = Modifier.weight(1f))
-        Canvas(Modifier.size(34.dp)) {
+        Icon(icon, null, Modifier.size(22.dp), colors.onBackground)
+        Words(text, 17, FontWeight.Bold, modifier = Modifier.weight(1f))
+        Canvas(Modifier.size(28.dp)) {
             val round = time.part(from + .25f, from + .6f, isElastic = true)
             drawCircle(ink, size.minDimension / 2 * round)
             val drawn = time.part(from + .5f, from + .8f)
@@ -485,9 +518,6 @@ private fun Words(text: String, size: Int, weight: FontWeight = FontWeight.Mediu
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
-
-@Composable
-private fun Line(width: Dp, height: Dp) = Spacer(Modifier.size(width, height).clip(CircleShape).background(colors.outline))
 
 @Composable
 private fun Modifier.card(radius: Dp): Modifier {
@@ -529,149 +559,18 @@ private fun Bubble(time: Clock, from: Float, text: String, modifier: Modifier, i
     ) { Words(text, 15, FontWeight.SemiBold, if (isMine) colors.onPrimary else colors.onBackground) }
 }
 
-/** A page of manga: two panels over a wide one. Always black on white, as on paper. */
+/** Pages of a real manga, "Give My Regards to Black Jack" by Shuho Sato, who lets anyone use them with this credit. */
 @Composable
-private fun Page(modifier: Modifier, isOther: Boolean = false) = Box(modifier.background(Color.White, RoundedCornerShape(10.dp))) {
-    val drawings = if (isOther) listOf(Drawing.RUSH, Drawing.EYE, Drawing.HILLS) else listOf(Drawing.HILLS, Drawing.RUSH, Drawing.EYE)
-    Art(Modifier.offset(8.dp, 8.dp).size(if (isOther) 72.dp else 164.dp, if (isOther) 160.dp else 76.dp), drawings[0], 0.dp)
-    if (isOther) {
-        Art(Modifier.offset(86.dp, 8.dp).size(86.dp, 76.dp), drawings[1], 0.dp)
-        Art(Modifier.offset(86.dp, 92.dp).size(86.dp, 76.dp), drawings[0], 0.dp)
-    } else {
-        Art(Modifier.offset(8.dp, 92.dp).size(164.dp, 76.dp), drawings[1], 0.dp)
-    }
-    Art(Modifier.offset(8.dp, 176.dp).size(164.dp, 92.dp), drawings[2], 0.dp)
-}
-
-private enum class Drawing { HILLS, RUSH, EYE }
-
-private val pen = Color(0xFF0A0A0A)
-
-/** Small ink drawings, made here so that they weigh nothing and belong to nobody else. */
-@Composable
-private fun Art(modifier: Modifier, drawing: Drawing, radius: Dp) = Canvas(modifier.clip(RoundedCornerShape(radius)).background(Color.White)) {
-    when (drawing) {
-        Drawing.HILLS -> hills()
-        Drawing.RUSH -> rush()
-        Drawing.EYE -> eye()
-    }
-    drawRoundRect(pen, cornerRadius = CornerRadius(radius.toPx()), style = Stroke(3.dp.toPx()))
-}
-
-/** Dots that shrink towards the top. */
-private fun DrawScope.tone(from: Float, to: Float, largest: Float = .5f) {
-    val cell = 5.dp.toPx()
-    var row = 0
-    var y = from
-    while (y < to) {
-        val radius = cell * largest * ((y - from) / (to - from)).coerceIn(.12f, 1f)
-        var x = if (row % 2 == 0) 0f else cell / 2
-        while (x < size.width + cell) {
-            drawCircle(pen, radius, Offset(x, y))
-            x += cell
-        }
-        y += cell * .87f
-        row++
-    }
-}
-
-private fun DrawScope.hills() {
-    tone(0f, size.height * .8f, .42f)
-    drawCircle(Color.White, size.minDimension * .26f, Offset(size.width * .7f, size.height * .36f))
-    drawCircle(pen, size.minDimension * .26f, Offset(size.width * .7f, size.height * .36f), style = Stroke(1.6.dp.toPx()))
-    drawPath(
-        Path().apply {
-            moveTo(0f, size.height * .78f)
-            lineTo(size.width * .3f, size.height * .42f)
-            lineTo(size.width * .5f, size.height * .72f)
-            lineTo(size.width * .66f, size.height * .58f)
-            lineTo(size.width, size.height * .86f)
-            lineTo(size.width, size.height)
-            lineTo(0f, size.height)
-            close()
-        },
-        pen,
-    )
-}
-
-/** Speed lines around what is said. */
-private fun DrawScope.rush() {
-    val center = Offset(size.width * .5f, size.height * .5f)
-    val far = size.width + size.height
-    repeat(46) { index ->
-        val angle = index / 46f * 2 * PI.toFloat()
-        val open = .02f + .022f * ((index * 7) % 5) / 4
-        val near = .62f + .16f * ((index * 5) % 7) / 6
-        val start = Offset(center.x + cos(angle) * size.width * near / 2, center.y + sin(angle) * size.height * near / 2)
-        drawPath(
-            Path().apply {
-                moveTo(start.x, start.y)
-                lineTo(center.x + cos(angle - open) * far, center.y + sin(angle - open) * far)
-                lineTo(center.x + cos(angle + open) * far, center.y + sin(angle + open) * far)
-                close()
-            },
-            pen,
-        )
-    }
-    val tall = size.minDimension * .34f
-    val wide = tall * .2f
-    listOf(-.16f, .16f).forEach {
-        val x = center.x + it * tall
-        drawPath(
-            Path().apply {
-                moveTo(x - wide * .7f, center.y - tall * .6f)
-                lineTo(x + wide * .7f, center.y - tall * .6f)
-                lineTo(x + wide * .3f, center.y + tall * .2f)
-                lineTo(x - wide * .3f, center.y + tall * .2f)
-                close()
-            },
-            pen,
-        )
-        drawCircle(pen, wide * .5f, Offset(x, center.y + tall * .5f))
-    }
-}
-
-/** A gaze, close up. */
-private fun DrawScope.eye() {
-    tone(size.height * .5f, size.height, .4f)
-    val center = Offset(size.width * .5f, size.height * .54f)
-    val w = minOf(size.width * .44f, size.height * .62f)
-    val h = w * .62f
-    val lid = Path().apply {
-        moveTo(center.x - w, center.y + h * .1f)
-        quadraticTo(center.x - w * .2f, center.y - h * 1.15f, center.x + w, center.y - h * .1f)
-        quadraticTo(center.x + w * .1f, center.y + h * 1.25f, center.x - w, center.y + h * .1f)
-        close()
-    }
-    drawPath(lid, Color.White)
-    drawPath(lid, pen, style = Stroke(1.6.dp.toPx()))
-    drawCircle(pen, h * .56f, center)
-    drawCircle(Color.White, h * .2f, center + Offset(-h * .18f, -h * .22f))
-    drawCircle(Color.White, h * .09f, center + Offset(h * .2f, h * .2f))
-    drawPath(
-        Path().apply {
-            moveTo(center.x - w * 1.08f, center.y + h * .12f)
-            quadraticTo(center.x - w * .2f, center.y - h * 1.5f, center.x + w * 1.12f, center.y - h * .2f)
-            quadraticTo(center.x - w * .1f, center.y - h * .95f, center.x - w * 1.08f, center.y + h * .12f)
-            close()
-        },
-        pen,
-    )
-    drawPath(
-        Path().apply {
-            moveTo(center.x - w * .95f, center.y - h * 1.05f)
-            quadraticTo(center.x, center.y - h * 1.75f, center.x + w, center.y - h * 1.02f)
-            quadraticTo(center.x, center.y - h * 1.42f, center.x - w * .95f, center.y - h * 1.05f)
-            close()
-        },
-        pen,
-    )
-}
+private fun Art(@DrawableRes picture: Int, modifier: Modifier, radius: Dp) = Image(
+    painterResource(picture),
+    null,
+    modifier.clip(RoundedCornerShape(radius)).background(Color.White).border(1.2.dp, Color(0xFF0A0A0A), RoundedCornerShape(radius)),
+    contentScale = ContentScale.Crop,
+)
 
 /** The four corners of what is being cut. */
-private fun DrawScope.corners(from: Offset, to: Offset, color: Color) {
+private fun DrawScope.corners(from: Offset, to: Offset, color: Color, stroke: Float) {
     val arm = 20.dp.toPx()
-    val stroke = 5.dp.toPx()
     listOf(from.x to 1, to.x to -1).forEach { (x, right) ->
         listOf(from.y to 1, to.y to -1).forEach { (y, down) ->
             drawLine(color, Offset(x, y), Offset(x + arm * right, y), stroke, StrokeCap.Round)
