@@ -1,5 +1,6 @@
 package app.mokumoku.source
 
+import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Editions
 import app.mokumoku.data.TitleIndex
@@ -34,6 +35,7 @@ class SourceSwitcher(
     private val migrateManga: MigrateMangaUseCase,
     private val titles: TitleIndex,
     private val finder: EditionFinder,
+    private val preferences: MokuPreferences,
 ) {
     data class Target(val mangaId: Long, val chapterId: Long, val sourceName: String)
 
@@ -45,6 +47,7 @@ class SourceSwitcher(
         for (source in candidates(manga)) {
             val found = withTimeoutOrNull(SOURCE_TIMEOUT) { attempt(source, manga, chapter, names) } ?: continue
             val (target, targetChapter) = found
+            preferences.carryTraceless(manga, target)
             if (manga.favorite) {
                 migrateManga(manga, target, replace = true, presetFlags = FLAGS)
             }

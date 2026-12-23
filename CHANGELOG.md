@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.9.0
+
+- Historial de lectura: está en tu perfil y en Ajustes. Mira qué has leído por día, quita una obra o bórralo todo. Tu biblioteca, los capítulos marcados como leídos y tu diario se quedan.
+- Quita una obra de «Continuar» desde el mismo inicio, con el botón junto a «Guardar».
+- «Leer sin dejar rastro»: para lo que solo quieres revisar. Esa obra no entra en tu historial, inicio, números ni grupos, pero la app recuerda dónde te quedaste.
+- «Qué se ve en mi perfil»: muestra u oculta tus favoritos, tu diario con tus reseñas y tus lecturas en Comunidad.
+- Entradas del diario «Solo para mí»: las ves tú y nadie más, ni en tu perfil, ni en Comunidad, ni entre las reseñas.
+
 ## 1.8.1
 
 - Tus idiomas se respetan en todas partes: las fuentes que mezclan muchos idiomas ya solo muestran los capítulos en los que tú elegiste, y una edición en otro idioma ya no gana por tener más capítulos.

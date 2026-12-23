@@ -38,14 +38,14 @@ WHERE C.manga_id = :mangaId AND C.url = :chapterUrl AND C._id = H.chapter_id;
 resetHistoryByIds:
 -- KMK <--
 UPDATE history
-SET last_read = 0
+SET last_read = 0, time_read = 0 -- MOKU: what is erased is not in the hours either
 -- KMK -->
 WHERE _id IN :historyIds;
 
 resetHistoryByMangaIds:
 -- KMK <--
 UPDATE history
-SET last_read = 0
+SET last_read = 0, time_read = 0 -- MOKU: what is erased is not in the hours either
 WHERE _id IN (
     SELECT H._id
     FROM mangas M

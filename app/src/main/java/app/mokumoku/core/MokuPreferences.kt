@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
+import tachiyomi.domain.manga.model.Manga
 
 /** Languages a person can read manga in. [code] is the one MangaDex uses. */
 enum class MangaLanguage(val code: String, val short: String, @StringRes val label: Int) {
@@ -187,6 +188,24 @@ class MokuPreferences(
 
     /** Shows the review sheet when a volume or the whole series ends. */
     val askForReview: Preference<Boolean> = preferenceStore.getBoolean("moku_ask_review", true)
+
+    /** Works that are read without leaving a trace, as "source:url". */
+    val traceless: Preference<Set<String>> = preferenceStore.getStringSet("moku_traceless", emptySet())
+
+    fun isTraceless(manga: Manga) = manga.traceKey in traceless.get()
+
+    fun setTraceless(manga: Manga, isTraceless: Boolean) =
+        traceless.set(if (isTraceless) traceless.get() + manga.traceKey else traceless.get() - manga.traceKey)
+
+    /** The same work from another source is still the same secret. */
+    fun carryTraceless(from: Manga, to: Manga) {
+        if (isTraceless(from)) setTraceless(to, true)
+    }
+
+    private val Manga.traceKey get() = "$source:$url"
+
+    /** Chapters were taken out of the count, and the account may still have the old number. */
+    val countLowered: Preference<Boolean> = preferenceStore.getBoolean("moku_count_lowered", false)
 
     /** Highest priority first, never empty. */
     var languages: List<MangaLanguage>

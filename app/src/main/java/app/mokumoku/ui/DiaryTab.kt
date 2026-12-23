@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -185,15 +186,20 @@ fun DiaryRow(entry: DiaryEntry, modifier: Modifier = Modifier, hideSpoiler: Bool
         Cover(entry.work.coverUrl, entry.work.title, Modifier.width(66.dp), 12.dp)
         Column(Modifier.weight(1f)) {
             Text(entry.work.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(
+            FlowRow(
                 Modifier.padding(top = 5.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 if (entry.rating > 0) Stars(entry.rating)
                 if (entry.reread) {
                     Icon(MokuIcons.Reread, null, Modifier.size(15.dp))
                     Tag(stringResource(R.string.moku_reread))
+                }
+                if (entry.hidden) {
+                    Icon(MokuIcons.Lock, null, Modifier.size(15.dp))
+                    Tag(stringResource(R.string.moku_only_me))
                 }
             }
             if (entry.review.isNotBlank()) {

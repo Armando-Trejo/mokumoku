@@ -104,6 +104,7 @@ fun EntrySheet(
     var rating by rememberSaveable { mutableDoubleStateOf(entry?.rating ?: 0.0) }
     var reread by rememberSaveable { mutableStateOf(entry?.reread ?: startsAsReread) }
     var spoiler by rememberSaveable { mutableStateOf(entry?.spoiler ?: false) }
+    var hidden by rememberSaveable { mutableStateOf(entry?.hidden ?: false) }
     var review by rememberSaveable { mutableStateOf(entry?.review.orEmpty()) }
     var day by rememberSaveable { mutableLongStateOf(entry?.day ?: today) }
     var panelId by rememberSaveable { mutableStateOf(entry?.panelId) }
@@ -130,7 +131,8 @@ fun EntrySheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MokuChip(stringResource(R.string.moku_reread), reread, { reread = !reread }, icon = MokuIcons.Reread)
-            MokuChip(stringResource(R.string.moku_has_spoiler), spoiler, { spoiler = !spoiler }, icon = MokuIcons.Lock)
+            MokuChip(stringResource(R.string.moku_has_spoiler), spoiler, { spoiler = !spoiler }, icon = MokuIcons.Flag)
+            MokuChip(stringResource(R.string.moku_only_me), hidden, { hidden = !hidden }, icon = MokuIcons.Lock)
         }
         Spacer(Modifier.height(14.dp))
         MokuTextField(
@@ -206,6 +208,7 @@ fun EntrySheet(
                         rating = rating,
                         reread = reread,
                         spoiler = spoiler,
+                        hidden = hidden,
                         review = review.trim(),
                         panelId = panel?.id,
                         panelUrl = panel?.url,

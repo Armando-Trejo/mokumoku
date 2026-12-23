@@ -136,7 +136,10 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
                         items += HeroItem(manga, next.id, next.chapterNumber)
                     }
                     mutableState.update { it.copy(continuing = items) }
-                    val last = recent.firstOrNull()?.let { getManga.await(it.first) } ?: return@collectLatest
+                    val last = recent.firstOrNull()?.let { getManga.await(it.first) }
+                    // It names the last work: once that one leaves the history, nothing here may still say it.
+                    if (state.value.because?.first != last?.title) mutableState.update { it.copy(because = null) }
+                    if (last == null) return@collectLatest
                     val similar = runCatching { discovery.similarTo(last, except = state.value.saved) }.getOrNull().orEmpty()
                     if (similar.size >= MIN_SIMILAR) mutableState.update { it.copy(because = last.title to similar) }
                 }

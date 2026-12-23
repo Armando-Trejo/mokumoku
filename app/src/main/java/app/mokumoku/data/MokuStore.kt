@@ -196,7 +196,9 @@ class MokuStore(context: Application, private val json: Json) {
         _panels.update { all -> all.map { it.copy(url = null) } }
         _diary.update { all -> all.map { it.copy(panelUrl = null) } }
         _lists.update { all -> all.map { it.copy(ownerUid = "") } }
-        _profile.update { it.copy(ownerUid = null, handle = "", bannerUrl = null, isPrivate = false) }
+        _profile.update {
+            it.copy(ownerUid = null, handle = "", bannerUrl = null, isPrivate = false, hidesFavorites = false, hidesDiary = false)
+        }
     }
 
     fun registerReadingDay(today: Long = LocalDate.now().toEpochDay()) = _profile.update { current ->
@@ -206,6 +208,14 @@ class MokuStore(context: Application, private val json: Json) {
             bestStreak = maxOf(current.bestStreak, streak),
             chaptersRead = current.chaptersRead + 1,
             lastReadDay = today,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    /** Takes [count] chapters out of the number read, or all of them. The days of the streak stay. */
+    fun forgetChapters(count: Int?) = _profile.update { current ->
+        current.copy(
+            chaptersRead = if (count == null) 0 else (current.chaptersRead - count).coerceAtLeast(0),
             updatedAt = System.currentTimeMillis(),
         )
     }

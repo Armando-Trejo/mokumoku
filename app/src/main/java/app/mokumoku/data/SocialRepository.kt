@@ -121,18 +121,30 @@ class SocialRepository(
                 streak = if (goesOn) remote.streak else local.streak,
                 lastReadDay = if (goesOn) sentOn else local.lastReadDay,
                 bestStreak = maxOf(local.bestStreak, remote?.bestStreak ?: 0),
-                chaptersRead = maxOf(local.chaptersRead, remote?.chaptersRead ?: 0),
+                chaptersRead = mergedCount(
+                    local.chaptersRead,
+                    remote?.chaptersRead,
+                    isFirstTime = firstTime,
+                    remoteWins = remoteWins,
+                    wasLowered = preferences.countLowered.get(),
+                ),
                 // The account decides: another device must not make public what was hidden from this one.
                 isPrivate = remote?.isPrivate ?: local.isPrivate,
+                hidesFavorites = if (remoteWins) remote.hidesFavorites else local.hidesFavorites,
+                hidesDiary = if (remoteWins) remote.hidesDiary else local.hidesDiary,
                 updatedAt = maxOf(local.updatedAt, remote?.updatedAt ?: now),
             )
         }
+        preferences.countLowered.set(false)
         attempt("photo") { syncAvatar(uid, remote, isFirstTime = firstTime, isFull = isFull) }
         attempt("covers") { syncCovers(uid, remote, isFull = isFull) }
+        // With a margin for clocks that do not agree.
+        val since = if (isFull) 0 else lastSync - HOUR
         val diary = cloud.query("diary/$uid/logs", Source.SERVER) {
-            // With a margin for clocks that do not agree.
-            if (isFull) it else it.whereGreaterThan("updatedAt", lastSync - HOUR)
-        }.mapNotNull { it.toDiaryEntry() }
+            if (isFull) it else it.whereGreaterThan("updatedAt", since)
+        }.mapNotNull { it.toDiaryEntry() } +
+            cloud.query("users/$uid/private", Source.SERVER) { it.whereGreaterThan("loggedAt", since) }
+                .mapNotNull { log -> log.toDiaryEntry()?.let { it.copy(id = it.id.removePrefix(LOG)) } }
         if (isFull || !isRecent(lastSync, DAY)) {
             val lists = cloud.query("lists", Source.SERVER) { it.whereEqualTo("ownerUid", uid) }.mapNotNull { it.toMokuList() }
             val following = cloud.query("users/$uid/following", Source.SERVER).map { it.toFriend() }
@@ -165,15 +177,18 @@ class SocialRepository(
         // Chosen without an account, and meanwhile somebody else took it.
         if (handle.isNotBlank() && claimHandle(handle) == HandleResult.Taken) store.updateProfile { it.copy(handle = "") }
         val entries = remoteDiary.associateBy { it.id }
-        store.diary.value.filter { (entries[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushEntry)
+        store.diary.value.filter { (entries[it.id]?.updatedAt ?: 0) < it.updatedAt }
+            .forEach { pushEntry(it, wasKept = entries[it.id]?.hidden == true) }
         val lists = remoteLists.associateBy { it.id }
         store.lists.value.filter { (lists[it.id]?.updatedAt ?: 0) < it.updatedAt }.forEach(::pushList)
     }
 
     private suspend fun remoteProfile(uid: String): MokuProfile? {
         val visible = cloud.read("users/$uid")?.toProfile() ?: return null
-        if (!visible.isPrivate) return visible
-        return cloud.read("users/$uid/private/profile")?.toProfile()?.copy(isPrivate = true) ?: visible
+        // Only there while something is kept out of sight.
+        val whole = cloud.read("users/$uid/private/profile")?.toProfile() ?: return visible
+        if (visible.isPrivate || whole.updatedAt >= visible.updatedAt) return whole.copy(isPrivate = visible.isPrivate)
+        return visible.copy(hidesFavorites = whole.hidesFavorites, hidesDiary = whole.hidesDiary)
     }
 
     enum class HandleResult { Saved, Taken, Offline }
@@ -235,12 +250,44 @@ class SocialRepository(
             "updatedAt" to profile.updatedAt,
             "isPrivate" to profile.isPrivate,
         )
-        if (profile.isPrivate) {
-            cloud.write("users/$id/private/profile", whole)
-            cloud.write("users/$id", whole.filterKeys { it in PRIVATE_FIELDS })
-        } else {
-            cloud.write("users/$id", whole)
+        if (profile.hasPrivateCopy) {
+            val choices = mapOf("hidesFavorites" to profile.hidesFavorites, "hidesDiary" to profile.hidesDiary)
+            cloud.write("users/$id/private/profile", whole + choices)
         }
+        val visible = when {
+            profile.isPrivate -> whole.filterKeys { it in PRIVATE_FIELDS }
+            profile.hidesFavorites -> whole - "favorites"
+            else -> whole
+        }
+        cloud.write("users/$id", visible)
+    }
+
+    /** What others cannot see is kept apart, so that it is there on the next device. */
+    private val MokuProfile.hasPrivateCopy get() = isPrivate || hidesFavorites || hidesDiary
+
+    private fun dropPrivateCopy(uid: String) {
+        if (!store.profile.value.hasPrivateCopy) cloud.delete("users/$uid/private/profile")
+    }
+
+    fun setFavoritesHidden(isHidden: Boolean) {
+        val id = uid ?: return
+        saveProfile { it.copy(hidesFavorites = isHidden) }
+        dropPrivateCopy(id)
+    }
+
+    /** Takes the diary and its reviews out of the profile, or brings back all but what is only for its author. */
+    fun setDiaryHidden(isHidden: Boolean) {
+        val id = uid ?: return
+        saveProfile { it.copy(hidesDiary = isHidden) }
+        dropPrivateCopy(id)
+        store.diary.value.filterNot { it.hidden }.forEach { pushEntry(it, wasKept = !isHidden) }
+    }
+
+    /** Chapters that are no longer in the history, or all of them. */
+    fun forgetChapters(count: Int?) {
+        store.forgetChapters(count)
+        preferences.countLowered.set(true)
+        pushProfile()
     }
 
     fun registerChapterRead() {
@@ -270,9 +317,9 @@ class SocialRepository(
                 attempt("hide") { cloud.query("feed") { it.whereEqualTo("uid", id) }.forEach { cloud.delete(it.reference.path) } }
             }
         } else {
-            cloud.delete("users/$id/private/profile")
+            dropPrivateCopy(id)
             if (isShared) entries.forEach { pushPost(id, it) }
-            entries.filter { it.isReview() }.distinctBy { it.work.canonicalId }.forEach { pushReview(id, it) }
+            entries.filter { it.isReview() && !it.isKept }.distinctBy { it.work.canonicalId }.forEach { pushReview(id, it) }
         }
         store.lists.value.filter { it.isPublic }.forEach(::pushList)
     }
@@ -329,44 +376,62 @@ class SocialRepository(
 
     fun saveEntry(entry: DiaryEntry) {
         val updated = entry.copy(updatedAt = System.currentTimeMillis())
+        val wasKept = store.diary.value.any { it.id == entry.id && it.hidden }
         store.saveEntry(updated)
-        pushEntry(updated)
+        pushEntry(updated, wasKept)
     }
 
     fun deleteEntry(entry: DiaryEntry) {
         store.deleteEntry(entry.id)
         val id = uid ?: return
-        cloud.delete("diary/$id/logs/${entry.id}")
+        if (entry.isKept) cloud.delete("users/$id/private/$LOG${entry.id}")
+        withdraw(id, entry)
+    }
+
+    /** Out of the profile, of Community and of the reviews, where an earlier one takes its place. */
+    private fun withdraw(uid: String, entry: DiaryEntry) {
+        cloud.delete("diary/$uid/logs/${entry.id}")
         cloud.delete("feed/${entry.id}")
         store.setFeed(store.feed.value.filterNot { it.id == entry.id })
-        val previous = store.diary.value.firstOrNull { it.work.canonicalId == entry.work.canonicalId && it.isReview() }
-        if (previous != null) pushReview(id, previous) else cloud.delete("manga/${entry.work.canonicalId}/reviews/$id")
+        val previous = visibleReview(entry.work)
+        if (previous != null) pushReview(uid, previous) else cloud.delete("manga/${entry.work.canonicalId}/reviews/$uid")
     }
 
     private fun DiaryEntry.isReview() = rating > 0 || review.isNotBlank()
 
-    private fun pushEntry(entry: DiaryEntry) {
+    /** Nobody else may see it, because of itself or of the whole diary. */
+    private val DiaryEntry.isKept get() = hidden || store.profile.value.hidesDiary
+
+    private fun visibleReview(work: WorkRef) =
+        store.diary.value.firstOrNull { it.work.canonicalId == work.canonicalId && it.isReview() && !it.isKept }
+
+    /** [wasKept] when the account has it among what only its author sees. */
+    private fun pushEntry(entry: DiaryEntry, wasKept: Boolean) {
         val id = uid ?: return
-        cloud.write(
-            "diary/$id/logs/${entry.id}",
-            entry.work.toMap() + mapOf(
-                "title" to entry.work.title.take(300),
-                "day" to entry.day,
-                "rating" to entry.rating,
-                "reread" to entry.reread,
-                "review" to entry.review.take(4000),
-                "spoiler" to entry.spoiler,
-                "panelUrl" to entry.panelUrl,
-                "updatedAt" to entry.updatedAt,
-            ),
+        val data = entry.work.toMap() + mapOf(
+            "title" to entry.work.title.take(300),
+            "day" to entry.day,
+            "rating" to entry.rating,
+            "reread" to entry.reread,
+            "review" to entry.review.take(4000),
+            "spoiler" to entry.spoiler,
+            "panelUrl" to entry.panelUrl,
+            "updatedAt" to entry.updatedAt,
         )
+        if (entry.isKept) {
+            // The profile lives in the same place and has no such date.
+            cloud.write("users/$id/private/$LOG${entry.id}", data + mapOf("hidden" to entry.hidden, "loggedAt" to entry.updatedAt))
+            withdraw(id, entry)
+            return
+        }
+        cloud.write("diary/$id/logs/${entry.id}", data)
+        if (wasKept) cloud.delete("users/$id/private/$LOG${entry.id}")
         pushPost(id, entry)
-        val latest = store.diary.value.firstOrNull { it.work.canonicalId == entry.work.canonicalId && it.isReview() }
-        if (latest?.id == entry.id) pushReview(id, entry)
+        if (visibleReview(entry.work)?.id == entry.id) pushReview(id, entry)
     }
 
     private fun pushReview(uid: String, entry: DiaryEntry) {
-        if (store.profile.value.isPrivate) return
+        if (store.profile.value.isPrivate || entry.isKept) return
         cloud.write(
             "manga/${entry.work.canonicalId}/reviews/$uid",
             mapOf(
@@ -599,7 +664,7 @@ class SocialRepository(
     }
 
     private fun pushPost(uid: String, entry: DiaryEntry) {
-        if (!isShared) return
+        if (!isShared || entry.isKept) return
         // Merged, so an edit keeps the likes.
         cloud.write(
             "feed/${entry.id}",
@@ -1145,6 +1210,7 @@ class SocialRepository(
             review = getString("review").orEmpty(),
             spoiler = getBoolean("spoiler") ?: false,
             panelUrl = getString("panelUrl"),
+            hidden = getBoolean("hidden") ?: false,
             updatedAt = getLong("updatedAt") ?: 0,
         )
     }
@@ -1177,6 +1243,8 @@ class SocialRepository(
         bestStreak = getLong("bestStreak")?.toInt() ?: 0,
         chaptersRead = getLong("chaptersRead")?.toInt() ?: 0,
         isPrivate = getBoolean("isPrivate") ?: false,
+        hidesFavorites = getBoolean("hidesFavorites") ?: false,
+        hidesDiary = getBoolean("hidesDiary") ?: false,
         updatedAt = getLong("updatedAt") ?: 0,
     )
 
@@ -1205,6 +1273,18 @@ class SocialRepository(
 
         /** All that is known of a private profile. */
         private val PRIVATE_FIELDS = setOf("name", "nameKey", "handle", "avatarAt", "updatedAt", "isPrivate")
+
+        /** Before the id of an entry that only its author sees. */
+        private const val LOG = "log_"
+
+        /** The larger number is right except when chapters were taken out on purpose, here or on another device. */
+        fun mergedCount(local: Int, remote: Int?, isFirstTime: Boolean, remoteWins: Boolean, wasLowered: Boolean) = when {
+            remote == null -> local
+            isFirstTime -> maxOf(local, remote)
+            wasLowered -> local
+            remoteWins -> remote
+            else -> maxOf(local, remote)
+        }
 
         /** "Ángela Ruiz" is found with "angela". */
         fun searchKey(name: String) =

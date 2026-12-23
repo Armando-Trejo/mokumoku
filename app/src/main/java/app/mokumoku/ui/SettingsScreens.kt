@@ -153,6 +153,12 @@ class MokuSettingsScreen : Screen() {
                 summary = stringResource(R.string.moku_data_summary),
                 onClick = { navigator.push(DataScreen()) },
             )
+            MokuRow(
+                stringResource(R.string.moku_history),
+                icon = MokuIcons.Clock,
+                summary = stringResource(R.string.moku_history_summary),
+                onClick = { navigator.push(HistoryScreen()) },
+            )
             if (social.cloud.isAvailable) {
                 MokuRow(
                     stringResource(R.string.moku_account),
@@ -454,7 +460,6 @@ class AccountScreen : Screen() {
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                val isShared by preferences.shareDiary.collectAsState()
                 val isPrivate = profile.isPrivate
                 MokuRow(
                     stringResource(R.string.moku_private_diary),
@@ -463,15 +468,12 @@ class AccountScreen : Screen() {
                     onClick = { if (isPrivate) social.setPrivate(false) else askPrivate = true },
                     trailing = { MokuSwitch(isPrivate, { if (it) askPrivate = true else social.setPrivate(false) }) },
                 )
-                if (!isPrivate) {
-                    MokuRow(
-                        stringResource(R.string.moku_share_diary),
-                        icon = MokuIcons.Globe,
-                        summary = stringResource(R.string.moku_share_diary_summary),
-                        onClick = { social.setSharing(!isShared) },
-                        trailing = { MokuSwitch(isShared, social::setSharing) },
-                    )
-                }
+                MokuRow(
+                    stringResource(R.string.moku_visible),
+                    icon = MokuIcons.Globe,
+                    summary = stringResource(R.string.moku_visible_summary),
+                    onClick = { navigator.push(VisibilityScreen()) },
+                )
                 MokuRow(
                     stringResource(R.string.moku_blocked_people),
                     icon = MokuIcons.People,

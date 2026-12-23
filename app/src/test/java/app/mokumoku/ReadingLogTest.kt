@@ -7,6 +7,7 @@ import app.mokumoku.data.MokuProfile
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.ReadChapter
 import app.mokumoku.data.ReadingLog
+import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -78,5 +79,19 @@ class ReadingLogTest {
         // Nothing that was already counted is lost.
         val own = MokuProfile(streak = 40, bestStreak = 60, lastReadDay = 101, chaptersRead = 900)
         MokuStore.caughtUp(own, restored, 101) shouldBe own
+    }
+
+    @Test
+    fun `chapters taken out of the history stay out after joining with the account`() {
+        fun merged(local: Int, remote: Int?, first: Boolean = false, remoteWins: Boolean = false, lowered: Boolean = false) =
+            SocialRepository.mergedCount(local, remote, first, remoteWins, lowered)
+        merged(80, 100, lowered = true) shouldBe 80
+        merged(0, 100, remoteWins = true, lowered = true) shouldBe 0
+        // The other device learns it from the account.
+        merged(100, 80, remoteWins = true) shouldBe 80
+        // Nothing was erased: the larger one.
+        merged(80, 100) shouldBe 100
+        merged(50, 10, first = true, remoteWins = true) shouldBe 50
+        merged(7, null, lowered = true) shouldBe 7
     }
 }

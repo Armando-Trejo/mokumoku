@@ -722,6 +722,9 @@ class ReaderViewModel @JvmOverloads constructor(
     private val countedChapters = mutableSetOf<Long>()
     private var preloadedFrom: Long? = null
 
+    /** The person does not want this work in their history or their numbers. Where they left off is still kept. */
+    val leavesNoTrace get() = incognitoMode || manga?.let(moku::isTraceless) == true
+
     /** Where the person allowed it, keeps the next chapters ready so there is nothing to wait for. */
     private fun preloadNextChapters() {
         val amount = Injekt.get<DataUse>().chaptersAhead
@@ -756,7 +759,7 @@ class ReaderViewModel @JvmOverloads constructor(
 
     private fun onChapterFinished(readerChapter: ReaderChapter) {
         val id = readerChapter.chapter.id ?: return
-        if (!incognitoMode && countedChapters.add(id)) {
+        if (!leavesNoTrace && countedChapters.add(id)) {
             social.registerChapterRead()
             // The one on the screen: with several sources together that is the work the group knows.
             manga?.let { groups.registerChapter(it, readerChapter.chapter.chapter_number) }
@@ -974,7 +977,7 @@ class ReaderViewModel @JvmOverloads constructor(
      */
     suspend fun updateHistory() {
         getCurrentChapter()?.let { readerChapter ->
-            if (incognitoMode) return@let
+            if (leavesNoTrace) return@let // MOKU
 
             val chapterId = readerChapter.chapter.id!!
             val endTime = Date()
@@ -1525,7 +1528,7 @@ class ReaderViewModel @JvmOverloads constructor(
      * will run in a background thread and errors are ignored.
      */
     private fun updateTrackChapterRead(readerChapter: ReaderChapter) {
-        if (incognitoMode) return
+        if (leavesNoTrace) return // MOKU
         if (!trackPreferences.autoUpdateTrack.get()) return
 
         val manga = manga ?: return

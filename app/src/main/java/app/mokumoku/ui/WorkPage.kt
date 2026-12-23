@@ -184,6 +184,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
     StatusBarArt.Effect(!isCompact)
     var showMenu by remember { mutableStateOf(false) }
+    var showTraces by remember { mutableStateOf(false) }
     var isGrouping by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var isLogging by remember { mutableStateOf(false) }
@@ -354,6 +355,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
 
     if (isLogging) EntrySheet(work, { isLogging = false }, mine)
+    if (showTraces) TracesSheet(manga.id, manga.title) { showTraces = false }
     if (isGrouping) {
         NewGroupSheet(work, { isGrouping = false }) {
             isGrouping = false
@@ -374,6 +376,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             actions.categories?.let { option(R.string.moku_categories, MokuIcons.Library, it) }
             actions.changeCover?.let { option(R.string.moku_change_cover, MokuIcons.Image, it) }
             onChangeSource?.let { option(R.string.moku_change_source, MokuIcons.Swap, it) }
+            option(R.string.moku_history_and_traces, MokuIcons.Clock) { showTraces = true }
             actions.share?.let { option(R.string.moku_share, MokuIcons.Share, it) }
         }
     }
@@ -404,7 +407,7 @@ private fun WorkHeading(state: MangaScreenModel.State.Success, modifier: Modifie
         modifier.fillMaxWidth().widthIn(max = 720.dp)
             .padding(start = MokuGutter, end = MokuGutter, bottom = 14.dp).appear(),
     ) {
-        val facts = workFacts(memo.demographic, manga.genre?.firstOrNull(), memo.year, memo.rating)
+        val facts = workFacts(memo.demographic, manga.genre?.firstOrNull { !it.startsWith("Content rating", ignoreCase = true) }, memo.year, memo.rating)
         if (facts.isNotEmpty()) Tag(facts, color = colors.onBackground)
         Spacer(Modifier.height(6.dp))
         Text(

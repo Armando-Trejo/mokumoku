@@ -371,6 +371,7 @@ class EditionFinder(
     suspend fun move(manga: Manga, edition: Edition, keepsProgress: Boolean, isOwnIdea: Boolean = false): Long {
         val id = MokuMemo.from(manga.memo).canonicalId ?: store.canonical.value["${manga.source}:${manga.url}"]
         val target = save(edition, id)
+        preferences.carryTraceless(manga, target)
         if (manga.favorite || keepsProgress) {
             updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()
             migrateManga(manga, target, replace = true, presetFlags = SourceSwitcher.FLAGS)

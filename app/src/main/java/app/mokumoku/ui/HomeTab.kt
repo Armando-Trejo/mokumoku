@@ -143,6 +143,8 @@ data object InicioTab : Tab {
         val list = rememberLazyListState()
         val askNotices = rememberNoticePermission()
         var showModes by rememberSaveable { mutableStateOf(false) }
+        var traced by remember { mutableStateOf<Manga?>(null) }
+        traced?.let { TracesSheet(it.id, it.title) { traced = null } }
 
         androidx.compose.runtime.LaunchedEffect(Unit) {
             toTop.receiveAsFlow().collect { list.animateScrollToItem(0) }
@@ -164,6 +166,7 @@ data object InicioTab : Tab {
                                     if (it !in state.saved) askNotices()
                                     model.toggleSaved(it)
                                 },
+                                onMore = { traced = it },
                             )
                             state.isLoading -> Box(Modifier.fillMaxWidth().height(heroHeight).skeleton(0.dp))
                             else -> Box(Modifier.fillMaxWidth().heightIn(min = maxHeight * .8f), Alignment.Center) {
@@ -289,6 +292,7 @@ data object InicioTab : Tab {
         parallax: () -> Float,
         onOpen: (Long) -> Unit,
         onSave: (Long) -> Unit,
+        onMore: (Manga) -> Unit,
     ) {
         val pager = rememberPagerState { items.size }
         val context = LocalContext.current
@@ -338,6 +342,16 @@ data object InicioTab : Tab {
                                 IconStyle.Outlined,
                                 size = 48.dp,
                             )
+                            if (item.chapterId != null) {
+                                MokuIconButton(
+                                    MokuIcons.More,
+                                    stringResource(R.string.moku_history_of, manga.title),
+                                    { onMore(manga) },
+                                    Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
+                                    IconStyle.Outlined,
+                                    size = 48.dp,
+                                )
+                            }
                         }
                     }
                 }
@@ -520,7 +534,7 @@ fun HeroArt(manga: Manga, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun heroFacts(item: HeroItem): String = workFacts(item.memo.demographic, item.manga.genre?.firstOrNull(), item.memo.year, item.memo.rating)
+fun heroFacts(item: HeroItem): String = workFacts(item.memo.demographic, item.manga.genre?.firstOrNull { !it.startsWith("Content rating", ignoreCase = true) }, item.memo.year, item.memo.rating)
 
 @Composable
 fun workFacts(demographic: String?, genre: String?, year: Int?, rating: Double?): String = listOfNotNull(

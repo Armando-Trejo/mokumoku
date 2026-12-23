@@ -132,7 +132,7 @@ data object PerfilTab : Tab {
         val panels by store.panels.collectAsState()
         val lists by store.lists.collectAsState()
         val user by social.user.collectAsState()
-        val hours by produceState(0L) {
+        val hours by produceState(0L, profile.chaptersRead) {
             value = TimeUnit.MILLISECONDS.toHours(Injekt.get<GetTotalReadDuration>().await())
         }
         val list = rememberLazyListState()
@@ -199,6 +199,20 @@ data object PerfilTab : Tab {
                         summary = stringResource(R.string.moku_year_summary),
                         onClick = { navigator.push(YearScreen()) },
                     )
+                    MokuRow(
+                        stringResource(R.string.moku_history),
+                        icon = MokuIcons.Clock,
+                        summary = stringResource(R.string.moku_history_summary),
+                        onClick = { navigator.push(HistoryScreen()) },
+                    )
+                    if (user != null) {
+                        MokuRow(
+                            stringResource(R.string.moku_visible),
+                            icon = MokuIcons.Globe,
+                            summary = stringResource(R.string.moku_visible_summary),
+                            onClick = { navigator.push(VisibilityScreen()) },
+                        )
+                    }
                 }
                 item("panels") { PanelRail(panels) { navigator.push(PanelsScreen()) } }
                 item("lists") {

@@ -289,7 +289,7 @@ class ReaderActivity : BaseActivity() {
         if (transition !is ChapterTransition.Next) return
         val from = transition.from.chapter
         val id = from.id ?: return
-        if (!from.read || viewModel.incognitoMode || !Injekt.get<MokuPreferences>().askForReview.get()) return
+        if (!from.read || viewModel.leavesNoTrace || !Injekt.get<MokuPreferences>().askForReview.get()) return
         val next = transition.to?.chapter
         val ended = if (next == null) {
             viewModel.manga?.status in listOf(SManga.COMPLETED.toLong(), SManga.PUBLISHING_FINISHED.toLong())

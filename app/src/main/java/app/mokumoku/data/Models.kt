@@ -44,6 +44,9 @@ data class MokuProfile(
     val ownerUid: String? = null,
     /** Only the name and the username can be seen by others. */
     val isPrivate: Boolean = false,
+    /** Kept out of what others see of the profile. */
+    val hidesFavorites: Boolean = false,
+    val hidesDiary: Boolean = false,
     val updatedAt: Long = 0,
 )
 
@@ -61,6 +64,8 @@ data class DiaryEntry(
     val spoiler: Boolean = false,
     val panelId: String? = null,
     val panelUrl: String? = null,
+    /** Only for who wrote it: not in the profile, nor in Community, nor among the reviews. */
+    val hidden: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
 ) : java.io.Serializable
 
