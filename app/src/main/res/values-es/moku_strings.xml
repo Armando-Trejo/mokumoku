@@ -6,8 +6,8 @@
     <string name="moku_mode_paper_summary">Papel blanco, tinta negra</string>
     <string name="moku_mode_kindle">Kindle</string>
     <string name="moku_mode_kindle_summary">Papel cálido, solo el manga</string>
-    <string name="moku_lang_es_la">Español (LA)</string>
-    <string name="moku_lang_es">Español (ES)</string>
+    <string name="moku_lang_es_la">Español (Latinoamérica)</string>
+    <string name="moku_lang_es">Español (España)</string>
     <string name="moku_lang_en">Inglés</string>
     <string name="moku_lang_ja">Japonés</string>
     <string name="moku_back">Volver</string>
@@ -733,4 +733,12 @@
     <string name="moku_other_answers">Otros títulos de tus fuentes</string>
     <string name="moku_silent_sources">Buscar dentro de una fuente</string>
     <string name="moku_silent_sources_text">No respondieron. Toca una para buscar en ella.</string>
+    <string name="moku_reading_in">Idiomas de lectura: %1$s</string>
+    <string name="moku_reading_in_text">Solo ves capítulos en estos idiomas. El primero es tu preferido.</string>
+    <string name="moku_other_languages">En otros idiomas</string>
+    <string name="moku_better_only">La puedes leer en %1$s</string>
+    <string name="moku_change_languages">Cambiar idiomas</string>
+    <string name="moku_better_yours">En tus idiomas en %1$s</string>
+    <string name="moku_nothing_yours_title">Aquí no hay nada en tus idiomas</string>
+    <string name="moku_nothing_yours_text">Prueba con otra fuente o agrega otro idioma de lectura.</string>
 </resources>

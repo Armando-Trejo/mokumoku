@@ -212,6 +212,6 @@ class DomainModule : InjektModule {
         addFactory { ToggleIncognito(get()) }
         addFactory { GetIncognitoState(get(), get(), get()) }
 
-        addFactory { UpdateMangaFromRemote(get(), get(), get(), get(), get(), get(), get()) }
+        addFactory { UpdateMangaFromRemote(get(), get(), get(), get(), get(), get(), get(), get()) }
     }
 }

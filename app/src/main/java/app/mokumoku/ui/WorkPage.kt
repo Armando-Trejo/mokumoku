@@ -300,6 +300,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 } else if (isMissingStart) {
                     item("latestart") { LateStart(first, onChangeSource) }
                 }
+                if (first == null && !state.isRefreshingData && !better.isBusy && better.found?.isEnglishOnly != false && !isLocal) {
+                    item("nolanguage") { NothingInLanguages() }
+                }
                 item("about") { About(manga) }
                 if (mine != null) {
                     item("mine") {
@@ -319,6 +322,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         isSelecting,
                         actions,
                         onChangeSource,
+                        !isLocal,
                         { showDownloads = true },
                     ) { chapter ->
                         navigator.push(
@@ -524,6 +528,23 @@ private fun About(manga: Manga) {
     }
 }
 
+/** The chapters depend on the languages, so the way to change them is where they are missed. */
+@Composable
+private fun NothingInLanguages() {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
+        Text(stringResource(R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.moku_nothing_yours_text),
+            Modifier.padding(top = 4.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
+    }
+    if (isOpen) LanguageSheet { isOpen = false }
+}
+
 /** Said before reading: the first chapter here is not the first one of the story. */
 @Composable
 private fun LateStart(first: Chapter, onChangeSource: (() -> Unit)?) {
@@ -563,6 +584,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     isSelecting: Boolean,
     actions: WorkActions,
     onChangeSource: (() -> Unit)?,
+    /** The files of the phone are in the language they are in. */
+    hasLanguages: Boolean,
     onDownload: () -> Unit,
     onComments: (Chapter) -> Unit,
 ) {
@@ -578,6 +601,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleLarge,
             )
+            if (hasLanguages) LanguageButton(size = 40.dp)
             if (actions.downloadMany != null && chapters.isNotEmpty()) {
                 MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), onDownload)
             }

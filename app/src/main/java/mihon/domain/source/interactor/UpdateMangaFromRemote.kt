@@ -1,5 +1,7 @@
 package mihon.domain.source.interactor
 
+import app.mokumoku.core.MokuPreferences
+import app.mokumoku.source.ChapterLanguages
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.model.hasCustomCover
@@ -32,6 +34,8 @@ class UpdateMangaFromRemote(
     private val coverCache: CoverCache,
     private val libraryPreferences: LibraryPreferences,
     private val downloadManager: DownloadManager,
+    // MOKU
+    private val mokuPreferences: MokuPreferences,
 ) {
     /**
      * @param manualFetch Default: `false`. If `true`, it will update cover's last modified date & fetchInterval.
@@ -135,8 +139,31 @@ class UpdateMangaFromRemote(
                     // KMK <--
                 } else {
                     // SY <--
+                    // MOKU --> a source of many languages only brings those that the reader chose
+                    val languages = mokuPreferences.languages
+                    val kept = if (source.lang == "all" && fetchChapters) {
+                        ChapterLanguages.keep(update.chapters, languages)
+                    } else {
+                        ChapterLanguages.Kept(update.chapters)
+                    }
+                    // What was read or marked stays, in any language: it belongs to the reader.
+                    val own = chapters.filter { it.read || it.bookmark }.map { it.url }.toSet()
+                    val chosen = kept.chapters.toSet()
+                    val wanted = if (kept.hasOthers) {
+                        update.chapters.filter { it in chosen || it.url in own }
+                    } else {
+                        kept.chapters
+                    }
+                    if (wanted.isEmpty() && kept.hasOthers) {
+                        val leftovers = chapters.filter {
+                            ChapterLanguages.isForeign(it.scanlator, languages) && it.url !in own
+                        }
+                        chapterRepository.removeChaptersWithIds(leftovers.map { it.id })
+                        return@withIOContext RemoteMangaUpdate(mangaRepository.getMangaById(manga.id), emptyList())
+                    }
+                    // MOKU <--
                     syncChaptersWithSource.await(
-                        rawSourceChapters = update.chapters,
+                        rawSourceChapters = wanted,
                         manga = manga,
                         source = source,
                         manualFetch = manualFetch,

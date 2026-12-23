@@ -733,4 +733,12 @@
     <string name="moku_other_answers">Other titles in your sources</string>
     <string name="moku_silent_sources">Search inside a source</string>
     <string name="moku_silent_sources_text">These did not answer. Touch one to search in it.</string>
+    <string name="moku_reading_in">Reading languages: %1$s</string>
+    <string name="moku_reading_in_text">You only see chapters in these languages. The first one is preferred.</string>
+    <string name="moku_other_languages">In other languages</string>
+    <string name="moku_better_only">You can read it in %1$s</string>
+    <string name="moku_change_languages">Change languages</string>
+    <string name="moku_better_yours">In your languages on %1$s</string>
+    <string name="moku_nothing_yours_title">Nothing in your languages here</string>
+    <string name="moku_nothing_yours_text">Try another source, or add another reading language.</string>
 </resources>

@@ -274,6 +274,7 @@ data object InicioTab : Tab {
                 )
                 val style = if (overImage) IconStyle.OnImage else IconStyle.Outlined
                 val solid = if (overImage) Modifier else Modifier.background(colors.background, CircleShape)
+                LanguageButton(solid, style)
                 MokuIconButton(MokuIcons.Contrast, stringResource(R.string.moku_appearance), onModes, solid, style)
                 MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_search), onSearch, solid, style)
             }

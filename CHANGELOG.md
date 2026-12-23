@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.8.1
+
+- Tus idiomas se respetan en todas partes: las fuentes que mezclan muchos idiomas ya solo muestran los capítulos en los que tú elegiste, y una edición en otro idioma ya no gana por tener más capítulos.
+- Cambia los idiomas de lectura sin ir a Ajustes: hay un botón en el inicio, en la búsqueda y en la página de cada obra. Los capítulos y los resultados se actualizan al momento.
+- En la búsqueda, lo que solo está en otros idiomas va aparte, al final, en «En otros idiomas».
+- Una edición en inglés ya no se abre sola si no elegiste inglés: la app te la ofrece y tú decides.
+- Si una obra no tiene nada en tus idiomas, la app te lo dice y te deja agregar otro idioma ahí mismo.
+- Las obras que ya habías abierto con capítulos en otros idiomas se corrigen al volver a entrar. Lo que ya leíste o marcaste no se borra.
+
 ## 1.8.0
 
 - La búsqueda muestra más de tus fuentes: pregunta también justo lo que escribiste, ya no descarta títulos que solo tiene una fuente, dice si lo que guardaste está en otras y te deja buscar dentro de las que no respondieron.

@@ -307,6 +307,11 @@ fun AppLanguageChoice() {
 fun MangaLanguageChoice() {
     val preferences = remember { Injekt.get<MokuPreferences>() }
     val chosen by preferences.languagesFlow.collectAsStateFlow(preferences.languages)
+    MangaLanguageChoice(chosen) { preferences.languages = it }
+}
+
+@Composable
+fun MangaLanguageChoice(chosen: List<MangaLanguage>, onChange: (List<MangaLanguage>) -> Unit) {
     val context = LocalContext.current
     val keepOne = stringResource(R.string.moku_keep_one_language)
     Column {
@@ -314,9 +319,9 @@ fun MangaLanguageChoice() {
             val index = chosen.indexOf(language)
             val toggle: () -> Unit = {
                 when {
-                    index < 0 -> preferences.languages = chosen + language
+                    index < 0 -> onChange(chosen + language)
                     chosen.size == 1 -> context.toast(keepOne)
-                    else -> preferences.languages = chosen - language
+                    else -> onChange(chosen - language)
                 }
             }
             val name = stringResource(language.label)
@@ -329,10 +334,7 @@ fun MangaLanguageChoice() {
                             MokuIconButton(
                                 MokuIcons.Up,
                                 stringResource(R.string.moku_prefer_language, name),
-                                {
-                                    preferences.languages =
-                                        chosen.toMutableList().apply { add(index - 1, removeAt(index)) }
-                                },
+                                { onChange(chosen.toMutableList().apply { add(index - 1, removeAt(index)) }) },
                             )
                         }
                         MokuSwitch(index >= 0, { toggle() })

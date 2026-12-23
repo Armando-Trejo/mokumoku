@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.Edition
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.theme.MokuCard
@@ -68,6 +69,9 @@ class BetterEdition {
 
     /** "Read" was touched while the beginning of the story was still being looked for. */
     var willRead by mutableStateOf(false)
+
+    /** What is open is in a language that the reader did not choose. */
+    var isOtherLanguage by mutableStateOf(false)
 }
 
 /**
@@ -79,12 +83,14 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
     val manga = state.manga
     val finder = remember { Injekt.get<EditionFinder>() }
     val navigator = LocalNavigator.currentOrThrow
-    val better = remember(manga.id) { BetterEdition() }
+    val preferences = remember { Injekt.get<MokuPreferences>() }
+    val languages by preferences.languagesFlow.collectAsStateFlow(preferences.languages)
+    val better = remember(manga.id, languages) { BetterEdition() }
     LaunchedEffect(manga.id) {
         finder.arrival(manga.id)?.let { better.cameFrom = it }
         if (finder.wasAwaited(manga.id)) better.willRead = true
     }
-    LaunchedEffect(manga.id, state.isRefreshingData, state.chapters.size) {
+    LaunchedEffect(manga.id, languages, state.isRefreshingData, state.chapters.size) {
         // The list of chapters may still be arriving.
         delay(600)
         if (state.isRefreshingData || better.found != null || better.isMoving) return@LaunchedEffect
@@ -98,7 +104,10 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
                 better.hasLooked = true
                 return@LaunchedEffect
             }
-            if (manga.favorite || hasStarted || (edition.isEnglishOnly && numbers.isNotEmpty())) {
+            better.isOtherLanguage = finder.isInOtherLanguage(manga)
+            // Opened in another language on purpose: the way to one's own is offered, not taken. Nor is one that the
+            // reader did not choose opened without asking.
+            if (manga.favorite || hasStarted || better.isOtherLanguage || edition.isEnglishOnly) {
                 better.found = edition
                 better.hasLooked = true
             } else {
@@ -131,7 +140,14 @@ fun BetterEditionCard(better: BetterEdition, manga: Manga, hasStarted: Boolean, 
         when {
             found != null -> {
                 Text(
-                    stringResource(R.string.moku_better_title, found.sourceName),
+                    stringResource(
+                        when {
+                            better.isOtherLanguage -> R.string.moku_better_yours
+                            isOnlyWay -> R.string.moku_better_only
+                            else -> R.string.moku_better_title
+                        },
+                        found.sourceName,
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

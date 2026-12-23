@@ -101,6 +101,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -132,6 +134,8 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val byAuthor: List<FoundWork> = emptyList(),
         /** What sources with few answers gave and is called something else: often the same work by another name. */
         val others: List<FoundWork> = emptyList(),
+        /** What can only be read in languages that the reader did not choose. */
+        val foreign: List<FoundWork> = emptyList(),
         /** Where else what is in the library is, by its id. */
         val alsoIn: Map<Long, List<String>> = emptyMap(),
         /** Sources that did not answer here and can be searched on their own. */
@@ -146,7 +150,8 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val suggestions: List<Manga> = emptyList(),
         val failed: Boolean = false,
     ) {
-        val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && others.isEmpty() && instead.isEmpty()
+        val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && others.isEmpty() &&
+            foreign.isEmpty() && instead.isEmpty()
     }
 
     data class Place(val id: Long, val name: String, val language: Int = 0)
@@ -161,6 +166,10 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
 
     init {
         if (initial.isNotBlank()) setQuery(initial)
+        screenModelScope.launch(StartGuard.quiet) {
+            // Another language is another answer.
+            preferences.languagesFlow.distinctUntilChanged().drop(1).collect { setQuery(state.value.query) }
+        }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             val works = guarded { opener.save(native().getReadablePopular(12), MangaDexNative.ID) }.orEmpty()
             mutableState.update { it.copy(suggestions = works) }
@@ -246,7 +255,11 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             places.map { place ->
                 launch {
                     permits.withPermit {
-                        val onSilence = { silent[place.source.id] = Place(place.source.id, place.source.name, place.language) }
+                        val onSilence = {
+                            if (place.language < Edition.OTHER) {
+                                silent[place.source.id] = Place(place.source.id, place.source.name, place.language)
+                            }
+                        }
                         // What was understood is a guess: a source may have exactly what was written.
                         if (guess != null || normal !in queries.map(CanonicalResolver::normalize)) {
                             val exact = finder.ask(place, asWritten, onSilence) { true }
@@ -316,7 +329,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             synchronized(pool) {
                 alike.forEach { pool[it.key] = it }
                 byAuthor.forEach { authored[it.key] = it }
-                if (isWhole && normal.length > 2 && editions.size <= FEW) (rest - byAuthor.toSet()).filterNot { it.isEnglishOnly }.forEach { loose[it.key] = it }
+                if (isWhole && normal.length > 2 && editions.size <= FEW) (rest - byAuthor.toSet()).filterNot { it.isForeign }.forEach { loose[it.key] = it }
             }
             changes.trySend(Unit)
         }
@@ -326,27 +339,32 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             val isAsWritten = isAsWritten()
             // What is called just like that goes before the fame of what was guessed.
             val sureHits = if (isAsWritten) hits.filterValues { it.quality >= SURE } else hits
-            val (own, works) = Editions.group(wanted, alike, names.byName, names.byId, sureHits, prints).partition(::isMine)
+            val (own, found) = Editions.group(wanted, alike, names.byName, names.byId, sureHits, prints).partition(::isMine)
+            val (elsewhere, works) = found.partition(::isInOthers)
             val alsoIn = mine.associate { saved ->
                 saved.id to own.filter { isSame(it, saved) }.flatMap { it.editions }
-                    .filter { it.manga.source != saved.source }.map { it.sourceName }.distinct()
+                    .filter { it.manga.source != saved.source && !it.isForeign }.map { it.sourceName }.distinct()
             }
             val keys = works.map { it.key }.toSet()
             val others = Editions.group(wanted, byAuthor, names.byName, names.byId, atLeast = 0f)
-                .filter { it.key !in keys && !isMine(it) }
+                .filter { work -> work.key !in keys && elsewhere.none { it.key == work.key } && !isMine(work) && !isInOthers(work) }
             val extra = Editions.group(wanted, synchronized(pool) { loose.values.toList() }, names.byName, names.byId, atLeast = 0f)
-                .filter { work -> work.key !in keys && others.none { it.key == work.key } && !isMine(work) }
+                .filter { work -> work.key !in keys && (others + elsewhere).none { it.key == work.key } && !isMine(work) }
             val shown = works.take(MAX_RESULTS).map { work -> work.withPortrait(work.known?.let { portraits[it.mangaDexId] }) }
             mutableState.update {
                 it.copy(
                     works = Editions.settle(it.works, shown),
                     byAuthor = others.take(12),
                     others = extra.take(12),
+                    foreign = elsewhere.take(12).map { work -> work.withPortrait(work.known?.let { portraits[it.mangaDexId] }) },
                     alsoIn = alsoIn,
                     corrected = it.corrected.takeIf { !isAsWritten },
                 )
             }
         }
+
+        /** Sources of many languages only say which ones a work has when they are looked into. */
+        private fun isInOthers(work: FoundWork) = work.editions.all { it.isForeign }
 
         private fun isMine(work: FoundWork) = mine.any { isSame(work, it) }
 
@@ -422,7 +440,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         /** The first results say how much of the story each edition has, and open the one that has most. */
         private suspend fun countChapters() {
             show()
-            val first = state.value.works.take(PROBED_WORKS)
+            val first = state.value.works.ifEmpty { state.value.foreign }.take(PROBED_WORKS)
             coroutineScope {
                 first.forEach { work ->
                     val own = work.editions.filterNot { it.isForeign }.ifEmpty { work.editions }
@@ -547,6 +565,8 @@ class SearchScreen(private val initial: String = "") : Screen() {
                             }
                         },
                     )
+                    Spacer(Modifier.width(8.dp))
+                    LanguageButton(size = 50.dp)
                 }
                 val list = rememberLazyListState()
                 // What was just searched is added on top, and another search is another list.
@@ -630,6 +650,8 @@ class SearchScreen(private val initial: String = "") : Screen() {
                         items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work) { open(work) } }
                         if (state.others.isNotEmpty()) heading("others", R.string.moku_other_answers)
                         items(state.others, key = { "o${it.key}" }) { work -> FoundRow(work) { open(work) } }
+                        if (state.foreign.isNotEmpty()) heading("foreign", R.string.moku_other_languages)
+                        items(state.foreign, key = { "f${it.key}" }) { work -> FoundRow(work) { open(work) } }
                         if (state.instead.isNotEmpty()) heading("instead", R.string.moku_read_instead)
                         items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null) { open(it) } }
                         state.progress?.takeIf { state.isSearching && it.asked < it.total }?.let { progress ->

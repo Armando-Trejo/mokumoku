@@ -1,14 +1,18 @@
 package mihon.domain.source.interactor
 
+import app.mokumoku.core.MangaLanguage
+import app.mokumoku.core.MokuPreferences
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -16,6 +20,7 @@ import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -49,6 +54,7 @@ class UpdateMangaFromRemoteTest {
         coverCache = coverCache,
         libraryPreferences = mockk(relaxed = true),
         downloadManager = mockk<DownloadManager>(relaxed = true),
+        mokuPreferences = mockk<MokuPreferences> { every { languages } returns listOf(MangaLanguage.SPANISH_LATAM) },
     )
 
     @Test
@@ -60,6 +66,7 @@ class UpdateMangaFromRemoteTest {
     fun `update without details keeps the source cover URL and the cover cache`() = runBlocking<Unit> {
         // Like a source that skips the details request: it hands back the SManga it was given
         val source = mockk<Source> {
+            every { lang } returns "es"
             coEvery { getMangaUpdate(any(), any(), false, true) } answers { SMangaUpdate(firstArg(), secondArg()) }
         }
 
@@ -73,6 +80,7 @@ class UpdateMangaFromRemoteTest {
     @Test
     fun `update with details stores the new source cover URL`() = runBlocking<Unit> {
         val source = mockk<Source> {
+            every { lang } returns "es"
             coEvery { getMangaUpdate(any(), any(), true, true) } answers {
                 val details = SManga.create().apply {
                     url = manga.url
@@ -94,10 +102,52 @@ class UpdateMangaFromRemoteTest {
         // result, so a thrown Error crashed the app.
         val error = NotImplementedError("manga details")
         val source = mockk<Source> {
+            every { lang } returns "es"
             coEvery { getMangaUpdate(any(), any(), any(), any()) } throws error
         }
 
         updateMangaFromRemote(source, manga, fetchDetails = true, fetchChapters = true).exceptionOrNull() shouldBe error
+    }
+
+    private fun chapter(address: String, by: String) = SChapter.create().apply {
+        url = address
+        name = address
+        chapter_number = address.filter(Char::isDigit).toFloat()
+        scanlator = by
+    }
+
+    @Test
+    fun `a source of many languages only brings the chosen ones, and what was already read stays`() = runBlocking<Unit> {
+        val read = Chapter.create().copy(id = 7, url = "/pl1", scanlator = "[pl] A", read = true)
+        coEvery { chapterRepository.getChapterByMangaId(any(), any()) } returns listOf(read)
+        val source = mockk<Source> {
+            every { lang } returns "all"
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } answers {
+                SMangaUpdate(firstArg(), listOf(chapter("/pl1", "[pl] A"), chapter("/pl2", "[pl] A"), chapter("/es2", "[es-la] B")))
+            }
+        }
+
+        updateMangaFromRemote(source, manga, fetchDetails = false, fetchChapters = true).isSuccess shouldBe true
+
+        coVerify {
+            syncChaptersWithSource.await(match { list -> list.map { it.url } == listOf("/pl1", "/es2") }, any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `with nothing in the chosen languages, the unread chapters of others go away`() = runBlocking<Unit> {
+        val old = Chapter.create().copy(id = 8, url = "/pl1", scanlator = "[pl] A")
+        coEvery { chapterRepository.getChapterByMangaId(any(), any()) } returns listOf(old)
+        coEvery { chapterRepository.removeChaptersWithIds(any()) } returns Unit
+        val source = mockk<Source> {
+            every { lang } returns "all"
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } answers { SMangaUpdate(firstArg(), listOf(chapter("/pl1", "[pl] A"))) }
+        }
+
+        updateMangaFromRemote(source, manga, fetchDetails = false, fetchChapters = true).isSuccess shouldBe true
+
+        coVerify { chapterRepository.removeChaptersWithIds(listOf(8L)) }
+        coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
     }
 
     private companion object {
