@@ -1,5 +1,15 @@
 # Cambios
 
+## 1.5.0
+
+- Buscador nuevo: una sola lista con todas tus fuentes a la vez. Cada obra aparece una vez, con todas las fuentes que la tienen, y la principal va antes que las versiones alternas.
+- Se quedan fuera los resultados que no se parecen a lo que buscas, y las obras se encuentran por cualquiera de sus nombres: español, inglés o japonés.
+- Reconoce más de 9,000 obras. Los clásicos para adultos, como Berserk o Vagabond, aparecen al escribir su nombre, marcados con +18, y nunca se recomiendan.
+- Series completas: si en una fuente faltan capítulos o empiezan tarde, MokuMoku busca la edición más completa entre las fuentes que tienes instaladas. Si aún no la empiezas, la abre ahí; si ya la guardaste o la leíste, te lo propone.
+- «Cambiar fuente» ordena las ediciones de más a menos completa y conserva tu avance.
+- El aviso de que una obra no está en tus idiomas solo sale cuando de verdad ninguna de tus fuentes la tiene.
+- Los títulos largos ya no estiran las secciones.
+
 ## 1.4.0
 
 - Lee en grupo: invita con un enlace, mira en qué capítulo va cada quien y comenten cada capítulo sin spoilers, porque se abre cuando lo terminas.

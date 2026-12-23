@@ -695,4 +695,18 @@
     <string name="moku_update_failed">The download could not finish. What was already downloaded is kept.</string>
     <string name="moku_update_permission">Allow MokuMoku to install apps, only this once, and come back: the download starts on its own.</string>
     <string name="moku_retry">Try again</string>
+    <string name="moku_results">Results</string>
+    <string name="moku_chapters_between">%1$d chapters, between %2$d and %3$d</string>
+    <string name="moku_chapters_range">chapters %1$d to %2$d</string>
+    <string name="moku_in_sources">In %1$d sources</string>
+    <string name="moku_asking_sources">Asking your sources: %1$d of %2$d</string>
+    <string name="moku_better_title">More complete in %1$s</string>
+    <string name="moku_better_keeps">Your progress and diary come along</string>
+    <string name="moku_better_failed">It could not be changed. Try again.</string>
+    <string name="moku_better_go">Switch to that one</string>
+    <string name="moku_better_looking">Looking for the whole series in your sources: %1$d of %2$d</string>
+    <string name="moku_better_choosing">Choosing the most complete edition…</string>
+    <string name="moku_better_arrived">We opened it here because %1$s has fewer chapters.</string>
+    <string name="moku_editions_text">The most complete first. Your progress comes along.</string>
+    <string name="moku_editions_none">None of your other sources has it. You can add more in Settings, Sources.</string>
 </resources>

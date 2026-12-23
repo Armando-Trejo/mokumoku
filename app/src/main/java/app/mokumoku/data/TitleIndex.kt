@@ -28,6 +28,9 @@ class KnownWork(
 ) {
     val title get() = titles.first()
 
+    /** For adults, like Berserk or Vagabond: it is found by its name, but nobody is offered it. */
+    val isMature get() = 'm' in languages
+
     /** [codes] as MangaDex writes them. */
     fun isIn(codes: List<String>) = codes.any { code -> TitleIndex.FLAGS[code]?.let { languages.contains(it, true) } == true }
 
@@ -59,6 +62,13 @@ class TitleIndex(private val lines: () -> BufferedReader) {
         val compact: List<List<String>>,
     ) {
         val byId = works.associateBy { it.mangaDexId }
+
+        /** By any of its names. When two works share one, it is of the most read. */
+        val byName by lazy {
+            HashMap<String, KnownWork>(compact.sumOf { it.size } * 2).also { names ->
+                compact.forEachIndexed { rank, titles -> titles.forEach { if (it.isNotEmpty()) names.putIfAbsent(it, works[rank]) } }
+            }
+        }
     }
 
     private val mutex = Mutex()
@@ -147,24 +157,37 @@ class TitleIndex(private val lines: () -> BufferedReader) {
                     shown = max(shown, if (index == 0 || score >= EXACT) score else score * .93f)
                 }
                 if (best < atLeast) return@mapNotNull null
+                if (work.isMature && data.compact[work.rank].none { isItsName(joined, it) }) return@mapNotNull null
                 val fame = shown + popularity * (1f - ln(work.rank + 1f) / ln(data.works.size + 1f)) + if (best >= EXACT) .1f else 0f
                 TitleHit(work, best, fame, if (languages.isEmpty() || work.isWhole(languages)) fame else fame - .12f)
             }.sortedByDescending { it.score }.take(limit)
         }
     }
 
+    /** What was typed is the name or most of its beginning, and not just a word that it has. */
+    private fun isItsName(asked: String, title: String) =
+        asked.length >= title.length * .6f && TitleMatch.joined(asked, title) >= .8f
+
+    /** Finds works by any of their names, as [Editions.fold] writes them, and by their id. */
+    class Names(val byName: (String) -> KnownWork?, val byId: (String) -> KnownWork?)
+
+    suspend fun names(): Names {
+        val data = data()
+        return withContext(Dispatchers.Default) { Names(data.byName::get, data.byId::get) }
+    }
+
     suspend fun work(mangaDexId: String): KnownWork? = data().byId[mangaDexId]
 
     /** The most read ones that are complete in [languages]. */
     suspend fun popular(languages: List<String>, limit: Int): List<KnownWork> =
-        data().works.asSequence().filter { it.isWhole(languages) }.take(limit).toList()
+        data().works.asSequence().filter { !it.isMature && it.isWhole(languages) }.take(limit).toList()
 
     /** All the works of the list with every one of [tags], the most read first, whether they can be read or not. */
     suspend fun having(tags: List<String>, demographic: String?, origins: String): List<KnownWork> {
         val data = data()
         val wanted = tags.map { tag -> data.tagNames.indexOfFirst { it.equals(tag, ignoreCase = true) } }
         return data.works.filter { work ->
-            wanted.all { it in work.tags } && (demographic == null || work.demographic == demographic) &&
+            !work.isMature && wanted.all { it in work.tags } && (demographic == null || work.demographic == demographic) &&
                 (origins.isEmpty() || work.origin in origins)
         }
     }
@@ -192,7 +215,7 @@ class TitleIndex(private val lines: () -> BufferedReader) {
             val isStrip = names.indexOf("long strip") in tags
             val family = TitleMatch.words(known?.title ?: title).joinToString("")
             data.works.asSequence()
-                .filter { it.mangaDexId != mangaDexId && (languages.isEmpty() || it.isWhole(languages)) }
+                .filter { !it.isMature && it.mangaDexId != mangaDexId && (languages.isEmpty() || it.isWhole(languages)) }
                 // Coloured editions and spin-offs are the same work, not a discovery.
                 .filter { work ->
                     family.length < 4 || data.compact[work.rank].none { it.contains(family) || (it.length > 5 && family.contains(it)) }
@@ -233,8 +256,12 @@ object TitleMatch {
     private val DOUBLED = Regex("(.)\\1+")
 
     /** Words written as they sound: "Tokyo Ghoul" and "tokio gul" give the same. */
-    fun words(title: String): List<String> = CanonicalResolver.normalize(title.replace("'", "").replace("’", ""))
-        .split(' ').filter { it.isNotEmpty() }.map(::fold)
+    fun words(title: String): List<String> {
+        val words = CanonicalResolver.normalize(title.replace("'", "").replace("’", "").replace('×', ' '))
+            .split(' ').filter { it.isNotEmpty() }
+        // The "x" of "Spy x Family" is a sign and not a word: others write "SPY×FAMILY" or leave it out.
+        return words.filterIndexed { at, word -> word != "x" || at == 0 || at == words.lastIndex }.map(::fold)
+    }
 
     private fun fold(word: String): String {
         if (word.any(Char::isDigit) || word.any { it > 'z' }) return word

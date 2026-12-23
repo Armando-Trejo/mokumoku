@@ -17,10 +17,10 @@ import time
 import unicodedata
 import urllib.request
 
-WORKS = 6000
+WORKS = 10000  # As far as MangaDex lets a list go.
 HEADERS = {"User-Agent": "MokuMoku/1.3 (+https://github.com/Armando-Trejo/mokumoku)"}
 LATIN = {"en", "es", "es-la", "ja-ro", "ko-ro", "zh-ro"}
-LEFT_OUT = {"Loli", "Shota", "Incest", "Sexual Violence", "Doujinshi"}
+LEFT_OUT = {"Loli", "Shota", "Incest", "Doujinshi"}
 DEMOGRAPHICS = {"shounen": "n", "shoujo": "j", "seinen": "s", "josei": "o"}
 ORIGINS = {"ja": "j", "ko": "k", "zh": "z", "zh-hk": "z"}
 LANGUAGES = {"en": "e", "es": "s", "es-la": "l", "ja": "j"}
@@ -29,7 +29,7 @@ LANGUAGES = {"en": "e", "es": "s", "es-la": "l", "ja": "j"}
 def page(offset):
     url = (
         f"https://api.mangadex.org/manga?limit=100&offset={offset}&order[followedCount]=desc"
-        "&contentRating[]=safe&contentRating[]=suggestive"
+        "&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica"
     )
     for attempt in range(5):
         try:
@@ -130,6 +130,14 @@ def titles(attributes):
     return names[:12]
 
 
+def is_mature(work):
+    """Berserk or Vagabond: the app finds them when their name is typed, but never suggests them."""
+    attributes = work["attributes"]
+    return attributes["contentRating"] == "erotica" or any(
+        t["attributes"]["name"]["en"] == "Sexual Violence" for t in attributes["tags"]
+    )
+
+
 def main():
     if len(sys.argv) > 1:
         works = json.loads(pathlib.Path(sys.argv[1]).read_text("utf-8"))
@@ -138,6 +146,9 @@ def main():
         for offset in range(0, WORKS, 100):
             works += page(offset)
             time.sleep(0.3)
+    # Of the mature ones, only those published for a known audience.
+    works = [work for work in works if not is_mature(work) or work["attributes"]["publicationDemographic"]]
+    works = [work for work in works if not LEFT_OUT & {t["attributes"]["name"]["en"] for t in work["attributes"]["tags"]}]
     tags = {t["attributes"]["name"]["en"]: t["id"] for work in works for t in work["attributes"]["tags"]}
     names = sorted(tags)
     lines, known = ["|".join(names)], set()
@@ -145,13 +156,15 @@ def main():
     for work in works:
         attributes = work["attributes"]
         own = [t["attributes"]["name"]["en"] for t in attributes["tags"]]
-        if work["id"] in known or LEFT_OUT & set(own):
+        if work["id"] in known:
             continue
         known.add(work["id"])
         flags = DEMOGRAPHICS.get(attributes["publicationDemographic"], "-") + ORIGINS.get(attributes["originalLanguage"], "-")
         # Only the languages with chapters to read. A capital letter: they do not begin at the first one, or some are missing.
         for language, is_whole in sorted(alive.get(work["id"], {}).items()):
             flags += LANGUAGES[language] if is_whole else LANGUAGES[language].upper()
+        if is_mature(work):
+            flags += "m"
         lines.append("\t".join([work["id"], flags, ",".join(str(names.index(t)) for t in own), "|".join(titles(attributes))]))
     target = pathlib.Path(__file__).parent.parent / "app/src/main/assets/moku_titles.txt"
     target.write_text("\n".join(lines) + "\n", "utf-8", newline="\n")

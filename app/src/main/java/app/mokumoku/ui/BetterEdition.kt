@@ -1,0 +1,268 @@
+package app.mokumoku.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.mokumoku.data.Edition
+import app.mokumoku.source.EditionFinder
+import app.mokumoku.theme.MokuCard
+import app.mokumoku.theme.MokuGutter
+import app.mokumoku.theme.MokuIcons
+import app.mokumoku.theme.MokuPill
+import app.mokumoku.theme.MokuRow
+import app.mokumoku.theme.MokuSheet
+import app.mokumoku.theme.Spinner
+import app.mokumoku.theme.colors
+import app.mokumoku.theme.plural
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.ui.manga.MangaScreen
+import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tachiyomi.domain.manga.model.Manga
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/** The search of the same work, more complete, in the other sources of the reader. */
+@Stable
+class BetterEdition {
+    var progress by mutableStateOf<EditionFinder.Progress?>(null)
+    var found by mutableStateOf<Edition?>(null)
+    var isMoving by mutableStateOf(false)
+    var hasFailed by mutableStateOf(false)
+
+    /** The source that was left to come here. */
+    var cameFrom by mutableStateOf<String?>(null)
+    val isBusy get() = progress != null || isMoving
+}
+
+/**
+ * When what is open begins late, has holes or has nothing, looks in the other sources. If nothing was read or saved it
+ * goes there by itself; otherwise it only offers it, because what is saved belongs to the reader.
+ */
+@Composable
+fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boolean): BetterEdition {
+    val manga = state.manga
+    val finder = remember { Injekt.get<EditionFinder>() }
+    val navigator = LocalNavigator.currentOrThrow
+    val better = remember(manga.id) { BetterEdition() }
+    LaunchedEffect(manga.id) { finder.arrival(manga.id)?.let { better.cameFrom = it } }
+    LaunchedEffect(manga.id, state.isRefreshingData, state.chapters.size) {
+        // The list of chapters may still be arriving.
+        delay(600)
+        if (state.isRefreshingData || better.found != null || better.isMoving) return@LaunchedEffect
+        try {
+            val numbers = state.chapters.map { it.chapter.chapterNumber.toFloat() }
+            val edition = withContext(Dispatchers.IO) {
+                if (!finder.isPoor(manga, numbers) || !finder.hasOthers()) return@withContext null
+                finder.better(manga, numbers) { better.progress = it }
+            } ?: return@LaunchedEffect
+            if (manga.favorite || hasStarted || (edition.isEnglishOnly && numbers.isNotEmpty())) {
+                better.found = edition
+            } else {
+                better.isMoving = true
+                val id = withContext(Dispatchers.IO) { finder.move(manga, edition, keepsProgress = false, isOwnIdea = true) }
+                navigator.replace(MangaScreen(id, fromSource = true))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            better.isMoving = false
+        } finally {
+            better.progress = null
+        }
+    }
+    return better
+}
+
+/** Says what is being done, or what was found, in the same place. */
+@Composable
+fun BetterEditionCard(better: BetterEdition, manga: Manga, hasStarted: Boolean, isOnlyWay: Boolean) {
+    val finder = remember { Injekt.get<EditionFinder>() }
+    val navigator = LocalNavigator.currentOrThrow
+    val scope = rememberCoroutineScope()
+    val found = better.found
+    val progress = better.progress
+    MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp).animateContentSize()) {
+        when {
+            found != null -> {
+                Text(
+                    stringResource(R.string.moku_better_title, found.sourceName),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    listOfNotNull(
+                        editionFacts(found),
+                        stringResource(R.string.moku_better_keeps).takeIf { manga.favorite || hasStarted },
+                        stringResource(R.string.moku_better_failed).takeIf { better.hasFailed },
+                    ).joinToString(". ") { it.trimEnd('.') } + ".",
+                    Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                MokuPill(
+                    stringResource(R.string.moku_better_go),
+                    { scope.moveTo(finder, manga, found, hasStarted, better) { navigator.replace(MangaScreen(it, true)) } },
+                    icon = MokuIcons.Swap,
+                    // With something to read here, reading is the main action.
+                    filled = isOnlyWay,
+                    busy = better.isMoving,
+                )
+            }
+            progress != null || better.isMoving -> Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spinner(modifier = Modifier.size(22.dp))
+                Text(
+                    if (progress != null && progress.asked < progress.total) {
+                        stringResource(R.string.moku_better_looking, progress.asked, progress.total)
+                    } else {
+                        stringResource(R.string.moku_better_choosing)
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            else -> Text(
+                stringResource(R.string.moku_better_arrived, better.cameFrom.orEmpty()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun CoroutineScope.moveTo(
+    finder: EditionFinder,
+    manga: Manga,
+    edition: Edition,
+    hasStarted: Boolean,
+    better: BetterEdition,
+    onMoved: (Long) -> Unit,
+) = launch {
+    better.isMoving = true
+    better.hasFailed = false
+    try {
+        // Half a move would leave the shelf without the work.
+        onMoved(withContext(Dispatchers.IO + NonCancellable) { finder.move(manga, edition, hasStarted) })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        better.isMoving = false
+        better.hasFailed = true
+    }
+}
+
+/** "chapters 1 to 120", "4 chapters, between 1 and 145", or what is known of it. */
+@Composable
+fun editionFacts(edition: Edition): String {
+    val coverage = edition.coverage
+    return listOfNotNull(
+        stringResource(R.string.moku_only_english).takeIf { edition.isEnglishOnly },
+        when {
+            coverage == null || coverage.count == 0 -> null
+            coverage.count == 1 -> plural(R.string.moku_one_chapter, R.string.moku_many_chapters, 1)
+            coverage.isWhole -> stringResource(R.string.moku_chapters_range, coverage.first, coverage.last)
+            else -> stringResource(R.string.moku_chapters_between, coverage.count, coverage.first, coverage.last)
+        },
+    ).joinToString("  ·  ")
+}
+
+/** All the sources that have the work, with how much of it each one has. */
+@Composable
+fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
+    val finder = remember { Injekt.get<EditionFinder>() }
+    val navigator = LocalNavigator.currentOrThrow
+    val scope = rememberCoroutineScope()
+    val better = remember { BetterEdition() }
+    var editions by remember { mutableStateOf<List<Edition>?>(null) }
+    LaunchedEffect(manga.id) {
+        editions = try {
+            finder.editions(manga) { better.progress = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        better.progress = null
+    }
+    MokuSheet(onDismiss, stringResource(R.string.moku_change_source)) {
+        val list = editions
+        if (list == null || better.isMoving) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Spinner(modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(14.dp))
+                val progress = better.progress
+                Text(
+                    if (progress != null && progress.asked < progress.total) {
+                        stringResource(R.string.moku_asking_sources, progress.asked, progress.total)
+                    } else {
+                        stringResource(R.string.moku_better_choosing)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            Text(
+                stringResource(
+                    when {
+                        better.hasFailed -> R.string.moku_better_failed
+                        list.isEmpty() -> R.string.moku_editions_none
+                        else -> R.string.moku_editions_text
+                    },
+                ),
+                Modifier.padding(horizontal = MokuGutter).padding(bottom = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            list.forEach { edition ->
+                MokuRow(
+                    edition.sourceName,
+                    icon = MokuIcons.Swap,
+                    summary = editionFacts(edition),
+                    onClick = {
+                        scope.moveTo(finder, manga, edition, hasStarted, better) {
+                            onDismiss()
+                            navigator.replace(MangaScreen(it, true))
+                        }
+                    },
+                )
+            }
+        }
+    }
+}

@@ -1,8 +1,9 @@
 package app.mokumoku.source
 
-import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.CanonicalResolver
-import com.aallam.similarity.NormalizedLevenshtein
+import app.mokumoku.data.Editions
+import app.mokumoku.data.TitleIndex
+import app.mokumoku.data.mangaDexId
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.CancellationException
@@ -24,7 +25,6 @@ import tachiyomi.domain.source.service.SourceManager
 /** Moves a work to another source, on the same chapter, in one tap. */
 class SourceSwitcher(
     private val sourceManager: SourceManager,
-    private val preferences: MokuPreferences,
     private val canonical: CanonicalResolver,
     private val getManga: GetManga,
     private val getChapter: GetChapter,
@@ -32,17 +32,18 @@ class SourceSwitcher(
     private val networkToLocalManga: NetworkToLocalManga,
     private val updateFromRemote: UpdateMangaFromRemote,
     private val migrateManga: MigrateMangaUseCase,
+    private val titles: TitleIndex,
+    private val finder: EditionFinder,
 ) {
     data class Target(val mangaId: Long, val chapterId: Long, val sourceName: String)
-
-    private val similarity = NormalizedLevenshtein()
 
     /** Null when no other source has that chapter. */
     suspend fun switch(mangaId: Long, chapterId: Long): Target? {
         val manga = getManga.await(mangaId) ?: return null
         val chapter = getChapter.await(chapterId) ?: return null
+        val names = titles.names()
         for (source in candidates(manga)) {
-            val found = withTimeoutOrNull(SOURCE_TIMEOUT) { attempt(source, manga, chapter) } ?: continue
+            val found = withTimeoutOrNull(SOURCE_TIMEOUT) { attempt(source, manga, chapter, names) } ?: continue
             val (target, targetChapter) = found
             if (manga.favorite) {
                 migrateManga(manga, target, replace = true, presetFlags = FLAGS)
@@ -52,32 +53,24 @@ class SourceSwitcher(
         return null
     }
 
-    /** The built-in catalogue first, then the reader's own sources, only in the chosen languages. */
-    private fun candidates(manga: Manga): List<Source> {
-        val languages = preferences.languages
-        fun priority(source: Source): Int {
-            if (source.id == MangaDexNative.ID) return -1
-            // Only has its own works, which are nowhere else.
-            if (source.id == FreeComics.ID) return Int.MAX_VALUE
-            return languages.indexOfFirst { it.matches(source.lang) }.let { if (it < 0) Int.MAX_VALUE else it }
-        }
-        return sourceManager.getVisibleOnlineSources()
-            .filter { it.id != manga.source && priority(it) != Int.MAX_VALUE }
-            .sortedBy(::priority)
-            .take(MAX_SOURCES)
+    /** The built-in catalogue first, then the reader's own sources that answer best, only in the chosen languages. */
+    private suspend fun candidates(manga: Manga): List<Source> {
+        val own = finder.places().filter { !it.isLastResort }.map { it.source }
+        return (listOfNotNull(sourceManager.get(MangaDexNative.ID)) + own).filter { it.id != manga.source }.take(MAX_SOURCES)
     }
 
-    private suspend fun attempt(source: Source, manga: Manga, chapter: Chapter): Pair<Manga, Chapter>? = try {
+    private suspend fun attempt(source: Source, manga: Manga, chapter: Chapter, names: TitleIndex.Names): Pair<Manga, Chapter>? = try {
         val wantedId = canonical.peek(manga)
-        val wanted = CanonicalResolver.normalize(manga.ogTitle)
-        val match = source.getSearchManga(1, manga.ogTitle, source.getFilterList()).mangas
-            .map { result ->
-                val sameWork = MokuMemo.from(result.memo).canonicalId == wantedId
-                result to if (sameWork) 1.0 else similarity.similarity(wanted, CanonicalResolver.normalize(result.title))
+        val work = manga.mangaDexId()?.let { names.byId(it) }
+            ?: Editions.foldedNames(manga.ogTitle).firstNotNullOfOrNull(names.byName)
+        val known = listOf(manga.ogTitle) + work?.titles.orEmpty()
+        // Each source lists it by one of its names, not always by this one.
+        val match = finder.queries(manga.ogTitle, work).firstNotNullOfOrNull { query ->
+            source.getSearchManga(1, query, source.getFilterList()).mangas.firstOrNull { result ->
+                MokuMemo.from(result.memo).canonicalId == wantedId ||
+                    Editions.isSameWork(known, manga.ogAuthor, result.toDomainManga(source.id))
             }
-            .filter { it.second >= MIN_SIMILARITY }
-            .maxByOrNull { it.second }
-            ?.first
+        }
         match?.let {
             val target = networkToLocalManga(it.toDomainManga(source.id))
             updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()
@@ -93,16 +86,17 @@ class SourceSwitcher(
         null
     }
 
-    private companion object {
-        const val MIN_SIMILARITY = 0.85
-        const val MAX_SOURCES = 8
-        const val SOURCE_TIMEOUT = 20_000L
-        val FLAGS = setOf(
+    companion object {
+        private const val MAX_SOURCES = 12
+        private const val SOURCE_TIMEOUT = 20_000L
+        internal val FLAGS = setOf(
             MigrationFlag.CHAPTER,
             MigrationFlag.CATEGORY,
             MigrationFlag.TRACK,
             MigrationFlag.CUSTOM_COVER,
             MigrationFlag.NOTES,
+            // The order of the chapters and the way of reading.
+            MigrationFlag.EXTRA,
         )
     }
 }

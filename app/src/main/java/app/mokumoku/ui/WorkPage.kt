@@ -107,10 +107,12 @@ import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreenModel
+import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -138,7 +140,6 @@ class WorkActions(
     val downloadMany: ((DownloadAction) -> Unit)?,
     val share: (() -> Unit)?,
     val categories: (() -> Unit)?,
-    val changeSource: (() -> Unit)?,
 )
 
 @Composable
@@ -209,6 +210,10 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
     val onRead = { (next ?: first)?.let(actions.open) ?: Unit }
     val isMissingStart = first != null && first.chapterNumber >= 2
+    val better = rememberBetterEdition(state, hasStarted)
+    val isLocal = state.source.isLocalOrStub()
+    var showEditions by remember { mutableStateOf(false) }
+    val onChangeSource = { showEditions = true }.takeIf { !isLocal && state.source.id != MERGED_SOURCE_ID }
 
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         BoxWithConstraints(Modifier.fillMaxSize().grain()) {
@@ -236,14 +241,14 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (first == null && !state.isRefreshingData && actions.changeSource != null) {
+                        if (first == null && !state.isRefreshingData && !better.isBusy && onChangeSource != null) {
                             MokuPill(
                                 stringResource(R.string.moku_change_source),
-                                actions.changeSource,
+                                onChangeSource,
                                 Modifier.weight(1f),
                                 icon = MokuIcons.Swap,
                             )
-                        } else if (first == null && !state.isRefreshingData) {
+                        } else if (first == null && !state.isRefreshingData && !better.isBusy) {
                             MokuPill(
                                 stringResource(R.string.moku_try_again),
                                 actions.refresh,
@@ -257,7 +262,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                                 Modifier.weight(1f),
                                 icon = MokuIcons.Book,
                                 enabled = first != null,
-                                busy = first == null && state.isRefreshingData,
+                                busy = first == null,
                             )
                         }
                         MokuIconButton(
@@ -279,8 +284,10 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         )
                     }
                 }
-                if (isMissingStart) {
-                    item("latestart") { LateStart(first, actions.changeSource) }
+                if (better.found != null || better.isBusy || better.cameFrom != null) {
+                    item("better") { BetterEditionCard(better, manga, hasStarted, isOnlyWay = first == null) }
+                } else if (isMissingStart) {
+                    item("latestart") { LateStart(first, onChangeSource) }
                 }
                 item("about") { About(manga) }
                 if (mine != null) {
@@ -301,7 +308,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 }
                 // Without a single chapter, the card above already says it and offers the way out.
                 if (state.chapters.isNotEmpty() || state.isRefreshingData) {
-                    chapterItems(state, chapters, isSelecting, actions, { showDownloads = true }) { chapter ->
+                    chapterItems(state, chapters, isSelecting, actions, onChangeSource, { showDownloads = true }) { chapter ->
                         navigator.push(
                             CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
                         )
@@ -341,10 +348,11 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             option(R.string.moku_refresh, MokuIcons.Reread, actions.refresh)
             if (actions.downloadMany != null) option(R.string.moku_download, MokuIcons.Download) { showDownloads = true }
             actions.categories?.let { option(R.string.moku_categories, MokuIcons.Library, it) }
-            actions.changeSource?.let { option(R.string.moku_change_source, MokuIcons.Swap, it) }
+            onChangeSource?.let { option(R.string.moku_change_source, MokuIcons.Swap, it) }
             actions.share?.let { option(R.string.moku_share, MokuIcons.Share, it) }
         }
     }
+    if (showEditions) EditionsSheet(manga, hasStarted) { showEditions = false }
     if (showDownloads) {
         MokuSheet({ showDownloads = false }, stringResource(R.string.moku_download)) {
             listOf(
@@ -377,7 +385,7 @@ private fun WorkHeading(state: MangaScreenModel.State.Success, modifier: Modifie
         Text(
             manga.title,
             style = if (manga.title.length > 28) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
-            maxLines = 4,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
         val people = listOfNotNull(manga.author, manga.artist).flatMap { it.split(", ") }
@@ -527,6 +535,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     chapters: List<ChapterList.Item>,
     isSelecting: Boolean,
     actions: WorkActions,
+    onChangeSource: (() -> Unit)?,
     onDownload: () -> Unit,
     onComments: (Chapter) -> Unit,
 ) {
@@ -557,8 +566,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
                     "話",
                     stringResource(R.string.moku_no_chapters_title),
                     stringResource(R.string.moku_no_chapters_text),
-                    action = stringResource(if (actions.changeSource != null) R.string.moku_change_source else R.string.moku_try_again),
-                    onAction = actions.changeSource ?: actions.refresh,
+                    action = stringResource(if (onChangeSource != null) R.string.moku_change_source else R.string.moku_try_again),
+                    onAction = onChangeSource ?: actions.refresh,
                 )
             }
         }

@@ -48,6 +48,32 @@ class TitleIndexTest {
         names.any { titles -> titles.any { it.contains(expected, ignoreCase = true) } } shouldBe true
     }
 
+    /** What everybody looks for. Berserk was missing once because MangaDex files it under works for adults. */
+    @Test
+    fun `the famous ones are there`() = runBlocking<Unit> {
+        val missing = FAMOUS.split(';').filter { name ->
+            val key = TitleMatch.words(name).joinToString("")
+            index.search(name).take(3).none { hit ->
+                hit.work.titles.any { TitleMatch.words(it).joinToString("").contains(key) }
+            }
+        }
+        println("missing: $missing")
+        missing shouldBe emptyList<String>()
+    }
+
+    @Test
+    fun `works for adults are found by their name and never offered`() = runBlocking<Unit> {
+        index.search("berserk").first().work.title shouldBe "Berserk"
+        index.search("berserck").any { it.work.title == "Berserk" } shouldBe true
+        index.search("vagabond").first().work.isMature shouldBe true
+        for (word in listOf("harem", "isekai", "gal", "dungeon")) index.search(word).none { it.work.isMature } shouldBe true
+        val spanish = listOf("es", "es-la")
+        index.popular(spanish, 5000).none { it.isMature } shouldBe true
+        index.having(listOf("Action"), null, "").none { it.isMature } shouldBe true
+        val berserk = index.search("berserk").first().work
+        index.similar(berserk.mangaDexId, berserk.title, emptyList(), null, spanish, 50).none { it.isMature } shouldBe true
+    }
+
     @Test
     fun `nonsense finds nothing`() = runBlocking<Unit> {
         for (query in listOf("xqzwv", "asdfghjkl", "%%%")) index.search(query).size shouldBe 0
@@ -112,3 +138,19 @@ class TitleIndexTest {
         val index = TitleIndex { File("src/main/assets/moku_titles.txt").bufferedReader() }
     }
 }
+
+private const val FAMOUS = "Berserk;Vagabond;One Piece;Naruto;Bleach;Dragon Ball;Death Note;Fullmetal Alchemist;" +
+    "Hunter x Hunter;Attack on Titan;Demon Slayer;Jujutsu Kaisen;Chainsaw Man;Spy x Family;" +
+    "Tokyo Ghoul;Tokyo Revengers;Monster;20th Century Boys;Pluto;Vinland Saga;Kingdom;Slam Dunk;" +
+    "Haikyuu;Blue Lock;Kuroko no Basket;Oyasumi Punpun;Solanin;Goodbye Eri;Look Back;Fire Punch;" +
+    "Dandadan;Kaiju No. 8;Oshi no Ko;Frieren;Gintama;Fairy Tail;Black Clover;Mob Psycho 100;" +
+    "One Punch Man;Akira;Blame;Uzumaki;Tomie;Parasyte;Gantz;Claymore;Hellsing;Trigun;Nana;" +
+    "Fruits Basket;Ouran High School Host Club;Sailor Moon;Cardcaptor Sakura;Horimiya;Kaguya-sama;" +
+    "Komi Can't Communicate;Nisekoi;Toradora;Your Lie in April;A Silent Voice;The Promised Neverland;" +
+    "Dr. Stone;Fire Force;Soul Eater;Blue Exorcist;Noragami;Inuyasha;Ranma;Yu Yu Hakusho;JoJo;" +
+    "Rurouni Kenshin;Golden Kamuy;Dorohedoro;Goblin Slayer;Mushoku Tensei;Re:Zero;" +
+    "Sword Art Online;Overlord;Solo Leveling;Tower of God;Omniscient Reader;" +
+    "The Beginning After the End;Noblesse;The Breaker;Initial D;Great Teacher Onizuka;" +
+    "Detective Conan;Hajime no Ippo;Eyeshield 21;Assassination Classroom;Seven Deadly Sins;Baki;" +
+    "Grand Blue;Gokushufudou;Barakamon;Yotsuba;Mushishi;Natsume;Hell's Paradise;Sakamoto Days;" +
+    "Undead Unluck;Mashle;Prison School;Homunculus;Inside Mari"

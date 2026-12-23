@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -43,6 +44,7 @@ import okhttp3.Response
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -161,6 +163,10 @@ class MangaDexNative : HttpSource() {
         result
     }
 
+    /** Known once its chapters were listed. */
+    fun isOnlyInEnglish(work: SManga): Boolean =
+        MangaLanguage.ENGLISH !in preferences.languages && checkedToday()[work.url.substringAfterLast('/')] == Reach.NOTHING.sign
+
     /** Keeps the works that can be read from the start and have enough to get into them. */
     suspend fun filterReadable(works: List<SManga>, want: Int, isStrict: Boolean = false): List<SManga> {
         val result = mutableListOf<SManga>()
@@ -241,7 +247,7 @@ class MangaDexNative : HttpSource() {
         val url = apiUrl("manga") {
             addQueryParameter("limit", ids.size.toString())
             ids.forEach { addQueryParameter("ids[]", it) }
-            RATINGS.forEach { addQueryParameter("contentRating[]", it) }
+            ALL_RATINGS.forEach { addQueryParameter("contentRating[]", it) }
             addIncludes()
         }
         return coroutineScope {
@@ -310,7 +316,7 @@ class MangaDexNative : HttpSource() {
             addQueryParameter("title", title)
             addQueryParameter("limit", "10")
             addIncludes()
-            RATINGS.forEach { addQueryParameter("contentRating[]", it) }
+            ALL_RATINGS.forEach { addQueryParameter("contentRating[]", it) }
         }
         return get<MdList<MdManga>>(url).data.map { it.toSManga() to it.allTitles() }
     }
@@ -405,7 +411,7 @@ class MangaDexNative : HttpSource() {
                 addQueryParameter("order[chapter]", "desc")
                 addQueryParameter("includes[]", "scanlation_group")
                 languages.forEach { addQueryParameter("translatedLanguage[]", it.code) }
-                (RATINGS + "erotica").forEach { addQueryParameter("contentRating[]", it) }
+                ALL_RATINGS.forEach { addQueryParameter("contentRating[]", it) }
             }
             val page = get<MdList<MdChapter>>(url)
             all += page.data
@@ -596,8 +602,16 @@ class MangaDexNative : HttpSource() {
             block()
         }.build()
 
-    private suspend inline fun <reified T> get(url: HttpUrl): T =
-        with(json) { client.newCall(GET(url, headers)).awaitSuccess().parseAs<T>() }
+    private suspend inline fun <reified T> get(url: HttpUrl): T {
+        val response = try {
+            client.newCall(GET(url, headers)).awaitSuccess()
+        } catch (_: IOException) {
+            // The connection fell, which on a phone is usually a moment. A refusal of the site is not an IOException.
+            delay(RETRY_AFTER)
+            client.newCall(GET(url, headers)).awaitSuccess()
+        }
+        return with(json) { response.parseAs<T>() }
+    }
 
     companion object {
         const val DOUJINSHI = "b13b2a48-c720-44a9-9c77-39c9979373fb"
@@ -606,6 +620,7 @@ class MangaDexNative : HttpSource() {
         private const val UPLOADS = "https://uploads.mangadex.org"
         private const val REPORT = "https://api.mangadex.network/report"
         private const val PAGE_SIZE = 30
+        private const val RETRY_AFTER = 400L
 
         /** Larger, because part of each page has no chapters and is left out. */
         const val CATEGORY_SIZE = 60
@@ -615,6 +630,9 @@ class MangaDexNative : HttpSource() {
         private const val MAX_FEED = 10_000
         private const val NODE_LIFETIME = 10 * 60 * 1000L
         private val RATINGS = listOf("safe", "suggestive")
+
+        /** Also famous works for adults, such as Berserk: only for what was asked by its name or its id. */
+        private val ALL_RATINGS = RATINGS + "erotica"
         private val UUID_PATTERN = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
         private const val LONG_STRIP = "Long Strip"
         private val MARKDOWN_LINK = Regex("\\[([^]]+)]\\([^)]+\\)")

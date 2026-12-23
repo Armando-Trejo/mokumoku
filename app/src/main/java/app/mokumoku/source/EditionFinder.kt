@@ -1,0 +1,286 @@
+package app.mokumoku.source
+
+import android.util.LruCache
+import androidx.compose.runtime.Immutable
+import app.mokumoku.core.MangaLanguage
+import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.CanonicalResolver
+import app.mokumoku.data.Coverage
+import app.mokumoku.data.Edition
+import app.mokumoku.data.Editions
+import app.mokumoku.data.KnownWork
+import app.mokumoku.data.MokuStore
+import app.mokumoku.data.TitleIndex
+import app.mokumoku.data.TitleMatch
+import app.mokumoku.data.mangaDexId
+import eu.kanade.domain.manga.model.toSManga
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
+import mihon.domain.manga.model.toDomainManga
+import mihon.domain.migration.usecases.MigrateMangaUseCase
+import mihon.domain.source.interactor.UpdateMangaFromRemote
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.service.ChapterRecognition
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
+import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
+import tachiyomi.domain.manga.model.CustomMangaInfo
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Asks the sources of the reader for the same work and finds out which one has it whole. */
+class EditionFinder(
+    private val sourceManager: SourceManager,
+    private val preferences: MokuPreferences,
+    private val titles: TitleIndex,
+    private val networkToLocalManga: NetworkToLocalManga,
+    private val updateFromRemote: UpdateMangaFromRemote,
+    private val migrateManga: MigrateMangaUseCase,
+    private val store: MokuStore,
+    private val getCustomInfo: GetCustomMangaInfo,
+    private val setCustomInfo: SetCustomMangaInfo,
+) {
+    /** A source and the place of its language, see [Edition.language]. */
+    class Place(val source: Source, val language: Int, val trust: Float) {
+        /** In English for who does not read it, or with works that are nowhere else. */
+        val isLastResort get() = language == Edition.ENGLISH || source.id == FreeComics.ID
+    }
+
+    @Immutable
+    data class Progress(val asked: Int, val total: Int)
+
+    @Volatile private var lastAnswer = 0L
+    private val answers = LruCache<String, List<Edition>>(600)
+    private val coverages = LruCache<String, Edition>(300)
+
+    /** Works left for a more complete edition in this session, to say it once: the new id and the source left. */
+    private val arrivals = LruCache<Long, String>(20)
+
+    /** Every source that may have it, those of the reader's first language and those that answer first. */
+    suspend fun places(): List<Place> {
+        sourceManager.isInitialized.first { it }
+        val languages = preferences.languages
+        val record = preferences.sourceRecord()
+        return sourceManager.getVisibleOnlineSources().mapNotNull { source ->
+            val language = when {
+                source.id == MangaDexNative.ID -> return@mapNotNull null
+                source.id == FreeComics.ID -> languages.size
+                source.lang == "all" -> languages.size
+                else -> languages.indexOfFirst { it.matches(source.lang) }.takeIf { it >= 0 }
+                    ?: Edition.ENGLISH.takeIf { MangaLanguage.ENGLISH.matches(source.lang) }
+                    ?: return@mapNotNull null
+            }
+            Place(source, language, record.trust(source.id))
+        }.sortedWith(compareBy<Place> { it.trust < DOUBTFUL }.thenBy { it.language }.thenByDescending { it.trust })
+    }
+
+    /** What a source answers to the first of [queries] that satisfies [isEnough]. */
+    suspend fun ask(place: Place, queries: List<String>, isEnough: (List<Edition>) -> Boolean): List<Edition> {
+        var all = emptyList<Edition>()
+        for (query in queries) {
+            val key = "${place.source.id}·${place.language}·$query"
+            val found = answers.get(key) ?: request(place, query)?.also { answers.put(key, it) } ?: return all
+            all = (all + found).distinctBy { it.key }
+            if (isEnough(found)) break
+        }
+        return all
+    }
+
+    private suspend fun request(place: Place, query: String): List<Edition>? {
+        val source = place.source
+        val wait = if (place.trust < DOUBTFUL) 4_000L else 10_000L
+        val works = quietly { withTimeoutOrNull(wait) { source.getSearchManga(1, query, source.getFilterList()).mangas } }
+        if (works != null) lastAnswer = System.currentTimeMillis()
+        // Without connection none of them answers, and it is not their fault.
+        if (System.currentTimeMillis() - lastAnswer < 60_000) preferences.recordAnswer(source.id, works != null)
+        return works?.take(MAX_PER_SOURCE)?.mapIndexed { index, work ->
+            Edition(work.toDomainManga(source.id), source.name, place.language, index, trust = place.trust)
+        }
+    }
+
+    /** The other names worth asking for: sources in Spanish list a work by its Japanese, English or Spanish name. */
+    fun queries(first: String, work: KnownWork?): List<String> {
+        val chosen = mutableListOf(Editions.clean(first))
+        for (name in work?.titles.orEmpty()) {
+            if (chosen.size == MAX_QUERIES) break
+            // In letters every source can look for, and not another spelling of one already chosen.
+            if (name.any { it.isLetter() && it > 'ɏ' } || name.length !in 3..70) continue
+            if (Editions.variant(name).isNotEmpty()) continue
+            if (chosen.none { TitleMatch.score(it, name) > .7f || TitleMatch.score(name, it) > .7f }) chosen += name
+        }
+        return chosen.distinctBy(CanonicalResolver::normalize)
+    }
+
+    /** Looks inside [editions] to count their chapters. Those that do not answer come back as they were. */
+    suspend fun probe(editions: List<Edition>): List<Edition> = coroutineScope {
+        editions.map { edition -> async(Dispatchers.IO) { probe(edition) } }.awaitAll()
+    }
+
+    private suspend fun probe(edition: Edition): Edition {
+        coverages.get(edition.key)?.let { return edition.copy(coverage = it.coverage, language = it.language) }
+        val source = sourceManager.get(edition.manga.source) ?: return edition
+        val counted = quietly {
+            withTimeoutOrNull(15_000) {
+                val work = edition.manga.toSManga()
+                val chapters = source.getMangaUpdate(work, emptyList(), fetchDetails = false, fetchChapters = true).chapters
+                val numbers = chapters.map { chapter ->
+                    (source as? HttpSource)?.prepareNewChapter(chapter, work)
+                    ChapterRecognition.parseChapterNumber(work.title, chapter.name, chapter.chapter_number.toDouble()).toFloat()
+                }
+                val language = if (source is MangaDexNative && source.isOnlyInEnglish(work)) Edition.ENGLISH else edition.language
+                edition.copy(coverage = Coverage.of(numbers), language = language)
+            }
+        } ?: return edition
+        coverages.put(edition.key, counted)
+        return counted
+    }
+
+    /** Whether what is open leaves the story without its beginning, with holes or in another language. */
+    fun isPoor(manga: Manga, numbers: List<Float>): Boolean {
+        val coverage = Coverage.of(numbers)
+        return !coverage.isWhole || coverage.count < FEW || isOnlyInEnglish(manga)
+    }
+
+    private fun isOnlyInEnglish(manga: Manga): Boolean {
+        val native = sourceManager.get(manga.source) as? MangaDexNative ?: return false
+        return native.isOnlyInEnglish(manga.toSManga())
+    }
+
+    /** All the editions of [manga] in the other sources, with their chapters counted, the best first. */
+    suspend fun editions(manga: Manga, onProgress: (Progress) -> Unit = {}): List<Edition> = withContext(Dispatchers.IO) {
+        val names = titles.names()
+        val dexId = manga.mangaDexId()
+        val work = dexId?.let(names.byId) ?: Editions.foldedNames(manga.ogTitle).firstNotNullOfOrNull(names.byName)
+        val wanted = (listOf(manga.ogTitle) + work?.titles.orEmpty()).distinct()
+        val queries = queries(manga.ogTitle, work)
+        fun isSame(edition: Edition) = Editions.isSameWork(wanted, manga.ogAuthor, edition.manga)
+
+        val places = places().filter { it.source.id != manga.source && it.source.id != FreeComics.ID }
+        val found = mutableListOf<Edition>()
+        val asked = AtomicInteger()
+        val total = places.size
+        onProgress(Progress(0, total))
+        coroutineScope {
+            val permits = Semaphore(AT_ONCE)
+            val own = AtomicInteger()
+            val jobs = places.map { place ->
+                launch {
+                    permits.withPermit {
+                        val same = ask(place, queries) { it.any(::isSame) }.filter(::isSame).take(2)
+                        synchronized(found) { found += same }
+                        if (place.language != Edition.ENGLISH) own.addAndGet(same.size)
+                        onProgress(Progress(asked.incrementAndGet(), total))
+                    }
+                }
+            }
+            if (manga.source != MangaDexNative.ID && work != null) {
+                val native = sourceManager.get(MangaDexNative.ID) as? MangaDexNative
+                quietly { withTimeoutOrNull(10_000) { native?.getByIds(listOf(work.mangaDexId)) } }.orEmpty().forEach {
+                    synchronized(found) { found += Edition(it.toDomainManga(MangaDexNative.ID), "MangaDex") }
+                }
+            }
+            // With enough to choose from, the slow ones are not waited for.
+            val clock = launch {
+                var waited = 0
+                while (waited < 30_000 && (waited < 9_000 || own.get() < 3)) {
+                    delay(500)
+                    waited += 500
+                }
+                jobs.forEach { it.cancel() }
+            }
+            jobs.joinAll()
+            clock.cancel()
+        }
+        val (own, english) = found.distinctBy { it.key }.sortedWith(Editions.ORDER).partition { !it.isEnglishOnly }
+        val counted = probe(own.take(MAX_PROBED)).toMutableList()
+        if (counted.none { it.coverage?.isWhole == true }) counted += probe(own.drop(MAX_PROBED).take(MAX_PROBED))
+        if (counted.none { (it.coverage?.count ?: 0) > 0 }) counted += probe(english.take(3))
+        val best = Editions.best(counted)
+        counted.filter { (it.coverage?.count ?: 0) > 0 }
+            .sortedWith(compareByDescending<Edition> { it.key == best?.key }.thenBy { it.isEnglishOnly }.thenByDescending { it.coverage?.value })
+    }
+
+    /** A clearly better edition than [numbers], the chapters that are open now. Null when there is none. */
+    suspend fun better(manga: Manga, numbers: List<Float>, onProgress: (Progress) -> Unit): Edition? {
+        if (preferences.wasLookedFor(manga.id, signature())) return null
+        val current = if (isOnlyInEnglish(manga)) Coverage.NONE else Coverage.of(numbers)
+        val best = editions(manga, onProgress).firstOrNull()
+            ?.takeIf { Editions.isMuchBetter(if (it.isEnglishOnly) Coverage.of(numbers) else current, it.coverage ?: Coverage.NONE) }
+        if (best == null) preferences.rememberLookedFor(manga.id, signature())
+        return best
+    }
+
+    /** Whoever adds a source or changes the languages deserves another look. */
+    private suspend fun signature() = places().size * 31 + preferences.languages.hashCode() % 1000
+
+    suspend fun hasOthers() = places().any { it.source.id != FreeComics.ID }
+
+    /** The work as a row of this phone, ready to open. With [canonicalId], its diary and reviews are those of the work. */
+    suspend fun save(edition: Edition, canonicalId: String? = null): Manga {
+        if (canonicalId != null && edition.manga.mangaDexId() == null) {
+            store.rememberCanonical("${edition.manga.source}:${edition.manga.url}", canonicalId)
+        }
+        val saved = networkToLocalManga(edition.manga)
+        if (saved.source == MangaDexNative.ID) return saved
+        // Each site calls it its own way: here it keeps the name it is known by, unless the reader gave it another.
+        val names = titles.names()
+        val name = (canonicalId?.let(names.byId) ?: Editions.foldedNames(saved.ogTitle).firstNotNullOfOrNull(names.byName))?.title
+        if (name != null && name != saved.ogTitle && getCustomInfo.get(saved.id) == null) {
+            setCustomInfo.set(CustomMangaInfo(saved.id, name))
+        }
+        return saved
+    }
+
+    /** Opens [edition] in place of [manga]. What was saved or read goes with it. */
+    suspend fun move(manga: Manga, edition: Edition, keepsProgress: Boolean, isOwnIdea: Boolean = false): Long {
+        val id = MokuMemo.from(manga.memo).canonicalId ?: store.canonical.value["${manga.source}:${manga.url}"]
+        val target = save(edition, id)
+        if (manga.favorite || keepsProgress) {
+            updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()
+            migrateManga(manga, target, replace = true, presetFlags = SourceSwitcher.FLAGS)
+        }
+        // Only said when nobody asked for it.
+        if (isOwnIdea) {
+            arrivals.put(target.id, if (manga.source == MangaDexNative.ID) "MangaDex" else sourceManager.get(manga.source)?.name.orEmpty())
+        }
+        preferences.rememberLookedFor(target.id, signature())
+        return target.id
+    }
+
+    /** The source that was left to open this one, said only once. */
+    fun arrival(mangaId: Long): String? = arrivals.remove(mangaId)
+
+    private suspend fun <T> quietly(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        // Extensions are other people's code: whatever breaks in one stays in it.
+        logcat(LogPriority.INFO, e) { "A source did not answer" }
+        null
+    }
+
+    companion object {
+        const val AT_ONCE = 20
+        private const val MAX_PER_SOURCE = 12
+        private const val MAX_QUERIES = 3
+        private const val MAX_PROBED = 6
+        private const val FEW = 15
+        private const val DOUBTFUL = .2f
+    }
+}

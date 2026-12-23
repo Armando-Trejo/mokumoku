@@ -32,6 +32,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.InMemoryPreferenceStore.InMemoryPreference
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.manga.model.Manga
@@ -91,7 +92,11 @@ class MigrationListScreenModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         // Naming a title's source reads the source preferences from Injekt
         previousInjekt = Injekt
-        Injekt = InjektScope(DefaultRegistrar()).apply { addSingleton(sourcePreferences) }
+        Injekt = InjektScope(DefaultRegistrar()).apply {
+            addSingleton(sourcePreferences)
+            // MOKU: titles outside the library can have their own name too
+            addSingleton(mockk<GetCustomMangaInfo> { every { this@mockk.get(any()) } returns null })
+        }
         // XLog isn't set up in unit tests, so logging a source's Error falls back to android.util.Log
         mockkStatic(Log::class)
         every { Log.getStackTraceString(any()) } returns ""

@@ -14,6 +14,7 @@ import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.WorkOpener
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
@@ -37,6 +38,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get()) }
-        addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     }
 }

@@ -101,7 +101,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
 import logcat.LogPriority
-import mihon.feature.migration.config.MigrationConfigScreen
 import mihon.feature.migration.dialog.MigrateMangaDialog
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -304,9 +303,6 @@ class MangaScreen(
                 downloadMany = screenModel::runDownloadAction.takeIf { !isLocal },
                 share = { shareManga(context, screenModel.manga, screenModel.source) }.takeIf { isHttpSource },
                 categories = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
-                changeSource = { navigator.push(MigrationConfigScreen(successState.manga.id)) }.takeIf {
-                    successState.manga.favorite && successState.manga.source != MERGED_SOURCE_ID
-                },
             ),
         )
         // MOKU <--

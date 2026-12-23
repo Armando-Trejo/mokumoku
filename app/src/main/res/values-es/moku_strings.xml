@@ -695,4 +695,18 @@
     <string name="moku_update_failed">No se pudo terminar la descarga. Lo que ya bajó se conserva.</string>
     <string name="moku_update_permission">Permite que MokuMoku instale apps, solo esta vez, y regresa: la descarga empieza sola.</string>
     <string name="moku_retry">Reintentar</string>
+    <string name="moku_results">Resultados</string>
+    <string name="moku_chapters_between">%1$d capítulos, entre el %2$d y el %3$d</string>
+    <string name="moku_chapters_range">capítulos %1$d a %2$d</string>
+    <string name="moku_in_sources">En %1$d fuentes</string>
+    <string name="moku_asking_sources">Consultando tus fuentes: %1$d de %2$d</string>
+    <string name="moku_better_title">Más completa en %1$s</string>
+    <string name="moku_better_keeps">Tu avance y tu diario se conservan</string>
+    <string name="moku_better_failed">No se pudo cambiar. Inténtalo de nuevo.</string>
+    <string name="moku_better_go">Cambiar a esa</string>
+    <string name="moku_better_looking">Buscando la serie completa en tus fuentes: %1$d de %2$d</string>
+    <string name="moku_better_choosing">Eligiendo la edición más completa…</string>
+    <string name="moku_better_arrived">La abrimos aquí porque en %1$s hay menos capítulos.</string>
+    <string name="moku_editions_text">La más completa va primero. Tu avance se conserva.</string>
+    <string name="moku_editions_none">Ninguna de tus otras fuentes la tiene. Puedes agregar más en Ajustes, Fuentes.</string>
 </resources>

@@ -477,6 +477,9 @@ fun SectionTitle(
             title,
             Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
+            // Some works have titles of three lines, and a heading is not the place to read them whole.
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
         if (action != null) {
             TextAction(action, onAction)
@@ -688,6 +691,8 @@ fun MokuSheet(
                     title,
                     Modifier.padding(horizontal = MokuGutter, vertical = 10.dp).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             content()

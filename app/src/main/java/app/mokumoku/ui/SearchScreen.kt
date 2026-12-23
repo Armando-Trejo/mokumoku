@@ -1,5 +1,6 @@
 package app.mokumoku.ui
 
+import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,12 +51,19 @@ import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import app.mokumoku.data.CanonicalResolver
+import app.mokumoku.data.CoverPrint
+import app.mokumoku.data.Edition
+import app.mokumoku.data.Editions
+import app.mokumoku.data.FoundWork
+import app.mokumoku.data.KnownWork
+import app.mokumoku.data.TitleHit
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.TitleMatch
 import app.mokumoku.data.WorkOpener
+import app.mokumoku.data.mangaDexId
 import app.mokumoku.source.Audience
 import app.mokumoku.source.Category
-import app.mokumoku.source.FreeComics
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MangaDexNative.Reach
@@ -69,6 +77,7 @@ import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuTextField
+import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
@@ -86,56 +95,57 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import mihon.domain.manga.model.toDomainManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
-/** One box for everything: your shelf, the catalogue and any other source you added. */
+/** One box for everything: the shelf, the catalogue and every source of the reader, in one list with each work once. */
 class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(initial)) {
     @Immutable
     data class State(
         val query: String = "",
         val isSearching: Boolean = false,
         val mine: List<Manga> = emptyList(),
-        val catalogue: List<Manga> = emptyList(),
-        /** Those of the catalogue that do not begin at the first chapter or have holes. */
-        val partial: Set<Long> = emptySet(),
-        /** They can be read whole, but only in English. */
-        val english: List<Manga> = emptyList(),
-        /** The work that was surely meant is one of [english]. */
-        val isEnglishFirst: Boolean = false,
+        /** What looks like the query, the closest first, whatever source it is in. */
+        val works: List<FoundWork> = emptyList(),
         /** Works of the author with that name. */
-        val byAuthor: List<Manga> = emptyList(),
+        val byAuthor: List<FoundWork> = emptyList(),
         /** The title that was understood when it was not written like that. */
         val corrected: String? = null,
-        /** The work that was surely meant, when it has no chapters to read here, and what resembles it. */
+        /** The work that was surely meant, when no source has it, and what resembles it. */
         val missing: String? = null,
         val instead: List<Manga> = emptyList(),
-        val others: List<Pair<String, Manga>> = emptyList(),
+        /** How many sources were asked and how many there are. */
+        val progress: EditionFinder.Progress? = null,
         val suggestions: List<Manga> = emptyList(),
         val failed: Boolean = false,
     ) {
-        val isEmpty
-            get() = mine.isEmpty() && catalogue.isEmpty() && english.isEmpty() && byAuthor.isEmpty() && instead.isEmpty() &&
-                others.isEmpty()
+        val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && instead.isEmpty()
     }
 
     private val sourceManager: SourceManager = Injekt.get()
     private val opener: WorkOpener = Injekt.get()
     private val titles: TitleIndex = Injekt.get()
+    private val finder: EditionFinder = Injekt.get()
     private val preferences: MokuPreferences = Injekt.get()
     val history = preferences.searches.stateIn(screenModelScope, SharingStarted.Eagerly, emptyList())
     private var search: Job? = null
@@ -161,11 +171,29 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         }
         if (wanted.length < 2) return
         search = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            delay(300)
-            val languages = preferences.languages
+            delay(350)
+            Search(wanted).run()
+        }
+    }
+
+    /** Everything that is known while one query is being answered. */
+    private inner class Search(private val wanted: String) {
+        private val languages = preferences.languages
+        private val codes = languages.map { it.code }
+        private val normal = CanonicalResolver.normalize(wanted)
+        private val pool = LinkedHashMap<String, Edition>()
+        private val authored = LinkedHashMap<String, Edition>()
+        private val prints = ConcurrentHashMap<String, Long>()
+        private val portraits = ConcurrentHashMap<String, Manga>()
+        private val changes = Channel<Unit>(Channel.CONFLATED)
+        private lateinit var names: TitleIndex.Names
+        private lateinit var hits: Map<String, TitleHit>
+        private var mine = emptyList<Manga>()
+
+        suspend fun run() = coroutineScope {
+            names = titles.names()
             val library = Injekt.get<GetLibraryManga>().await().map { it.manga }
-            val normal = CanonicalResolver.normalize(wanted)
-            val mine = library.map { it to TitleMatch.score(wanted, it.title) }
+            mine = library.map { it to score(it) }
                 .filter { (work, score) ->
                     score >= TitleMatch.GOOD ||
                         (normal.length > 1 && CanonicalResolver.normalize(work.title).contains(normal))
@@ -173,134 +201,211 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                 .sortedByDescending { it.second }.map { it.first }
             mutableState.update { it.copy(mine = mine.take(5)) }
 
-            // The list inside the app understands what was meant; the catalogue only knows exact words.
-            val codes = languages.map { it.code }
-            val native = native()
-            val hits = guarded { titles.search(wanted, languages = codes) }.orEmpty()
-            val best = hits.maxByOrNull { it.fame }
+            // The list inside the app understands what was meant; the sources only know exact words.
+            val found = guarded { titles.search(wanted, languages = codes) }.orEmpty()
+            hits = found.associateBy { it.work.mangaDexId }
+            val best = found.maxByOrNull { it.fame }
             val isWritten = best == null || best.work.titles.any { CanonicalResolver.normalize(it).contains(normal) }
             val meant = if (isWritten) wanted else best.work.title
             mutableState.update { it.copy(corrected = meant.takeIf { !isWritten }) }
+            val sure = best?.work?.takeIf { best.quality > SURE }
 
-            // Works lose and win chapters: the one that was surely meant is asked again before saying it has none.
-            val sure = best?.takeIf { !it.work.isIn(codes) && it.quality > SURE }?.work
-            val isBack = sure != null &&
-                guarded { native.reach(listOf(sure.mangaDexId), isStrict = true) }?.get(sure.mangaDexId)
-                    .let { it != null && it != Reach.NOTHING }
-            val readable = hits.map { it.work }.filter { it.isIn(codes) || (isBack && it === sure) }.take(MAX_RESULTS)
-            val isEnglishExtra = MangaLanguage.ENGLISH !in languages
-            val english = if (!isEnglishExtra) {
+            val painter = launch {
+                for (change in changes) {
+                    show()
+                    // One change at a time can be followed; twenty per second cannot.
+                    delay(350)
+                }
+            }
+            var hasAnswer = false
+            val catalogue = launch { if (askCatalogue(found, meant, sure)) hasAnswer = true }
+            val counting = launch {
+                delay(4_000)
+                countChapters()
+            }
+            val places = finder.places()
+            val queries = finder.queries(meant, sure)
+            val asked = AtomicInteger()
+            val permits = Semaphore(EditionFinder.AT_ONCE)
+            places.map { place ->
+                launch {
+                    permits.withPermit {
+                        val answer = finder.ask(place, queries) { editions ->
+                            editions.any { if (sure != null) workOf(it) === sure else looksLikeIt(it) }
+                        }
+                        if (answer.isNotEmpty()) hasAnswer = true
+                        add(answer)
+                        mutableState.update { it.copy(progress = EditionFinder.Progress(asked.incrementAndGet(), places.size)) }
+                    }
+                }
+            }.joinAll()
+            catalogue.join()
+            compareCovers()
+            counting.cancelAndJoin()
+            countChapters()
+            painter.cancelAndJoin()
+            show()
+            // Only now it is true that nobody has it.
+            val isMissing = sure != null && mine.none { workOf(it) === sure } &&
+                state.value.works.none { it.known === sure }
+            if (isMissing) {
+                val alike = titles.similar(sure.mangaDexId, sure.title, emptyList(), null, codes, 8)
+                val works = guarded { opener.save(native().getByIds(alike.map { it.mangaDexId }), MangaDexNative.ID) }
+                mutableState.update { it.copy(missing = sure.title, instead = works.orEmpty()) }
+            }
+            mutableState.update { it.copy(isSearching = false, failed = !hasAnswer) }
+        }
+
+        private fun workOf(edition: Edition) = workOf(edition.manga)
+
+        private fun workOf(manga: Manga) = manga.mangaDexId()?.let(names.byId)
+            ?: Editions.foldedNames(manga.ogTitle).firstNotNullOfOrNull(names.byName)
+
+        private fun score(manga: Manga): Float =
+            maxOf(TitleMatch.score(wanted, Editions.clean(manga.title)), manga.mangaDexId()?.let { names.byId(it) }?.titles?.maxOf { TitleMatch.score(wanted, it) } ?: 0f)
+
+        private fun looksLikeIt(edition: Edition): Boolean {
+            val work = workOf(edition)
+            return (work != null && work.mangaDexId in hits) || score(edition.manga) >= TitleMatch.GOOD ||
+                work?.titles.orEmpty().any { TitleMatch.score(wanted, it) >= TitleMatch.GOOD }
+        }
+
+        /** Sources answer with many other things: only what looks like it, or is by that author, comes in. */
+        private fun add(editions: List<Edition>) {
+            val (alike, rest) = editions.partition(::looksLikeIt)
+            val byAuthor = if (normal.length < 4 || normal.any(Char::isDigit)) {
                 emptyList()
             } else {
-                hits.map { it.work }.filter { it !in readable && it.isWhole(listOf(MangaLanguage.ENGLISH.code)) }.take(4)
+                rest.filter { edition -> edition.manga.ogAuthor?.let { TitleMatch.score(wanted, it) >= SURE } == true }
             }
-
-            val isMissing = sure != null && !isBack && sure !in english && mine.none { it.dexId == sure.mangaDexId }
-            mutableState.update {
-                it.copy(missing = sure?.title.takeIf { isMissing }, isEnglishFirst = sure != null && !isBack && sure in english)
+            synchronized(pool) {
+                alike.forEach { pool[it.key] = it }
+                byAuthor.forEach { authored[it.key] = it }
             }
+            changes.trySend(Unit)
+        }
 
-            val mineIds = mine.map { it.id }.toSet()
-            fun List<Manga>.fresh() = filter { it.id !in mineIds }
-            val byList = async {
-                guarded { opener.save(native.getByIds(readable.map { it.mangaDexId }), MangaDexNative.ID) }
+        private fun show() {
+            val (alike, byAuthor) = synchronized(pool) { pool.values.toList() to authored.values.toList() }
+            val works = Editions.group(wanted, alike, names.byName, names.byId, hits, prints).filterNot(::isMine)
+            val keys = works.map { it.key }.toSet()
+            val others = Editions.group(wanted, byAuthor, names.byName, names.byId, atLeast = 0f)
+                .filter { it.key !in keys && !isMine(it) }
+            val shown = works.take(MAX_RESULTS).map { work -> work.withPortrait(work.known?.let { portraits[it.mangaDexId] }) }
+            mutableState.update { it.copy(works = Editions.settle(it.works, shown), byAuthor = others.take(12)) }
+        }
+
+        private fun isMine(work: FoundWork) = mine.any { saved ->
+            work.editions.any { it.manga.source == saved.source && it.manga.url == saved.url } ||
+                (work.known != null && work.known === workOf(saved)) ||
+                Editions.isSameWork(listOf(work.best.manga.ogTitle), work.best.manga.ogAuthor, saved)
+        }
+
+        private fun rememberPortrait(work: SManga) {
+            portraits[work.url.substringAfterLast('/')] = work.toDomainManga(MangaDexNative.ID)
+        }
+
+        /** False when the catalogue did not answer. */
+        private suspend fun askCatalogue(found: List<TitleHit>, meant: String, sure: KnownWork?): Boolean = coroutineScope {
+            val native = native()
+            val isEnglishExtra = MangaLanguage.ENGLISH !in languages
+            val inEnglish = listOf(MangaLanguage.ENGLISH.code)
+            // Works lose and win chapters: the one that was surely meant is always asked again.
+            val (listed, others) = found.map { it.work }
+                .partition { it.isIn(codes) || it === sure || (isEnglishExtra && it.isWhole(inEnglish)) }
+            val byList = async { guarded { native.getByIds(listed.take(MAX_LISTED).map { it.mangaDexId }) } }
+            // Without chapters there, their name and cover still serve for what other sources have.
+            launch {
+                guarded { native.getByIds(others.take(MAX_LISTED).map { it.mangaDexId }) }.orEmpty().forEach(::rememberPortrait)
+                changes.trySend(Unit)
             }
             // What the list does not know: newer or less read works.
-            val byName = async { guarded { fromCatalogue(native, wanted, meant, hits.isEmpty()) } }
+            val byName = async { guarded { fromCatalogue(native, meant, found.isEmpty()) } }
             val byAuthor = async {
-                if (normal.length < 4 || normal.any(Char::isDigit)) {
-                    emptyList()
-                } else {
-                    guarded { opener.save(readable(native, native.getByAuthor(wanted)), MangaDexNative.ID) }.orEmpty()
-                }
+                if (normal.length < 4 || normal.any(Char::isDigit)) null else guarded { native.getByAuthor(wanted) }
             }
-            val partial = mutableSetOf<Long>()
-            byList.await()?.let { found ->
-                val reach = guarded { native.reach(readable.map { it.mangaDexId }) }.orEmpty()
-                val works = found.filter { reach[it.dexId] != Reach.NOTHING }
-                works.filter { reach[it.dexId] == Reach.LATE }.mapTo(partial) { it.id }
-                mutableState.update { it.copy(catalogue = works.fresh(), partial = partial.toSet()) }
+            suspend fun bring(works: List<SManga>?) {
+                if (works.isNullOrEmpty()) return
+                works.forEach(::rememberPortrait)
+                val ids = works.map { it.url.substringAfterLast('/') }
+                val reach = guarded { native.reach(ids, isStrict = false) }.orEmpty()
+                add(
+                    works.mapIndexedNotNull { index, work ->
+                        val id = ids[index]
+                        val isEnglish = isEnglishExtra && names.byId(id)?.isWhole(inEnglish) == true
+                        val language = when (reach[id]) {
+                            Reach.NOTHING -> if (isEnglish) Edition.ENGLISH else return@mapIndexedNotNull null
+                            null -> if (names.byId(id)?.isIn(codes) == true) 0 else return@mapIndexedNotNull null
+                            else -> 0
+                        }
+                        Edition(
+                            work.toDomainManga(MangaDexNative.ID),
+                            "MangaDex",
+                            language,
+                            index,
+                            isPartial = reach[id] == Reach.LATE || reach[id] == Reach.SHORT,
+                            trust = 1f,
+                        )
+                    },
+                )
             }
-            val named = byName.await()
-            val listed = state.value.catalogue
-            val found = if (named == null && byList.await() == null) {
-                null
-            } else {
-                val extra = named.orEmpty()
-                guarded { native.reach(extra.map { it.dexId }) }.orEmpty().let { reach ->
-                    extra.filter { reach[it.dexId] == Reach.LATE }.mapTo(partial) { it.id }
-                }
-                // Somebody who writes a whole title that is not in the list wants that one.
-                val (exact, rest) = extra.partition { (best?.quality ?: 0f) < SURE && TitleMatch.score(wanted, it.title) > SURE }
-                (exact + listed + rest).distinctBy { it.id }
-            }
-            mutableState.update { it.copy(catalogue = found.orEmpty().fresh(), partial = partial.toSet()) }
-            byAuthor.await().let { works ->
-                mutableState.update { state ->
-                    state.copy(byAuthor = works.fresh().filter { work -> state.catalogue.none { it.id == work.id } })
-                }
-            }
-            if (english.isNotEmpty()) {
-                val works = guarded { opener.save(native.getByIds(english.map { it.mangaDexId }), MangaDexNative.ID) }
-                mutableState.update { state ->
-                    state.copy(english = works.orEmpty().fresh().filter { work -> state.catalogue.none { it.id == work.id } })
-                }
-            }
-            if (sure != null && isMissing) {
-                val alike = titles.similar(sure.mangaDexId, sure.title, emptyList(), null, codes, 8)
-                val works = guarded { opener.save(native.getByIds(alike.map { it.mangaDexId }), MangaDexNative.ID) }
-                mutableState.update { it.copy(instead = works.orEmpty().fresh()) }
+            listOf(byList, byName, byAuthor).map { answer -> launch { bring(answer.await()) } }.joinAll()
+            byList.await() != null || byName.await() != null
+        }
+
+        /** Only finds what is written as it is, so what was understood is asked instead. */
+        private suspend fun fromCatalogue(native: MangaDexNative, meant: String, isUnknown: Boolean): List<SManga> =
+            native.getSearchManga(1, meant, native.getFilterList()).mangas.take(MAX_LISTED).ifEmpty {
+                // One bad word is enough for the catalogue to find nothing: the longest one usually is right.
+                val longest = wanted.split(' ').maxBy { it.length }
+                if (!isUnknown || longest.length < 4 || longest == wanted) return emptyList()
+                native.getSearchManga(1, longest, native.getFilterList()).mangas
             }
 
-            val known = (mine + found.orEmpty()).map { CanonicalResolver.normalize(it.title) }.toMutableSet()
-            val permits = Semaphore(4)
-            val sources = sourceManager.getVisibleOnlineSources()
-                .filter { source -> source.id != MangaDexNative.ID && (source.id == FreeComics.ID || languages.any { it.matches(source.lang) }) }
-                .sortedBy { source -> languages.indexOfFirst { it.matches(source.lang) } }
+        /** The first results say how much of the story each edition has, and open the one that has most. */
+        private suspend fun countChapters() {
+            show()
+            val first = state.value.works.take(PROBED_WORKS)
             coroutineScope {
-                sources.forEach { source ->
+                first.forEach { work ->
+                    launch {
+                        val own = work.editions.filterNot { it.isEnglishOnly }.ifEmpty { work.editions }
+                        val counted = finder.probe(own.distinctBy { it.manga.source }.take(PROBED_EDITIONS))
+                        synchronized(pool) { counted.forEach { if (it.key in pool) pool[it.key] = it } }
+                        changes.trySend(Unit)
+                    }
+                }
+            }
+        }
+
+        /** Two names that nobody knows are the same work: their covers say it. */
+        private suspend fun compareCovers() {
+            show()
+            val works = state.value.works.take(COMPARED)
+            if (works.count { it.known == null } == 0 || works.size < 2) return
+            val context = Injekt.get<Application>()
+            val permits = Semaphore(6)
+            coroutineScope {
+                works.forEach { work ->
                     launch {
                         permits.withPermit {
-                            val results = withTimeoutOrNull(12_000) {
-                                guarded {
-                                    opener.save(
-                                        source.getSearchManga(1, meant, source.getFilterList()).mangas.take(10),
-                                        source.id,
-                                    )
-                                }
-                            }.orEmpty()
-                            mutableState.update { state ->
-                                val fresh = results.filter {
-                                    synchronized(known) { known.add(CanonicalResolver.normalize(it.title)) }
-                                }
-                                state.copy(others = state.others + fresh.map { source.name to it })
-                            }
+                            val edition = work.editions.firstOrNull { it.manga.mangaDexId() != null } ?: work.best
+                            guarded { CoverPrint.of(context, edition.manga) }?.let { prints[edition.key] = it }
                         }
                     }
                 }
             }
-            mutableState.update { it.copy(isSearching = false, failed = found == null) }
         }
     }
 
-    /** Only finds what is written as it is, so what was understood is asked instead. */
-    private suspend fun fromCatalogue(native: MangaDexNative, wanted: String, meant: String, isUnknown: Boolean): List<Manga> {
-        val found = native.getSearchManga(1, meant, native.getFilterList()).mangas.take(MAX_RESULTS).ifEmpty {
-            // One bad word is enough for the catalogue to find nothing: the longest one usually is right.
-            val longest = wanted.split(' ').maxBy { it.length }
-            if (!isUnknown || longest.length < 4 || longest == wanted) return emptyList()
-            native.getSearchManga(1, longest, native.getFilterList()).mangas.filter { TitleMatch.score(wanted, it.title) > .45f }
+    /** Leaves [work] ready in this phone and says where it is. */
+    fun open(work: FoundWork, onReady: (Long) -> Unit) {
+        screenModelScope.launch(StartGuard.quiet) {
+            val canonicalId = MokuMemo.from(work.face.memo).canonicalId
+            val id = withContext(Dispatchers.IO) { finder.save(work.best, canonicalId).id }
+            onReady(id)
         }
-        return opener.save(readable(native, found), MangaDexNative.ID)
     }
-
-    /** Leaves out what has no chapters; what could not be asked stays out too. */
-    private suspend fun readable(native: MangaDexNative, works: List<SManga>): List<SManga> {
-        val reach = native.reach(works.map { it.url.substringAfterLast('/') })
-        return works.filter { work -> reach[work.url.substringAfterLast('/')].let { it != null && it != Reach.NOTHING } }
-    }
-
-    private val Manga.dexId get() = url.substringAfterLast('/')
 
     fun remember() = preferences.rememberSearch(state.value.query)
     fun forget(query: String) = preferences.forgetSearch(query)
@@ -315,7 +420,11 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
     }
 
     private companion object {
-        const val MAX_RESULTS = 20
+        const val MAX_RESULTS = 40
+        const val MAX_LISTED = 24
+        const val PROBED_WORKS = 3
+        const val PROBED_EDITIONS = 5
+        const val COMPARED = 16
 
         /** From here up, it is the work that was meant. */
         const val SURE = .9f
@@ -337,6 +446,12 @@ class SearchScreen(private val initial: String = "") : Screen() {
             focusManager.clearFocus()
             model.remember()
             navigator.push(MangaScreen(manga.id, fromSource = true))
+        }
+
+        fun open(work: FoundWork) {
+            focusManager.clearFocus()
+            model.remember()
+            model.open(work) { navigator.push(MangaScreen(it, fromSource = true)) }
         }
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
@@ -372,10 +487,6 @@ class SearchScreen(private val initial: String = "") : Screen() {
                 val list = rememberLazyListState()
                 // What was just searched is added on top, and another search is another list.
                 LaunchedEffect(state.query, history.firstOrNull()) { list.scrollToItem(0) }
-                fun LazyListScope.english() {
-                    if (state.english.isNotEmpty()) heading("english", R.string.moku_only_english)
-                    items(state.english, key = { "e${it.id}" }) { ResultRow(it, null) { open(it) } }
-                }
                 LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (state.query.trim().length < 2) {
                         if (history.isNotEmpty()) {
@@ -421,6 +532,8 @@ class SearchScreen(private val initial: String = "") : Screen() {
                                 Text(
                                     stringResource(R.string.moku_results_for, title),
                                     Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                             }
@@ -437,19 +550,16 @@ class SearchScreen(private val initial: String = "") : Screen() {
                         }
                         if (state.mine.isNotEmpty()) heading("mine", R.string.moku_in_library)
                         items(state.mine, key = { "m${it.id}" }) { ResultRow(it, null) { open(it) } }
-                        if (state.isEnglishFirst) english()
-                        if (state.catalogue.isNotEmpty()) heading("catalogue", R.string.moku_catalogue)
-                        items(state.catalogue, key = { "c${it.id}" }) {
-                            ResultRow(it, if (it.id in state.partial) stringResource(R.string.moku_incomplete) else null) { open(it) }
+                        if (state.works.isNotEmpty() && state.mine.isNotEmpty()) heading("works", R.string.moku_results)
+                        items(state.works, key = { "w${it.key}" }) { work ->
+                            FoundRow(work, Modifier.animateItem()) { open(work) }
                         }
                         if (state.byAuthor.isNotEmpty()) heading("author", R.string.moku_by_author)
-                        items(state.byAuthor, key = { "a${it.id}" }) { ResultRow(it, null) { open(it) } }
-                        if (!state.isEnglishFirst) english()
+                        items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work) { open(work) } }
                         if (state.instead.isNotEmpty()) heading("instead", R.string.moku_read_instead)
                         items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null) { open(it) } }
-                        if (state.others.isNotEmpty()) heading("others", R.string.moku_other_sources)
-                        items(state.others, key = { "o${it.second.id}" }) { (name, manga) ->
-                            ResultRow(manga, name) { open(manga) }
+                        state.progress?.takeIf { state.isSearching && it.asked < it.total }?.let { progress ->
+                            item("progress") { AskingSources(progress) }
                         }
                         if (state.isSearching && state.isEmpty) {
                             items(6) {
@@ -555,17 +665,19 @@ private fun CategoryShortcuts(query: String, onOpen: (Category) -> Unit) {
 }
 
 @Composable
-fun ResultRow(manga: Manga, source: String?, onClick: () -> Unit) {
+fun ResultRow(manga: Manga, notes: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val memo = remember(manga.memo) { MokuMemo.from(manga.memo) }
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = MokuGutter, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(manga.asMangaCover(), manga.title, Modifier.width(58.dp), 12.dp)
         Column(Modifier.weight(1f)) {
-            Text(manga.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // "(Full Color)" comes at the end, and cut off it would look like the same work twice.
+            val lines = if (Editions.variant(manga.title).isEmpty()) 2 else 3
+            Text(manga.title, style = MaterialTheme.typography.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
             manga.author?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     it,
@@ -577,7 +689,53 @@ fun ResultRow(manga: Manga, source: String?, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(3.dp))
             val facts = workFacts(memo.demographic, manga.genre?.firstOrNull(), memo.year, memo.rating)
-            Tag(listOfNotNull(source, facts.ifEmpty { null }).joinToString("  ·  "))
+            if (facts.isNotEmpty()) Tag(facts)
+            if (notes != null) {
+                Text(
+                    notes,
+                    Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+    }
+}
+
+/** A work once, saying in how many sources it is and how much of the story there is. */
+@Composable
+private fun FoundRow(work: FoundWork, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val coverage = work.best.coverage
+    val notes = listOfNotNull(
+        "+18".takeIf { work.known?.isMature == true },
+        when {
+            work.best.isEnglishOnly -> stringResource(R.string.moku_only_english)
+            coverage != null && coverage.count > 1 -> stringResource(R.string.moku_chapters_range, coverage.first, coverage.last)
+            else -> null
+        },
+        stringResource(R.string.moku_incomplete).takeIf {
+            if (coverage != null) coverage.count > 0 && !coverage.isWhole else work.best.isPartial
+        },
+        if (work.sources > 1) stringResource(R.string.moku_in_sources, work.sources) else work.best.sourceName,
+    )
+    ResultRow(work.face, notes.joinToString("  ·  "), modifier, onClick)
+}
+
+/** The list can already be used; this says that more may come. */
+@Composable
+private fun AskingSources(progress: EditionFinder.Progress) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Spinner(modifier = Modifier.size(20.dp))
+        Text(
+            stringResource(R.string.moku_asking_sources, progress.asked, progress.total),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
     }
 }

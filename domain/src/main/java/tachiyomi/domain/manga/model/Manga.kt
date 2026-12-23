@@ -49,12 +49,8 @@ data class Manga(
 ) : JavaSerializable {
 
     // SY -->
-    /* KMK --> */ @Transient /* KMK <-- */
-    private val customMangaInfo = if (favorite) {
-        getCustomMangaInfo.get(id)
-    } else {
-        null
-    }
+    // MOKU: also for what is not saved, since another source may call it by an odd name
+    private val customMangaInfo get() = getCustomMangaInfo.get(id)
 
     val title: String
         get() = customMangaInfo?.title ?: ogTitle

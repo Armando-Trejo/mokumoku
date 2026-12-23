@@ -86,6 +86,48 @@ class MokuPreferences(
 
     fun forgetSearch(query: String) = searchHistory.set(searchesExcept(query).joinToString("\n"))
 
+    /** For each source, how many times it answered and how many it did not, both fading with time. */
+    private val answered: Preference<String> = preferenceStore.getString("moku_source_answers", "")
+
+    class SourceRecord(private val counts: Map<Long, Pair<Int, Int>>) {
+        /** 0 to 1, .5 for one never asked. */
+        fun trust(source: Long): Float = counts[source]?.let { (good, bad) -> (good + 1f) / (good + bad + 2f) } ?: .5f
+    }
+
+    private val answers by lazy {
+        answered.get().lines().mapNotNull { line ->
+            val parts = line.split(':')
+            val source = parts[0].toLongOrNull() ?: return@mapNotNull null
+            source to ((parts.getOrNull(1)?.toIntOrNull() ?: 0) to (parts.getOrNull(2)?.toIntOrNull() ?: 0))
+        }.toMap(mutableMapOf())
+    }
+
+    fun sourceRecord() = synchronized(answers) { SourceRecord(answers.toMap()) }
+
+    fun recordAnswer(source: Long, isGood: Boolean) = synchronized(answers) {
+        var (good, bad) = answers[source] ?: (0 to 0)
+        if (good + bad >= 16) {
+            good /= 2
+            bad /= 2
+        }
+        answers[source] = if (isGood) good + 1 to bad else good to bad + 1
+        answered.set(answers.entries.joinToString("\n") { (id, count) -> "$id:${count.first}:${count.second}" })
+    }
+
+    /** Works for which no better edition was found, so the sources are not asked at every visit. */
+    private val lookedFor: Preference<String> = preferenceStore.getString("moku_looked_for", "")
+
+    fun wasLookedFor(mangaId: Long, signature: Int): Boolean = lookedFor.get().lines().any { line ->
+        val parts = line.split(':')
+        parts.size == 3 && parts[0] == "$mangaId" && parts[1] == "$signature" &&
+            System.currentTimeMillis() / DAY - (parts[2].toLongOrNull() ?: 0) < 3
+    }
+
+    fun rememberLookedFor(mangaId: Long, signature: Int) = synchronized(lookedFor) {
+        val others = lookedFor.get().lines().filter { it.isNotBlank() && !it.startsWith("$mangaId:") }
+        lookedFor.set((listOf("$mangaId:$signature:${System.currentTimeMillis() / DAY}") + others).take(300).joinToString("\n"))
+    }
+
     fun forgetSearches() = searchHistory.set("")
 
     private fun searchesExcept(query: String) =
@@ -178,6 +220,7 @@ class MokuPreferences(
 
     private companion object {
         const val MAX_SEARCHES = 12
+        const val DAY = 24 * 60 * 60 * 1000L
         const val SPANISH = "es-la,es"
         const val READER_WHITE = 0
         const val READER_BLACK = 1
