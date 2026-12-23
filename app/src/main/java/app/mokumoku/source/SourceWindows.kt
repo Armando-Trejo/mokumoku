@@ -26,6 +26,11 @@ class SourceWindows(
         .filter(::opensThem)
         .flatMapTo(mutableSetOf()) { extension -> extension.sources.map { it.id } }
 
+    /** The ids of the sources whose extension has nothing in a language that [isRead]: somebody chose them on purpose. */
+    suspend fun foreign(isRead: (String) -> Boolean): Set<Long> = extensionManager.loadedExtensionsFlow.first()
+        .filter { extension -> extension.sources.none { isRead(it.lang) } }
+        .flatMapTo(mutableSetOf()) { extension -> extension.sources.map { it.id } }
+
     private fun opensThem(extension: Extension.Installed) =
         known.getOrPut("${extension.pkgName}·${extension.versionCode}") {
             try {

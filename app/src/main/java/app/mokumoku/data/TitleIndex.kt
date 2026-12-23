@@ -1,6 +1,7 @@
 package app.mokumoku.data
 
 import android.content.Context
+import app.mokumoku.source.WorkFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -186,9 +187,11 @@ class TitleIndex(private val lines: () -> BufferedReader) {
         return strip in work.tags
     }
 
-    /** The most read ones that are complete in [languages]. */
-    suspend fun popular(languages: List<String>, limit: Int): List<KnownWork> =
-        data().works.asSequence().filter { !it.isMature && it.isWhole(languages) }.take(limit).toList()
+    /** The most read ones that are complete in [languages], of one [kind] or of all. */
+    suspend fun popular(languages: List<String>, limit: Int, kind: WorkFormat? = null): List<KnownWork> {
+        val works = if (kind == null) data().works else having(listOfNotNull(kind.tagName), null, kind.originSigns)
+        return works.asSequence().filter { !it.isMature && it.isWhole(languages) }.take(limit).toList()
+    }
 
     /** All the works of the list with every one of [tags], the most read first, whether they can be read or not. */
     suspend fun having(tags: List<String>, demographic: String?, origins: String): List<KnownWork> {

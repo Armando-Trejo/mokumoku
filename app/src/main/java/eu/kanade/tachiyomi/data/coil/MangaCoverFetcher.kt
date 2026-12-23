@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import okhttp3.CacheControl
@@ -211,6 +212,8 @@ class MangaCoverFetcher(
     }
 
     private suspend fun executeNetworkRequest(): Response {
+        // MOKU: the page opens before the extensions have loaded, and a cover needs the headers of its source
+        Injekt.get<SourceManager>().isInitialized.first { it }
         val client = sourceLazy.value?.client ?: callFactoryLazy.value
         val response = client.newCall(newRequest()).await()
         if (!response.isSuccessful && response.code != HTTP_NOT_MODIFIED) {

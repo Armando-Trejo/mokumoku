@@ -20,6 +20,7 @@
     <string name="moku_advanced">Avanzado</string>
     <string name="moku_advanced_summary">Descargas, almacenamiento, copias y listas de lectura</string>
     <string name="moku_all">Todo</string>
+    <string name="moku_any_kind">Todo tipo</string>
     <string name="moku_already_read">Ya lo leí</string>
     <string name="moku_app_language">Idioma de la app</string>
     <string name="moku_appearance">Apariencia</string>
@@ -727,4 +728,9 @@
     <string name="moku_read_pages">Leer por páginas</string>
     <string name="moku_now_strip">Tira continua</string>
     <string name="moku_now_pages">Por páginas</string>
+    <string name="moku_also_in">También en %1$s</string>
+    <string name="moku_also_in_sources">También en otras %1$d fuentes</string>
+    <string name="moku_other_answers">Otros títulos de tus fuentes</string>
+    <string name="moku_silent_sources">Buscar dentro de una fuente</string>
+    <string name="moku_silent_sources_text">No respondieron. Toca una para buscar en ella.</string>
 </resources>

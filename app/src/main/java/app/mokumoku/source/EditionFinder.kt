@@ -16,6 +16,7 @@ import app.mokumoku.data.mangaDexId
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SChapter
+import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ import tachiyomi.domain.manga.interactor.SetCustomMangaInfo
 import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Asks the sources of the reader for the same work and finds out which one has it whole. */
@@ -70,6 +72,8 @@ class EditionFinder(
     private val answers = LruCache<String, List<Edition>>(600)
     private val coverages = LruCache<String, Edition>(300)
 
+    private val shelves = ConcurrentHashMap<Long, List<SManga>>()
+
     /** Works left for a more complete edition in this session, to say it once: the new id and the source left. */
     private val arrivals = LruCache<Long, String>(20)
     private val awaited = LruCache<Long, Unit>(5)
@@ -78,11 +82,15 @@ class EditionFinder(
     private val openings = LruCache<String, SChapter>(100)
 
     /** Every source that may have it, those of the reader's first language and those that answer first. */
-    suspend fun places(): List<Place> = withContext(Dispatchers.IO) {
+    suspend fun places(): List<Place> = places(withForeign = false)
+
+    /** [withForeign]: also the extensions added on purpose in a language that is not among the reader's. */
+    suspend fun places(withForeign: Boolean): List<Place> = withContext(Dispatchers.IO) {
         sourceManager.isInitialized.first { it }
         val covering = windows.sources()
         val languages = preferences.languages
         val record = preferences.sourceRecord()
+        val foreign = if (withForeign) windows.foreign(::isRead) else emptySet()
         sourceManager.getVisibleOnlineSources().filterNot { it.id in covering }.mapNotNull { source ->
             val language = when {
                 source.id == MangaDexNative.ID -> return@mapNotNull null
@@ -90,18 +98,37 @@ class EditionFinder(
                 source.lang == "all" -> languages.size
                 else -> languages.indexOfFirst { it.matches(source.lang) }.takeIf { it >= 0 }
                     ?: Edition.ENGLISH.takeIf { MangaLanguage.ENGLISH.matches(source.lang) }
+                    ?: Edition.OTHER.takeIf { source.id in foreign }
                     ?: return@mapNotNull null
             }
             Place(source, language, record.trust(source.id))
         }.sortedWith(compareBy<Place> { it.trust < DOUBTFUL }.thenBy { it.language }.thenByDescending { it.trust })
     }
 
-    /** What a source answers to the first of [queries] that satisfies [isEnough]. */
-    suspend fun ask(place: Place, queries: List<String>, isEnough: (List<Edition>) -> Boolean): List<Edition> {
+    private fun isRead(language: String) = language == "all" || MangaLanguage.ENGLISH.matches(language) ||
+        preferences.languages.any { it.matches(language) }
+
+    /** The sources that are not asked with the others because they would open a window by themselves. */
+    suspend fun leftOut(): List<Source> {
+        val covering = windows.sources()
+        return sourceManager.getVisibleOnlineSources().filter { it.id in covering && isRead(it.lang) }
+    }
+
+    /** What a source answers to the first of [queries] that satisfies [isEnough]. [onSilence] when it does not answer. */
+    suspend fun ask(
+        place: Place,
+        queries: List<String>,
+        onSilence: () -> Unit = {},
+        isEnough: (List<Edition>) -> Boolean,
+    ): List<Edition> {
         var all = emptyList<Edition>()
         for (query in queries) {
             val key = "${place.source.id}·${place.language}·$query"
-            val found = answers.get(key) ?: request(place, query)?.also { answers.put(key, it) } ?: return all
+            val found = answers.get(key) ?: request(place, query)?.also { answers.put(key, it) }
+            if (found == null) {
+                onSilence()
+                return all
+            }
             all = (all + found).distinctBy { it.key }
             if (isEnough(found)) break
         }
@@ -110,14 +137,25 @@ class EditionFinder(
 
     private suspend fun request(place: Place, query: String): List<Edition>? {
         val source = place.source
-        val wait = if (place.trust < DOUBTFUL) 4_000L else 10_000L
+        val wait = if (place.trust < DOUBTFUL) 7_000L else 10_000L
         val works = quietly { withTimeoutOrNull(wait) { source.getSearchManga(1, query, source.getFilterList()).mangas } }
         if (works != null) lastAnswer = System.currentTimeMillis()
         // Without connection none of them answers, and it is not their fault.
         if (System.currentTimeMillis() - lastAnswer < 60_000) preferences.recordAnswer(source.id, works != null)
-        return works?.take(MAX_PER_SOURCE)?.mapIndexed { index, work ->
-            Edition(work.toDomainManga(source.id), source.name, place.language, index, trust = place.trust)
+        val answer = works?.ifEmpty { shelf(source).filter { Editions.score(query, it.title) >= TitleMatch.GOOD } }
+        val name = if (place.language == Edition.OTHER) "${source.name} (${source.lang.uppercase()})" else source.name
+        return answer?.take(MAX_PER_SOURCE)?.mapIndexed { index, work ->
+            Edition(work.toDomainManga(source.id), name, place.language, index, trust = place.trust)
         }
+    }
+
+    /** All that a small source has. Those of a single work or a single author often cannot search. */
+    private suspend fun shelf(source: Source): List<SManga> {
+        shelves[source.id]?.let { return it }
+        if ("${source.id}" in preferences.bigSources.get()) return emptyList()
+        val page = quietly { withTimeoutOrNull(6_000) { source.getPopularManga(1) } } ?: return emptyList()
+        if (page.hasNextPage) synchronized(shelves) { preferences.bigSources.set(preferences.bigSources.get() + "${source.id}") }
+        return page.mangas.takeIf { !page.hasNextPage }.orEmpty().also { shelves[source.id] = it }
     }
 
     /** The other names worth asking for: sources in Spanish list a work by its Japanese, English or Spanish name. */
@@ -330,7 +368,7 @@ class EditionFinder(
 
     companion object {
         const val AT_ONCE = 20
-        private const val MAX_PER_SOURCE = 12
+        private const val MAX_PER_SOURCE = 40
         private const val MAX_QUERIES = 3
         private const val MAX_PROBED = 6
         private const val MAX_OPENED = 4

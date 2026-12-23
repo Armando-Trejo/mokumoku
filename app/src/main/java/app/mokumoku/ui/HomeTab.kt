@@ -124,6 +124,9 @@ data object InicioTab : Tab {
 
     private val toTop = Channel<Unit>(Channel.CONFLATED)
 
+    /** Shelves of covers are alike: one that leaves the screen lends its pieces to the next. */
+    private const val RAIL = "rail"
+
     override val options: TabOptions
         @Composable get() = TabOptions(0u, stringResource(R.string.moku_tab_home), rememberVectorPainter(MokuIcons.Home))
 
@@ -149,7 +152,7 @@ data object InicioTab : Tab {
             BoxWithConstraints(Modifier.fillMaxSize().grain()) {
                 val heroHeight = (maxHeight * .62f).coerceIn(360.dp, 720.dp)
                 LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 32.dp)) {
-                    item("hero") {
+                    item("hero", "hero") {
                         when {
                             state.hero.isNotEmpty() -> Hero(
                                 state.hero,
@@ -174,8 +177,9 @@ data object InicioTab : Tab {
                             }
                         }
                     }
+                    item("kinds", "kinds") { KindChips(state.kind, model::show, Modifier.padding(top = 14.dp)) }
                     if (state.isOffline && !state.isEmpty) {
-                        item("offline") {
+                        item("offline", "card") {
                             MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp), model::refresh) {
                                 Text(stringResource(R.string.moku_offline_title), style = MaterialTheme.typography.titleMedium)
                                 Text(
@@ -186,33 +190,35 @@ data object InicioTab : Tab {
                             }
                         }
                     }
-                    if (state.arrived.isNotEmpty()) {
-                        item("arrived") { Rail(stringResource(R.string.moku_arrived), "着", state.arrived, false) }
+                    if (state.arrivedShown.isNotEmpty()) {
+                        item("arrived", RAIL) { Rail(stringResource(R.string.moku_arrived), "着", state.arrivedShown, false) }
                     }
                     if (!state.isEmpty || state.isLoading) {
                         fun shelf(shelf: FamousWorks.Shelf) = state.famous[shelf].orEmpty()
-                        item("trending") { Rail(stringResource(R.string.moku_trending), "人", state.trending, false) }
-                        item("airing") {
+                        item("trending", RAIL) { Rail(stringResource(R.string.moku_trending), "人", state.trending, state.isFamousLoading) }
+                        item("airing", RAIL) {
                             Rail(stringResource(R.string.moku_airing), "連", shelf(FamousWorks.Shelf.AIRING), false)
                         }
-                        item("strips") {
-                            Rail(stringResource(R.string.moku_strips), "縦", shelf(FamousWorks.Shelf.STRIP), false) {
-                                navigator.push(CategoryScreen(Category(format = WorkFormat.WEBTOON)))
+                        if (state.kind == null) {
+                            item("strips", RAIL) {
+                                Rail(stringResource(R.string.moku_strips), "縦", shelf(FamousWorks.Shelf.STRIP), false) {
+                                    navigator.push(CategoryScreen(Category(format = WorkFormat.WEBTOON)))
+                                }
                             }
                         }
-                        item("explore") { ExploreSection() }
-                        state.because?.let { (title, works) ->
-                            item("because") { Rail(stringResource(R.string.moku_because, title), "縁", works, false) }
+                        item("explore", "explore") { ExploreSection(state.kind) }
+                        state.becauseShown?.let { (title, works) ->
+                            item("because", RAIL) { Rail(stringResource(R.string.moku_because, title), "縁", works, false) }
                         }
-                        item("fresh") { Rail(stringResource(R.string.moku_fresh), "初", shelf(FamousWorks.Shelf.FRESH), false) }
-                        item("community") { CommunitySection(remember(feed) { feed.take(12) }) }
-                        item("classic") { Rail(stringResource(R.string.moku_classics), "古", shelf(FamousWorks.Shelf.CLASSIC), false) }
-                        item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
-                        item("popular") {
+                        item("fresh", RAIL) { Rail(stringResource(R.string.moku_fresh), "初", shelf(FamousWorks.Shelf.FRESH), false) }
+                        item("community", "community") { CommunitySection(remember(feed) { feed.take(12) }) }
+                        item("classic", RAIL) { Rail(stringResource(R.string.moku_classics), "古", shelf(FamousWorks.Shelf.CLASSIC), false) }
+                        item("now", RAIL) { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
+                        item("popular", RAIL) {
                             Rail(stringResource(R.string.moku_most_read), "読", state.popularRest, state.isLoading && !state.hasSources)
                         }
-                        item("rising") { Rail(stringResource(R.string.moku_rising), "新", state.rising, state.isLoading) }
-                        item("free") { Rail(stringResource(R.string.moku_free_comics), "自", state.free, false) }
+                        item("rising", RAIL) { Rail(stringResource(R.string.moku_rising), "新", state.rising, state.isLoading) }
+                        item("free", RAIL) { Rail(stringResource(R.string.moku_free_comics), "自", state.freeShown, false) }
                     }
                 }
                 val overImage by remember {
@@ -443,30 +449,35 @@ fun WorkRail(works: List<Manga>, width: Dp = 122.dp, onOpen: (Manga) -> Unit) {
 
 /** Shelves to look through without a title in mind. */
 @Composable
-private fun ExploreSection() {
+private fun ExploreSection(kind: WorkFormat?) {
     val navigator = LocalNavigator.currentOrThrow
     Column(Modifier.padding(top = 26.dp)) {
         SectionTitle(
             stringResource(R.string.moku_explore),
             seal = "探",
             action = stringResource(R.string.moku_see_all),
-            onAction = { navigator.push(ExploreScreen()) },
+            onAction = { navigator.push(ExploreScreen(kind)) },
         )
         Spacer(Modifier.height(8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = MokuGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(Audience.entries, key = { it.key }) {
-                ShelfTile(stringResource(it.label), it.kanji, null, 92.dp, Modifier.width(148.dp)) {
-                    navigator.push(CategoryScreen(Category(it.key)))
+            // Only Japan sorts its magazines by who reads them.
+            if (kind == null || kind == WorkFormat.MANGA) {
+                items(Audience.entries, key = { it.key }) {
+                    ShelfTile(stringResource(it.label), it.kanji, null, 92.dp, Modifier.width(148.dp)) {
+                        navigator.push(CategoryScreen(Category(it.key, kind)))
+                    }
                 }
             }
-            items(listOf(WorkFormat.WEBTOON, WorkFormat.MANHWA, WorkFormat.MANHUA), key = { it.name }) {
-                ShelfTile(stringResource(it.label), it.kanji, null, 92.dp, Modifier.width(148.dp)) {
-                    navigator.push(CategoryScreen(Category(format = it)))
+            if (kind == null) {
+                items(listOf(WorkFormat.WEBTOON, WorkFormat.MANHWA, WorkFormat.MANHUA), key = { it.name }) {
+                    ShelfTile(stringResource(it.label), it.kanji, null, 92.dp, Modifier.width(148.dp)) {
+                        navigator.push(CategoryScreen(Category(format = it)))
+                    }
                 }
             }
-            items(GenreTags.all.take(8), key = { it.id }) {
+            items(GenreTags.all.take(if (kind == null) 8 else 14), key = { it.id }) {
                 ShelfTile(genreLabel(it.name), it.kanji, null, 92.dp, Modifier.width(148.dp)) {
-                    navigator.push(CategoryScreen(Category(genres = listOf(it.name))))
+                    navigator.push(CategoryScreen(Category(format = kind, genres = listOf(it.name))))
                 }
             }
         }

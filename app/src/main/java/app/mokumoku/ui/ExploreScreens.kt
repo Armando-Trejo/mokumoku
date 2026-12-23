@@ -103,11 +103,14 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /** Every way in without knowing a title: who it is for, its format and its genre. */
-class ExploreScreen : Screen() {
+class ExploreScreen(
+    /** The kind of works that was being looked at, for the shelves that do not name one. */
+    private val kind: WorkFormat? = null,
+) : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
-        fun open(category: Category) = navigator.push(CategoryScreen(category))
+        fun open(category: Category) = navigator.push(CategoryScreen(category.copy(format = category.format ?: kind)))
         MokuPage(stringResource(R.string.moku_explore), navigator::pop, actions = {
             MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_search), { navigator.push(SearchScreen()) })
         }) {

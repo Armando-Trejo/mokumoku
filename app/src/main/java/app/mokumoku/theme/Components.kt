@@ -73,6 +73,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -108,6 +110,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -371,26 +374,33 @@ fun MokuChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    /** For rows that should be seen whole. */
+    isTight: Boolean = false,
 ) {
     val background by animateColorAsState(if (selected) colors.primary else Color.Transparent, label = "chip")
     val foreground = if (selected) colors.onPrimary else colors.onBackground
     val position = remember { BringIntoViewRequester() }
     val wasSelected = remember { mutableStateOf(selected) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val margin = with(LocalDensity.current) { MokuGutter.toPx() }
     LaunchedEffect(selected) {
         // Chosen half hidden at the edge of its row, it is shown whole.
-        if (selected && !wasSelected.value) position.bringIntoView()
+        if (selected && !wasSelected.value) {
+            position.bringIntoView(Rect(-margin, 0f, size.width + margin, size.height.toFloat()))
+        }
         wasSelected.value = selected
     }
     Row(
         modifier
             .bringIntoViewRequester(position)
+            .onSizeChanged { size = it }
             .heightIn(min = 44.dp)
             .clip(CircleShape)
             .background(background)
             .border(moku.line, if (selected) colors.primary else colors.outlineVariant, CircleShape)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .padding(horizontal = 17.dp, vertical = 10.dp),
+            .padding(horizontal = if (isTight) 12.dp else 17.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -15,6 +15,7 @@ import app.mokumoku.data.ReadingLog
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.TitleIndex
+import app.mokumoku.data.WorkKinds
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
@@ -35,6 +36,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { CanonicalResolver(get(), get()) }
         addSingletonFactory { DataUse(app, get()) }
         addSingletonFactory { TitleIndex(app) }
+        addSingletonFactory { WorkKinds(get()) }
         addSingletonFactory { SocialRepository(get(), get(), get()) }
         addSingletonFactory { ReadingLog(get(), get(), get()) }
         addSingletonFactory { Groups(get(), get(), get(), get(), get(), get()) }
@@ -42,7 +44,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get(), get()) }
-        addSingletonFactory { FamousWorks(get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { FamousWorks(get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { SourceWindows(app, get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }

@@ -1,5 +1,6 @@
 package app.mokumoku
 
+import app.mokumoku.core.MangaLanguage
 import app.mokumoku.data.CoverPrint
 import app.mokumoku.data.Coverage
 import app.mokumoku.data.Edition
@@ -189,5 +190,35 @@ class EditionsTest {
         settled(row("a", 1f), row("d", .95f), row("b", .9f)) shouldBe listOf("a", "d", "b")
         Editions.settle(emptyList(), listOf(row("x", 1f))).map { it.key } shouldBe listOf("x")
         Editions.settle(listOf(row("a", 1f)), emptyList()) shouldBe emptyList()
+    }
+
+    @Test
+    fun `what a source adds to the title does not hide it`() {
+        (Editions.score("One Piece - Manga", "One Piece - Manga") > .95f) shouldBe true
+        (Editions.score("One Piece Manga", "One Piece") > .95f) shouldBe true
+        (Editions.score("manga", "Mangaka") > 0f) shouldBe true
+        search("One Piece - Manga", edition("One Piece - Manga", 1)).size shouldBe 1
+    }
+
+    @Test
+    fun `a title nobody knows is found by its first words`() {
+        search("Tú y", edition("Tú y yo somos polos opuestos", 1)).size shouldBe 1
+        search("La novia", edition("La novia del ogro.", 1)).size shouldBe 1
+        search("Tatakai shika", edition("Tatakai shika Shiranai Onna Kishi wo Amayakashi Tsuzuketa", 1)).size shouldBe 1
+    }
+
+    @Test
+    fun `another language goes after the ones that are read`() {
+        val other = edition("Naruto", 1, language = Edition.OTHER, coverage = Coverage.of((1..700).map { it.toFloat() }))
+        val own = edition("Naruto", 2, coverage = Coverage.of((1..300).map { it.toFloat() }))
+        Editions.best(listOf(other, own)) shouldBe own
+        other.isEnglishOnly shouldBe false
+    }
+
+    @ParameterizedTest
+    @CsvSource("es, true, true", "es-419, true, false", "es-MX, true, false", "es-AR, true, false", "es-ES, false, true", "pt-BR, false, false", "en, false, false")
+    fun `every kind of Spanish is understood`(code: String, isLatin: Boolean, isSpain: Boolean) {
+        MangaLanguage.SPANISH_LATAM.matches(code) shouldBe isLatin
+        MangaLanguage.SPANISH_SPAIN.matches(code) shouldBe isSpain
     }
 }

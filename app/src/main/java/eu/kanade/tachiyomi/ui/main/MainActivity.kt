@@ -53,6 +53,7 @@ import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import androidx.lifecycle.lifecycleScope
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
+import app.mokumoku.ui.HomeModel
 import app.mokumoku.ui.StatusBarArt
 import app.mokumoku.ui.UpdateScreen
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -136,7 +137,6 @@ import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.release.interactor.GetApplicationRelease
 import tachiyomi.domain.release.model.Release
-import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -487,10 +487,10 @@ class MainActivity : BaseActivity() {
         keepFrameUnpadded() // MOKU
 
         val startTime = System.currentTimeMillis()
-        val sourcesReady = Injekt.get<SourceManager>().isInitialized // MOKU: they load in the background
         splashScreen?.setKeepOnScreenCondition {
             val elapsed = System.currentTimeMillis() - startTime
-            elapsed <= SPLASH_MIN_DURATION || (!(ready && sourcesReady.value) && elapsed <= SPLASH_MAX_DURATION)
+            // MOKU: gone as soon as there is something to see, with no shortest time. The extensions go on loading behind
+            !(ready && (HomeModel.isDrawn || elapsed > SPLASH_PAGE_DURATION)) && elapsed <= SPLASH_MAX_DURATION
         }
         setSplashScreenExitAnimation(splashScreen)
 
@@ -819,8 +819,8 @@ class MainActivity : BaseActivity() {
 }
 
 // Splash screen
-private const val SPLASH_MIN_DURATION = 500 // ms
 private const val SPLASH_MAX_DURATION = 5000 // ms
+private const val SPLASH_PAGE_DURATION = 700 // ms, MOKU: for the screens that are not the home page
 private const val SPLASH_EXIT_ANIM_DURATION = 400L // ms
 
 // KMK -->

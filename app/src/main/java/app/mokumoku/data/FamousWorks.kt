@@ -3,6 +3,7 @@ package app.mokumoku.data
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
+import app.mokumoku.source.WorkFormat
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.awaitSuccess
@@ -13,6 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -39,25 +41,30 @@ class FamousWorks(
     private val getManga: GetManga,
     private val network: NetworkHelper,
     private val json: Json,
+    private val kinds: WorkKinds,
 ) {
     enum class Shelf { TRENDING, AIRING, STRIP, FRESH, CLASSIC }
 
-    /** What was found last time and whether it is still recent. */
-    suspend fun remembered(): Pair<Map<Shelf, List<Manga>>, Boolean> {
-        val parts = preferences.famous.get().split('|')
+    /** What was found last time, for one [kind] of works or for all, and whether it is still recent. */
+    suspend fun remembered(kind: WorkFormat?): Pair<Map<Shelf, List<Manga>>, Boolean> {
+        val parts = preferences.famous(kind).get().split('|')
         val at = parts.first().toLongOrNull()?.takeIf { parts.size == Shelf.entries.size + 1 } ?: return emptyMap<Shelf, List<Manga>>() to false
         val works = Shelf.entries.associateWith { shelf ->
             parts[shelf.ordinal + 1].split(',').mapNotNull { it.toLongOrNull() }.mapNotNull { getManga.await(it) }
         }
-        return works to (System.currentTimeMillis() - at in 0..LIFETIME && works.values.all { it.isNotEmpty() })
+        return works to (System.currentTimeMillis() - at in 0..LIFETIME && isWhole(works, kind))
     }
 
+    /** There are kinds with hardly any classic, and strips are a shelf only among everything else. */
+    private fun isWhole(works: Map<Shelf, List<Manga>>, kind: WorkFormat?) =
+        if (kind == null) works.values.all { it.isNotEmpty() } else works[Shelf.TRENDING].orEmpty().isNotEmpty()
+
     /** Asks again. Without an answer from AniList, the most followed works of the list inside the app. */
-    suspend fun load(): Map<Shelf, List<Manga>> {
+    suspend fun load(kind: WorkFormat?, onFirst: suspend (Map<Shelf, List<Manga>>) -> Unit): Map<Shelf, List<Manga>> {
         sources.isInitialized.first { it }
         val native = sources.get(MangaDexNative.ID) as MangaDexNative
         val lists = try {
-            withTimeout(TIMEOUT) { ask() }
+            withTimeout(TIMEOUT) { ask(kind) }
         } catch (e: CancellationException) {
             if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
             null
@@ -68,19 +75,46 @@ class FamousWorks(
         if (lists == null) {
             return fetch(
                 native,
-                mapOf(
-                    Shelf.TRENDING to titles.having(emptyList(), null, "").take(SIZE).map { it.mangaDexId },
-                    Shelf.STRIP to titles.having(listOf(STRIP_TAG), null, "").take(SIZE).map { it.mangaDexId },
-                ),
+                buildMap {
+                    val works = titles.having(listOfNotNull(kind?.tagName), null, kind?.originSigns.orEmpty())
+                    put(Shelf.TRENDING, works.take(SIZE).map { it.mangaDexId })
+                    if (kind == null) put(Shelf.STRIP, titles.having(listOf(STRIP_TAG), null, "").take(SIZE).map { it.mangaDexId })
+                },
                 emptyMap(),
             )
         }
-        val ids = identify(native, lists.values.flatten().distinctBy { it.id })
+        val names = titles.names()
+        val asked = lists.values.flatten().distinctBy { it.id }
+        val ids = coroutineScope {
+            val known = known(asked, names)
+            // The names of the newest take some seconds to find: the well known, which go first, do not wait for them.
+            launch {
+                val shelf = mapOf(Shelf.TRENDING to choose(lists, known, names).getValue(Shelf.TRENDING))
+                val first = runCatching { fetch(native, shelf, expected(known)).of(kind) }.getOrNull()
+                if (!first.isNullOrEmpty()) onFirst(first)
+            }
+            known + lookUp(native, asked, known, names)
+        }
+        val works = fetch(native, choose(lists, ids, names), expected(ids)).of(kind)
+        if (isWhole(works, kind)) {
+            val rows = Shelf.entries.joinToString("|") { shelf -> works[shelf].orEmpty().joinToString(",") { it.id.toString() } }
+            preferences.famous(kind).set("${System.currentTimeMillis()}|$rows")
+        }
+        return works
+    }
+
+    /** Two works may share a name and not a country. */
+    private suspend fun Map<Shelf, List<Manga>>.of(kind: WorkFormat?) =
+        if (kind == null) this else mapValues { (_, works) -> works.filter { kind in kinds.of(it) } }
+
+    private fun expected(ids: Map<Int, String>) = ids.entries.associate { (anilist, mangaDex) -> mangaDex to anilist.toString() }
+
+    /** Which works go in each shelf, by their ids in MangaDex. */
+    private fun choose(lists: Map<Shelf, List<Media>>, ids: Map<Int, String>, names: TitleIndex.Names): Map<Shelf, List<String>> {
         // Strips have their own shelf; nothing is repeated from one to the next.
         val strips = lists[Shelf.STRIP].orEmpty().mapNotNullTo(HashSet()) { ids[it.id] }
         val taken = mutableSetOf<String>()
-        val names = titles.names()
-        val chosen = lists.mapValues { (shelf, works) ->
+        return lists.mapValues { (shelf, works) ->
             val found = works.mapNotNull { ids[it.id] }.distinct()
             val isBlend = shelf == Shelf.TRENDING || shelf == Shelf.STRIP
             // A trend may last a day: the well known go first.
@@ -88,12 +122,6 @@ class FamousWorks(
                 .filter { shelf == Shelf.STRIP || (it !in taken && it !in strips) }.take(SIZE)
                 .also { if (shelf != Shelf.STRIP) taken += it }
         }
-        val works = fetch(native, chosen, ids.entries.associate { (anilist, mangaDex) -> mangaDex to anilist.toString() })
-        if (works.values.all { it.isNotEmpty() }) {
-            val rows = Shelf.entries.joinToString("|") { shelf -> works[shelf].orEmpty().joinToString(",") { it.id.toString() } }
-            preferences.famous.set("${System.currentTimeMillis()}|$rows")
-        }
-        return works
     }
 
     private suspend fun fetch(
@@ -110,24 +138,20 @@ class FamousWorks(
         return shelves.mapValues { (_, ids) -> ids.mapNotNull(saved::get) }
     }
 
+    private fun find(work: Media, names: TitleIndex.Names) =
+        work.names.flatMap(Editions::foldedNames).firstNotNullOfOrNull(names.byName)
+
     /** From the works of AniList to their ids in MangaDex. Most are in the list inside the app and cost nothing. */
-    private suspend fun identify(native: MangaDexNative, works: List<Media>): Map<Int, String> {
-        val names = titles.names()
-        val ids = mutableMapOf<Int, String>()
-        val unknown = mutableListOf<Media>()
-        for (work in works) {
-            val known = work.names.flatMap(Editions::foldedNames).firstNotNullOfOrNull(names.byName)
-            when {
-                known == null -> unknown += work
-                !known.isMature -> ids[work.id] = known.mangaDexId
-            }
-        }
-        // The newest ones are not in the list yet.
-        coroutineScope {
-            unknown.take(MAX_LOOKUPS).map { work -> async { work.id to lookUp(native, work) } }.awaitAll()
-        }.forEach { (id, found) -> if (found != null) ids[id] = found }
-        return ids
+    private fun known(works: List<Media>, names: TitleIndex.Names): Map<Int, String> = buildMap {
+        works.forEach { work -> find(work, names)?.takeIf { !it.isMature }?.let { put(work.id, it.mangaDexId) } }
     }
+
+    /** The newest ones are not in the list yet. */
+    private suspend fun lookUp(native: MangaDexNative, works: List<Media>, known: Map<Int, String>, names: TitleIndex.Names) =
+        coroutineScope {
+            works.filter { it.id !in known && find(it, names) == null }.take(MAX_LOOKUPS)
+                .map { work -> async { lookUp(native, work)?.let { work.id to it } } }.awaitAll().filterNotNull().toMap()
+        }
 
     private suspend fun lookUp(native: MangaDexNative, work: Media): String? {
         val name = work.names.firstOrNull() ?: return null
@@ -141,8 +165,8 @@ class FamousWorks(
         return options.map { MokuMemo.from(it.memo) }.firstOrNull { it.anilistId == work.id.toString() }?.mangaDexId
     }
 
-    private suspend fun ask(): Map<Shelf, List<Media>> {
-        val body = buildJsonObject { put("query", query(LocalDate.now().year)) }.toString().toRequestBody("application/json".toMediaType())
+    private suspend fun ask(kind: WorkFormat?): Map<Shelf, List<Media>> {
+        val body = buildJsonObject { put("query", query(LocalDate.now().year, kind)) }.toString().toRequestBody("application/json".toMediaType())
         val answer = with(json) { network.client.newCall(POST(ADDRESS, body = body)).awaitSuccess().parseAs<Answer>() }.data
         return mapOf(
             Shelf.TRENDING to answer.trending.media.take(TRENDS) + answer.top.media,
@@ -162,8 +186,8 @@ class FamousWorks(
         /** The most read of all times, so the famous ones are there on a slow week too. */
         val top: Works,
         val airing: Works,
-        val strip: Works,
-        val stripTop: Works,
+        val strip: Works = Works(emptyList()),
+        val stripTop: Works = Works(emptyList()),
         val fresh: Works,
         val classic: Works,
     )
@@ -191,17 +215,34 @@ class FamousWorks(
         const val TIMEOUT = 15_000L
         const val LIFETIME = 12 * 60 * 60 * 1000L
 
-        fun query(year: Int): String {
+        /** How AniList narrows its lists to a kind of works. */
+        fun filter(kind: WorkFormat?) = when (kind) {
+            WorkFormat.MANGA -> "countryOfOrigin:JP,"
+            WorkFormat.MANHWA -> "countryOfOrigin:KR,"
+            WorkFormat.MANHUA -> "countryOfOrigin:CN,"
+            WorkFormat.WEBTOON -> "tag:\"$STRIP_TAG\","
+            else -> ""
+        }
+
+        fun query(year: Int, kind: WorkFormat?): String {
             fun list(name: String, filters: String, size: Int = 50) =
-                "$name:Page(perPage:$size){media(type:MANGA,isAdult:false,format_not:NOVEL,$filters){id title{romaji english}}}"
+                "$name:Page(perPage:$size){media(type:MANGA,isAdult:false,format_not:NOVEL,${filter(kind)}$filters)" +
+                    "{id title{romaji english}}}"
+            val isOther = kind != null && kind != WorkFormat.MANGA
+            // Strips are a younger thing, and so are their classics.
+            val classicBefore = if (isOther) 2017 else 2006
+            val strips = if (kind != null) {
+                ""
+            } else {
+                list("strip", "countryOfOrigin:KR,sort:TRENDING_DESC") + list("stripTop", "countryOfOrigin:KR,sort:POPULARITY_DESC", 14)
+            }
             return "query{" +
                 list("trending", "sort:TRENDING_DESC") +
-                list("top", "sort:POPULARITY_DESC", 14) +
+                list("top", "sort:POPULARITY_DESC", if (isOther) 50 else 14) +
                 list("airing", "status:RELEASING,sort:POPULARITY_DESC") +
-                list("strip", "countryOfOrigin:KR,sort:TRENDING_DESC") +
-                list("stripTop", "countryOfOrigin:KR,sort:POPULARITY_DESC", 14) +
+                strips +
                 list("fresh", "startDate_greater:${year - 1}0101,sort:POPULARITY_DESC") +
-                list("classic", "startDate_lesser:20060101,sort:POPULARITY_DESC") + "}"
+                list("classic", "startDate_lesser:${classicBefore}0101,sort:POPULARITY_DESC") + "}"
         }
     }
 }

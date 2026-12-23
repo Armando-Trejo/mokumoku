@@ -1,6 +1,7 @@
 package app.mokumoku.core
 
 import androidx.annotation.StringRes
+import app.mokumoku.source.WorkFormat
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.ThemeMode
@@ -23,8 +24,8 @@ enum class MangaLanguage(val code: String, val short: String, @StringRes val lab
 
     /** Codes that other catalogues use for the same language. */
     fun matches(sourceLang: String): Boolean = when (this) {
-        SPANISH_LATAM -> sourceLang in setOf("es-419", "es-la", "es")
-        SPANISH_SPAIN -> sourceLang == "es"
+        SPANISH_LATAM -> sourceLang == "es" || (sourceLang.startsWith("es-") && !sourceLang.equals("es-ES", true))
+        SPANISH_SPAIN -> sourceLang == "es" || sourceLang.equals("es-ES", true)
         else -> sourceLang == code
     }
 
@@ -34,7 +35,7 @@ enum class MangaLanguage(val code: String, val short: String, @StringRes val lab
 }
 
 class MokuPreferences(
-    preferenceStore: PreferenceStore,
+    private val preferenceStore: PreferenceStore,
     private val uiPreferences: UiPreferences,
     private val readerPreferences: ReaderPreferences,
 ) {
@@ -73,10 +74,19 @@ class MokuPreferences(
     val preloadOnMobile: Preference<Boolean> = preferenceStore.getBoolean("moku_preload_mobile", false)
 
     /** What the home page showed last, to open with it. */
-    val home: Preference<String> = preferenceStore.getString("moku_home", "")
+    fun home(kind: WorkFormat?): Preference<String> = preferenceStore.getString("moku_home" + suffix(kind), "")
 
     /** The famous works of the home page and when they were asked for, see [app.mokumoku.data.FamousWorks]. */
-    val famous: Preference<String> = preferenceStore.getString("moku_famous", "")
+    fun famous(kind: WorkFormat?): Preference<String> = preferenceStore.getString("moku_famous" + suffix(kind), "")
+
+    private fun suffix(kind: WorkFormat?) = kind?.let { "_${it.name}" }.orEmpty()
+
+    private val kindName: Preference<String> = preferenceStore.getString("moku_kind", "")
+
+    /** The only kind of works that the home page shows, null for all of them. */
+    var kind: WorkFormat?
+        get() = WorkFormat.KINDS.firstOrNull { it.name == kindName.get() }
+        set(value) = kindName.set(value?.name.orEmpty())
 
     /** What was searched lately, the newest first, one per line. It never leaves the phone. */
     private val searchHistory: Preference<String> = preferenceStore.getString("moku_searches", "")
@@ -116,6 +126,12 @@ class MokuPreferences(
         answers[source] = if (isGood) good + 1 to bad else good to bad + 1
         answered.set(answers.entries.joinToString("\n") { (id, count) -> "$id:${count.first}:${count.second}" })
     }
+
+    /** Whether there were sources to read the last time, to open the first page without waiting for them. */
+    val hadSources: Preference<Boolean> = preferenceStore.getBoolean("moku_had_sources", false)
+
+    /** Sources with more works than fit in one page: for them there is no point in looking at the whole list. */
+    val bigSources: Preference<Set<String>> = preferenceStore.getStringSet("moku_big_sources", emptySet())
 
     /** Works for which no better edition was found, so the sources are not asked at every visit. */
     private val lookedFor: Preference<String> = preferenceStore.getString("moku_looked_for", "")

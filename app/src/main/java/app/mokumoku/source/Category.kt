@@ -46,6 +46,15 @@ enum class WorkFormat(
     MANHUA(R.string.moku_format_manhua, R.string.moku_format_manhua_summary, "漫畫", listOf("zh", "zh-hk")),
     WEBTOON(R.string.moku_format_webtoon, R.string.moku_format_webtoon_summary, "縦", tag = "3e2b8dae-350e-4ab8-a8ce-016e844b9f0d", tagName = "Long Strip"),
     ONESHOT(R.string.moku_format_oneshot, R.string.moku_format_oneshot_summary, "読切", tag = "0234a31e-a729-4e28-9d6a-3f87c4966b9e", tagName = "Oneshot"),
+    ;
+
+    /** The first letter of its languages, as the list inside the app keeps them. */
+    val originSigns get() = origins.joinToString("") { it.take(1) }
+
+    companion object {
+        /** What the home page and the library can be narrowed to. */
+        val KINDS = listOf(MANGA, MANHWA, MANHUA, WEBTOON)
+    }
 }
 
 enum class Audience(val key: String, @StringRes val label: Int, @StringRes val summary: Int, val kanji: String) {

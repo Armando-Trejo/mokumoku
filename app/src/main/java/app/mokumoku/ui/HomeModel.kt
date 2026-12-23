@@ -9,11 +9,15 @@ import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FamousWorks.Shelf
 import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.WorkKinds
 import app.mokumoku.data.WorkOpener
+import app.mokumoku.source.Category
+import app.mokumoku.source.CategoryOrder
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.FreeComics
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
+import app.mokumoku.source.WorkFormat
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.domain.manga.interactor.UpdateManga
@@ -51,7 +55,7 @@ data class HeroItem(
     val memo = MokuMemo.from(manga.memo)
 }
 
-class HomeModel : StateScreenModel<HomeModel.State>(State()) {
+class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<MokuPreferences>().kind)) {
 
     @Immutable
     data class State(
@@ -65,6 +69,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         val because: Pair<String, List<Manga>>? = null,
         /** What everyone reads, even if MangaDex does not have it. */
         val famous: Map<Shelf, List<Manga>> = emptyMap(),
+        val isFamousLoading: Boolean = true,
         /** The reader has sources in their languages, where those can be read. */
         val hasSources: Boolean = false,
         val saved: Set<Long> = emptySet(),
@@ -72,18 +77,32 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         val arrived: List<Manga> = emptyList(),
         /** Comics with a free licence, always there. */
         val free: List<Manga> = emptyList(),
+        /** The only kind of works to show, null for all. The lists above already come like that, except those of the reader. */
+        val kind: WorkFormat? = null,
+        /** What the works of the reader are, once there is a [kind] to compare them with. */
+        val kinds: Map<Long, Set<WorkFormat>> = emptyMap(),
     ) {
-        private val front get() = famous[Shelf.TRENDING].orEmpty().takeIf { hasSources && it.isNotEmpty() } ?: popular
+        private fun isWanted(work: Manga) = kind == null || kind in kinds[work.id].orEmpty()
+
+        /** The lists that do not depend on [kind]. */
+        internal val personal get() = continuing.map { it.manga } + arrived + because?.second.orEmpty() + free
+
+        // Worked out once for each state: the page reads them many times while it moves.
+        private val front = famous[Shelf.TRENDING].orEmpty().takeIf { hasSources && it.isNotEmpty() } ?: popular
+        private val started = continuing.filter { isWanted(it.manga) }
 
         /** What was left half read first, then what everyone is reading. */
-        val hero: List<HeroItem> = (
-            continuing + front.filter { work -> continuing.none { it.manga.id == work.id } }.map { HeroItem(it) }
-            ).take(HERO_SIZE)
-        val isEmpty get() = hero.isEmpty() && latest.isEmpty()
-        val trending get() = famous[Shelf.TRENDING].orEmpty().filter(::isNotInHero)
+        val hero: List<HeroItem> =
+            (started + front.filter { work -> started.none { it.manga.id == work.id } }.map { HeroItem(it) }).take(HERO_SIZE)
+        val isEmpty = hero.isEmpty() && latest.isEmpty()
+        val trending = famous[Shelf.TRENDING].orEmpty().filter(::isNotInHero)
 
         /** Only what MangaDex has. With the famous ones at hand, it would be one more list and a poorer one. */
-        val popularRest get() = if (hasSources && trending.isNotEmpty()) emptyList() else popular.filter(::isNotInHero)
+        val popularRest = if (hasSources && trending.isNotEmpty()) emptyList() else popular.filter(::isNotInHero)
+        val arrivedShown = arrived.filter(::isWanted)
+        val freeShown = free.filter(::isWanted)
+        val becauseShown = because?.let { (title, works) -> title to works.filter(::isWanted) }
+            ?.takeIf { it.second.size >= MIN_SIMILAR }
 
         private fun isNotInHero(work: Manga) = hero.none { it.manga.id == work.id }
     }
@@ -99,6 +118,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     private val finder: EditionFinder = Injekt.get()
     private val preferences: MokuPreferences = Injekt.get()
     private val data: DataUse = Injekt.get()
+    private val kindOf: WorkKinds = Injekt.get()
+    private var opening: Job? = null
     private var loading: Job? = null
 
     init {
@@ -140,15 +161,56 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
             preferences.languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            val (works, isRecent) = famous.remembered()
-            val hasSources = finder.hasReadable()
-            mutableState.update { it.copy(famous = works, hasSources = hasSources) }
-            if (!isRecent) loadFamous()
+            state.map { if (it.kind == null) emptyList() else it.personal }.distinctUntilChanged().collectLatest { works ->
+                val found = works.filter { it.id !in state.value.kinds }.associate { it.id to kindOf.of(it) }
+                if (found.isNotEmpty()) mutableState.update { it.copy(kinds = it.kinds + found) }
+            }
         }
-        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            val age = restore()
+        open()
+    }
+
+    /** Leaves the page with one kind of works, or with everything. */
+    fun show(kind: WorkFormat?) {
+        if (kind == state.value.kind) return
+        loading?.cancel()
+        preferences.kind = kind
+        mutableState.update {
+            it.copy(
+                kind = kind,
+                isLoading = true,
+                isFamousLoading = true,
+                isOffline = false,
+                popular = emptyList(),
+                latest = emptyList(),
+                rising = emptyList(),
+                famous = emptyMap(),
+            )
+        }
+        open()
+    }
+
+    /** Changes the page only if it still shows [kind]: an answer may arrive after the reader moved on. */
+    private fun update(kind: WorkFormat?, change: (State) -> State) =
+        mutableState.update { if (it.kind == kind) change(it) else it }
+
+    private fun open() {
+        opening?.cancel()
+        val kind = state.value.kind
+        opening = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            val shelves = async { famous.remembered(kind) }
+            val age = restore(kind)
+            val (works, isRecent) = shelves.await()
+            update(kind) { it.copy(famous = works, hasSources = preferences.hadSources.get(), isFamousLoading = !isRecent) }
+            isDrawn = true
+            // Loading the extensions takes a while when there are many: the page does not wait for them.
+            launch {
+                val hasSources = finder.hasReadable()
+                preferences.hadSources.set(hasSources)
+                update(kind) { it.copy(hasSources = hasSources) }
+            }
+            if (!isRecent) launch { loadFamous(kind) }
             if (age > if (data.isWifi) WIFI_AGE else MOBILE_AGE) {
-                refresh()
+                loadCatalogue()
             } else {
                 launch { runCatching { social.refreshFeed(isForced = false) } }
                 launch { runCatching { social.refreshNotices(5 * SocialRepository.MINUTE) } }
@@ -157,61 +219,74 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     }
 
     /** Opens with what was there last time and says how old it is. */
-    private suspend fun restore(): Long {
-        val parts = preferences.home.get().split('|')
+    private suspend fun restore(kind: WorkFormat?): Long {
+        val parts = preferences.home(kind).get().split('|')
         val at = parts.first().toLongOrNull()?.takeIf { parts.size == 4 } ?: return Long.MAX_VALUE
         suspend fun works(raw: String) = raw.split(',').mapNotNull { it.toLongOrNull() }.mapNotNull { getManga.await(it) }
         val popular = works(parts[1])
         val latest = works(parts[2])
         if (popular.isEmpty() || latest.isEmpty()) return Long.MAX_VALUE
         val rising = works(parts[3])
-        mutableState.update { it.copy(popular = popular, latest = latest, rising = rising, isLoading = false) }
+        update(kind) { it.copy(popular = popular, latest = latest, rising = rising, isLoading = false) }
         return (System.currentTimeMillis() - at).let { if (it < 0) Long.MAX_VALUE else it }
     }
 
-    private fun remember() {
+    private fun remember(kind: WorkFormat?) {
         val now = state.value
-        if (now.popular.isEmpty() || now.latest.isEmpty()) return
+        if (now.kind != kind || now.popular.isEmpty() || now.latest.isEmpty()) return
         fun ids(works: List<Manga>) = works.joinToString(",") { it.id.toString() }
-        preferences.home.set("${System.currentTimeMillis()}|${ids(now.popular)}|${ids(now.latest)}|${ids(now.rising)}")
+        preferences.home(kind).set("${System.currentTimeMillis()}|${ids(now.popular)}|${ids(now.latest)}|${ids(now.rising)}")
     }
 
-    private suspend fun loadFamous() {
-        val works = try {
-            famous.load()
+    private suspend fun loadFamous(kind: WorkFormat?) {
+        // A shelf that did not come this time keeps what it had.
+        fun show(works: Map<Shelf, List<Manga>>) =
+            update(kind) { now -> now.copy(famous = now.famous + works.filterValues { it.isNotEmpty() }) }
+        try {
+            // What was there stays still until everything has come.
+            show(famous.load(kind) { first -> if (state.value.famous.values.all { it.isEmpty() }) show(first) })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logcat(LogPriority.WARN, e) { "Could not load the famous works" }
-            return
         }
-        // A shelf that did not come this time keeps what it had.
-        mutableState.update { now -> now.copy(famous = now.famous + works.filterValues { it.isNotEmpty() }) }
+        update(kind) { it.copy(isFamousLoading = false) }
     }
 
     fun refresh() {
-        if (state.value.famous.isEmpty()) screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) { loadFamous() }
+        val kind = state.value.kind
+        if (state.value.famous.isEmpty()) screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) { loadFamous(kind) }
+        loadCatalogue()
+    }
+
+    private fun loadCatalogue() {
+        val kind = state.value.kind
         loading?.cancel()
         loading = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            mutableState.update { it.copy(isLoading = true, isOffline = false) }
+            update(kind) { it.copy(isLoading = true, isOffline = false) }
             sourceManager.isInitialized.first { it }
             val native = sourceManager.get(MangaDexNative.ID) as MangaDexNative
             coroutineScope {
-                val popular = async { load { native.getReadablePopular(HERO_SIZE + RAIL_SIZE) } }
-                val latest = async { load { native.filterReadable(native.getLatestUpdates(1).mangas, 2 * RAIL_SIZE, isStrict = true) } }
-                val rising = async { popular.await()?.let { load { native.filterReadable(native.getRising(), RAIL_SIZE, isStrict = true) } } }
+                val popular = async { load { native.getReadablePopular(HERO_SIZE + RAIL_SIZE, kind) } }
+                val latest = async { load { native.filterReadable(native.latest(kind), 2 * RAIL_SIZE, isStrict = true) } }
+                val rising = async { popular.await()?.let { load { native.filterReadable(native.getRising(kind), RAIL_SIZE, isStrict = true) } } }
                 launch { runCatching { social.refreshFeed(isForced = false) } }
                 launch { runCatching { social.refreshNotices(5 * SocialRepository.MINUTE) } }
-                popular.await()?.let { list -> mutableState.update { it.copy(popular = list, isLoading = false) } }
-                latest.await()?.let { list -> mutableState.update { it.copy(latest = list) } }
-                rising.await()?.let { list -> mutableState.update { it.copy(rising = list) } }
-                mutableState.update {
-                    it.copy(isLoading = false, isOffline = popular.await() == null && latest.await() == null)
+                popular.await()?.let { list -> update(kind) { it.copy(popular = list, isLoading = false) } }
+                latest.await()?.let { list -> update(kind) { it.copy(latest = list) } }
+                rising.await()?.let { list -> update(kind) { it.copy(rising = list) } }
+                val isOffline = popular.await() == null && latest.await() == null
+                update(kind) {
+                    it.copy(isLoading = false, isOffline = isOffline)
                 }
-                if (popular.await() != null && latest.await() != null) remember()
+                if (popular.await() != null && latest.await() != null) remember(kind)
             }
         }
     }
+
+    /** The chapters of MangaDex can not be asked by kind; its works, by the date of their last chapter, can. */
+    private suspend fun MangaDexNative.latest(kind: WorkFormat?) =
+        if (kind == null) getLatestUpdates(1).mangas else getCategory(1, Category(format = kind), CategoryOrder.LATEST).mangas
 
     private suspend fun load(block: suspend () -> List<SManga>): List<Manga>? = try {
         opener.save(block(), MangaDexNative.ID)
@@ -228,11 +303,16 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         }
     }
 
-    private companion object {
-        const val HERO_SIZE = 5
-        const val RAIL_SIZE = 12
-        const val MAX_CONTINUING = 3
-        const val MIN_SIMILAR = 3
+    companion object {
+        /** The page already has what was there last time, or knows that there was nothing. */
+        @Volatile
+        var isDrawn = false
+            private set
+
+        private const val HERO_SIZE = 5
+        private const val RAIL_SIZE = 12
+        private const val MAX_CONTINUING = 3
+        private const val MIN_SIMILAR = 3
         const val WIFI_AGE = 30 * SocialRepository.MINUTE
         const val MOBILE_AGE = 180 * SocialRepository.MINUTE
     }

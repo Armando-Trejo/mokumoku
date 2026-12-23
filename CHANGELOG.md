@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.8.0
+
+- La búsqueda muestra más de tus fuentes: pregunta también justo lo que escribiste, ya no descarta títulos que solo tiene una fuente, dice si lo que guardaste está en otras y te deja buscar dentro de las que no respondieron.
+- Elige qué ver: Todo, Manga, Manhwa, Manhua o Webtoon. En el inicio cambia todas las listas y se recuerda para la próxima vez; en la biblioteca separa lo que tienes guardado. Vale para obras de cualquier fuente.
+- Explorar respeta esa elección: si estás viendo manhwas, cada género abre solo manhwas.
+- Descarga más ligera y menos espacio ocupado, con la misma calidad de imagen.
+- Abre en la mitad de tiempo si tienes muchas fuentes: el inicio ya no espera a que carguen todas.
+- La app queda en español e inglés. Las pantallas propias de MokuMoku solo existían en esos dos.
+
 ## 1.7.0
 
 - El inicio muestra lo que todo mundo está leyendo: populares ahora, en emisión, webtoons, estrenos y clásicos, aunque MangaDex no tenga sus capítulos. Con fuentes en tu idioma, se abren en ellas.

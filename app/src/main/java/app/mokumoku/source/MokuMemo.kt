@@ -14,6 +14,8 @@ data class MokuMemo(
     val demographic: String? = null,
     /** 0 to 5. */
     val rating: Double? = null,
+    /** The language it was first written in, as MangaDex says it. */
+    val origin: String? = null,
 ) {
     /** The id shared by every source of the same work. */
     val canonicalId: String?
@@ -26,6 +28,7 @@ data class MokuMemo(
         year?.let { put(YEAR, JsonPrimitive(it.toString())) }
         demographic?.let { put(DEMOGRAPHIC, JsonPrimitive(it)) }
         rating?.let { put(RATING, JsonPrimitive(it.toString())) }
+        origin?.let { put(ORIGIN, JsonPrimitive(it)) }
     }
 
     companion object {
@@ -34,6 +37,7 @@ data class MokuMemo(
         private const val YEAR = "mokumoku.year"
         private const val DEMOGRAPHIC = "mokumoku.demographic"
         private const val RATING = "mokumoku.rating"
+        private const val ORIGIN = "mokumoku.origin"
 
         fun from(json: JsonObject): MokuMemo {
             fun read(key: String) = json[key]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
@@ -43,6 +47,7 @@ data class MokuMemo(
                 year = read(YEAR)?.toIntOrNull(),
                 demographic = read(DEMOGRAPHIC),
                 rating = read(RATING)?.toDoubleOrNull(),
+                origin = read(ORIGIN),
             )
         }
     }

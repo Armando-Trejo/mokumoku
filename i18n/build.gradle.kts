@@ -36,7 +36,8 @@ androidComponents {
         val task = tasks.register<GenerateLocalesConfigTask>("generate${variantName}LocalesConfig") {
             localeFiles.from(
                 layout.projectDirectory.dir("src/commonMain/moko-resources").asFileTree.matching {
-                    include("**/strings.xml", "**/plurals.xml")
+                    // MOKU: the same languages as `localeFilters` in :app
+                    include("base/strings.xml", "base/plurals.xml", "es/strings.xml", "es/plurals.xml")
                 },
             )
         }

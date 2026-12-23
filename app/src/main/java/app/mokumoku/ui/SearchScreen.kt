@@ -90,6 +90,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSourceScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +130,12 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val works: List<FoundWork> = emptyList(),
         /** Works of the author with that name. */
         val byAuthor: List<FoundWork> = emptyList(),
+        /** What sources with few answers gave and is called something else: often the same work by another name. */
+        val others: List<FoundWork> = emptyList(),
+        /** Where else what is in the library is, by its id. */
+        val alsoIn: Map<Long, List<String>> = emptyMap(),
+        /** Sources that did not answer here and can be searched on their own. */
+        val silent: List<Place> = emptyList(),
         /** The title that was understood when it was not written like that. */
         val corrected: String? = null,
         /** The work that was surely meant, when no source has it, and what resembles it. */
@@ -139,8 +146,10 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val suggestions: List<Manga> = emptyList(),
         val failed: Boolean = false,
     ) {
-        val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && instead.isEmpty()
+        val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && others.isEmpty() && instead.isEmpty()
     }
+
+    data class Place(val id: Long, val name: String, val language: Int = 0)
 
     private val sourceManager: SourceManager = Injekt.get()
     private val opener: WorkOpener = Injekt.get()
@@ -183,11 +192,16 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         private val normal = CanonicalResolver.normalize(wanted)
         private val pool = LinkedHashMap<String, Edition>()
         private val authored = LinkedHashMap<String, Edition>()
+        private val loose = LinkedHashMap<String, Edition>()
+        private val silent = ConcurrentHashMap<Long, Place>()
         private val prints = ConcurrentHashMap<String, Long>()
         private val portraits = ConcurrentHashMap<String, Manga>()
         private val changes = Channel<Unit>(Channel.CONFLATED)
         private lateinit var names: TitleIndex.Names
         private lateinit var hits: Map<String, TitleHit>
+
+        /** The title that was asked in place of what was written, and its work. */
+        private var guess: TitleHit? = null
         private var mine = emptyList<Manga>()
 
         suspend fun run() = coroutineScope {
@@ -207,7 +221,8 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             val best = found.maxByOrNull { it.fame }
             val isWritten = best == null || best.work.titles.any { CanonicalResolver.normalize(it).contains(normal) }
             val meant = if (isWritten) wanted else best.work.title
-            mutableState.update { it.copy(corrected = meant.takeIf { !isWritten }) }
+            guess = best.takeIf { !isWritten }
+            mutableState.update { it.copy(corrected = guess?.work?.title) }
             val sure = best?.work?.takeIf { best.quality > SURE }
 
             val painter = launch {
@@ -219,22 +234,30 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             }
             var hasAnswer = false
             val catalogue = launch { if (askCatalogue(found, meant, sure)) hasAnswer = true }
+            val asWritten = listOf(Editions.clean(wanted).ifBlank { wanted })
             val counting = launch {
                 delay(4_000)
                 countChapters()
             }
-            val places = finder.places()
+            val places = finder.places(withForeign = true)
             val queries = finder.queries(meant, sure)
             val asked = AtomicInteger()
             val permits = Semaphore(EditionFinder.AT_ONCE)
             places.map { place ->
                 launch {
                     permits.withPermit {
-                        val answer = finder.ask(place, queries) { editions ->
+                        val onSilence = { silent[place.source.id] = Place(place.source.id, place.source.name, place.language) }
+                        // What was understood is a guess: a source may have exactly what was written.
+                        if (guess != null || normal !in queries.map(CanonicalResolver::normalize)) {
+                            val exact = finder.ask(place, asWritten, onSilence) { true }
+                            if (exact.isNotEmpty()) hasAnswer = true
+                            add(exact, isWhole = true)
+                        }
+                        val answer = finder.ask(place, queries, onSilence) { editions ->
                             editions.any { if (sure != null) workOf(it) === sure else looksLikeIt(it) }
                         }
                         if (answer.isNotEmpty()) hasAnswer = true
-                        add(answer)
+                        add(answer, isWhole = guess == null)
                         mutableState.update { it.copy(progress = EditionFinder.Progress(asked.incrementAndGet(), places.size)) }
                     }
                 }
@@ -247,13 +270,15 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             show()
             // Only now it is true that nobody has it.
             val isMissing = sure != null && mine.none { workOf(it) === sure } &&
-                state.value.works.none { it.known === sure }
+                state.value.works.none { it.known === sure } && !isAsWritten()
             if (isMissing) {
                 val alike = titles.similar(sure.mangaDexId, sure.title, emptyList(), null, codes, 8)
                 val works = guarded { opener.save(native().getByIds(alike.map { it.mangaDexId }), MangaDexNative.ID) }
                 mutableState.update { it.copy(missing = sure.title, instead = works.orEmpty()) }
             }
-            mutableState.update { it.copy(isSearching = false, failed = !hasAnswer) }
+            finder.leftOut().forEach { silent[it.id] = Place(it.id, it.name) }
+            val quiet = silent.values.sortedBy { it.language }.distinctBy { it.name }.sortedBy { it.name.lowercase() }
+            mutableState.update { it.copy(isSearching = false, failed = !hasAnswer, silent = if (hasAnswer) quiet else emptyList()) }
         }
 
         private fun workOf(edition: Edition) = workOf(edition.manga)
@@ -262,7 +287,14 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             ?: Editions.foldedNames(manga.ogTitle).firstNotNullOfOrNull(names.byName)
 
         private fun score(manga: Manga): Float =
-            maxOf(TitleMatch.score(wanted, Editions.clean(manga.title)), manga.mangaDexId()?.let { names.byId(it) }?.titles?.maxOf { TitleMatch.score(wanted, it) } ?: 0f)
+            maxOf(Editions.score(wanted, manga.title), manga.mangaDexId()?.let { names.byId(it) }?.titles?.maxOf { TitleMatch.score(wanted, it) } ?: 0f)
+
+        /** Somebody has a work called as it was written, so there was nothing to correct. */
+        private fun isAsWritten(): Boolean {
+            val guessed = guess?.work ?: return false
+            return synchronized(pool) { pool.values.toList() }
+                .any { workOf(it) !== guessed && Editions.score(wanted, it.manga.title) >= SURE }
+        }
 
         private fun looksLikeIt(edition: Edition): Boolean {
             val work = workOf(edition)
@@ -270,8 +302,11 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                 work?.titles.orEmpty().any { TitleMatch.score(wanted, it) >= TitleMatch.GOOD }
         }
 
-        /** Sources answer with many other things: only what looks like it, or is by that author, comes in. */
-        private fun add(editions: List<Edition>) {
+        /**
+         * Sources answer with many other things: only what looks like it, or is by that author, comes in. One that
+         * answers with a few works to what was written ([isWhole]) usually knows them by another name: they go apart.
+         */
+        private fun add(editions: List<Edition>, isWhole: Boolean = false) {
             val (alike, rest) = editions.partition(::looksLikeIt)
             val byAuthor = if (normal.length < 4 || normal.any(Char::isDigit)) {
                 emptyList()
@@ -281,25 +316,44 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             synchronized(pool) {
                 alike.forEach { pool[it.key] = it }
                 byAuthor.forEach { authored[it.key] = it }
+                if (isWhole && normal.length > 2 && editions.size <= FEW) (rest - byAuthor.toSet()).filterNot { it.isEnglishOnly }.forEach { loose[it.key] = it }
             }
             changes.trySend(Unit)
         }
 
         private fun show() {
             val (alike, byAuthor) = synchronized(pool) { pool.values.toList() to authored.values.toList() }
-            val works = Editions.group(wanted, alike, names.byName, names.byId, hits, prints).filterNot(::isMine)
+            val isAsWritten = isAsWritten()
+            // What is called just like that goes before the fame of what was guessed.
+            val sureHits = if (isAsWritten) hits.filterValues { it.quality >= SURE } else hits
+            val (own, works) = Editions.group(wanted, alike, names.byName, names.byId, sureHits, prints).partition(::isMine)
+            val alsoIn = mine.associate { saved ->
+                saved.id to own.filter { isSame(it, saved) }.flatMap { it.editions }
+                    .filter { it.manga.source != saved.source }.map { it.sourceName }.distinct()
+            }
             val keys = works.map { it.key }.toSet()
             val others = Editions.group(wanted, byAuthor, names.byName, names.byId, atLeast = 0f)
                 .filter { it.key !in keys && !isMine(it) }
+            val extra = Editions.group(wanted, synchronized(pool) { loose.values.toList() }, names.byName, names.byId, atLeast = 0f)
+                .filter { work -> work.key !in keys && others.none { it.key == work.key } && !isMine(work) }
             val shown = works.take(MAX_RESULTS).map { work -> work.withPortrait(work.known?.let { portraits[it.mangaDexId] }) }
-            mutableState.update { it.copy(works = Editions.settle(it.works, shown), byAuthor = others.take(12)) }
+            mutableState.update {
+                it.copy(
+                    works = Editions.settle(it.works, shown),
+                    byAuthor = others.take(12),
+                    others = extra.take(12),
+                    alsoIn = alsoIn,
+                    corrected = it.corrected.takeIf { !isAsWritten },
+                )
+            }
         }
 
-        private fun isMine(work: FoundWork) = mine.any { saved ->
+        private fun isMine(work: FoundWork) = mine.any { isSame(work, it) }
+
+        private fun isSame(work: FoundWork, saved: Manga) =
             work.editions.any { it.manga.source == saved.source && it.manga.url == saved.url } ||
                 (work.known != null && work.known === workOf(saved)) ||
                 Editions.isSameWork(listOf(work.best.manga.ogTitle), work.best.manga.ogAuthor, saved)
-        }
 
         private fun rememberPortrait(work: SManga) {
             portraits[work.url.substringAfterLast('/')] = work.toDomainManga(MangaDexNative.ID)
@@ -321,6 +375,9 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             }
             // What the list does not know: newer or less read works.
             val byName = async { guarded { fromCatalogue(native, meant, found.isEmpty()) } }
+            val asWritten = async {
+                if (guess == null) null else guarded { native.getSearchManga(1, wanted, native.getFilterList()).mangas.take(MAX_LISTED) }
+            }
             val byAuthor = async {
                 if (normal.length < 4 || normal.any(Char::isDigit)) null else guarded { native.getByAuthor(wanted) }
             }
@@ -349,7 +406,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                     },
                 )
             }
-            listOf(byList, byName, byAuthor).map { answer -> launch { bring(answer.await()) } }.joinAll()
+            listOf(byList, byName, asWritten, byAuthor).map { answer -> launch { bring(answer.await()) } }.joinAll()
             byList.await() != null || byName.await() != null
         }
 
@@ -368,7 +425,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             val first = state.value.works.take(PROBED_WORKS)
             coroutineScope {
                 first.forEach { work ->
-                    val own = work.editions.filterNot { it.isEnglishOnly }.ifEmpty { work.editions }
+                    val own = work.editions.filterNot { it.isForeign }.ifEmpty { work.editions }
                     val author = work.known?.let { portraits[it.mangaDexId] }?.ogAuthor
                     // Each one counts as soon as it answers, without waiting for the slowest.
                     own.distinctBy { it.manga.source }.take(PROBED_EDITIONS).forEach { edition ->
@@ -429,6 +486,9 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         const val PROBED_WORKS = 3
         const val PROBED_EDITIONS = 5
         const val COMPARED = 16
+
+        /** With more answers than these, a source is answering with anything. */
+        const val FEW = 5
 
         /** From here up, it is the work that was meant. */
         const val SURE = .9f
@@ -553,13 +613,23 @@ class SearchScreen(private val initial: String = "") : Screen() {
                             }
                         }
                         if (state.mine.isNotEmpty()) heading("mine", R.string.moku_in_library)
-                        items(state.mine, key = { "m${it.id}" }) { ResultRow(it, null) { open(it) } }
+                        items(state.mine, key = { "m${it.id}" }) { saved ->
+                            val places = state.alsoIn[saved.id].orEmpty()
+                            val notes = when (places.size) {
+                                0 -> null
+                                1 -> stringResource(R.string.moku_also_in, places.first())
+                                else -> stringResource(R.string.moku_also_in_sources, places.size)
+                            }
+                            ResultRow(saved, notes) { open(saved) }
+                        }
                         if (state.works.isNotEmpty() && state.mine.isNotEmpty()) heading("works", R.string.moku_results)
                         items(state.works, key = { "w${it.key}" }) { work ->
                             FoundRow(work, Modifier.animateItem()) { open(work) }
                         }
                         if (state.byAuthor.isNotEmpty()) heading("author", R.string.moku_by_author)
                         items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work) { open(work) } }
+                        if (state.others.isNotEmpty()) heading("others", R.string.moku_other_answers)
+                        items(state.others, key = { "o${it.key}" }) { work -> FoundRow(work) { open(work) } }
                         if (state.instead.isNotEmpty()) heading("instead", R.string.moku_read_instead)
                         items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null) { open(it) } }
                         state.progress?.takeIf { state.isSearching && it.asked < it.total }?.let { progress ->
@@ -593,6 +663,15 @@ class SearchScreen(private val initial: String = "") : Screen() {
                                         stringResource(R.string.moku_no_results_text),
                                     )
                                 }
+                            }
+                        }
+                    }
+                    if (state.silent.isNotEmpty() && !state.isSearching) {
+                        item("silent") {
+                            SilentSources(state.silent) {
+                                focusManager.clearFocus()
+                                model.remember()
+                                navigator.push(BrowseSourceScreen(it.id, state.query.trim()))
                             }
                         }
                     }
@@ -725,6 +804,22 @@ private fun FoundRow(work: FoundWork, modifier: Modifier = Modifier, onClick: ()
         if (work.sources > 1) stringResource(R.string.moku_in_sources, work.sources) else work.best.sourceName,
     )
     ResultRow(work.face, notes.joinToString("  ·  "), modifier, onClick)
+}
+
+/** Some sources need their own page, or were too slow: one touch looks inside them. */
+@Composable
+private fun SilentSources(places: List<SearchModel.Place>, onOpen: (SearchModel.Place) -> Unit) {
+    Column(Modifier.padding(horizontal = MokuGutter).padding(top = 22.dp), Arrangement.spacedBy(10.dp)) {
+        Tag(stringResource(R.string.moku_silent_sources))
+        Text(
+            stringResource(R.string.moku_silent_sources_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            places.forEach { MokuChip(it.name, false, { onOpen(it) }) }
+        }
+    }
 }
 
 /** The list can already be used; this says that more may come. */

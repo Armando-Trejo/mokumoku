@@ -51,8 +51,8 @@ android {
     defaultConfig {
         applicationId = "app.mokumoku"
 
-        versionCode = 127
-        versionName = "1.7.0"
+        versionCode = 128
+        versionName = "1.8.0"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
@@ -170,6 +170,10 @@ android {
                 "META-INF/LICENSE",
                 "META-INF/NOTICE",
                 "META-INF/README.md",
+                // MOKU: definitions and keys that the Google libraries carry and nothing opens
+                "**/*.proto",
+                "com/google/api/client/googleapis/google.jks",
+                "com/google/api/client/googleapis/google.p12",
             )
         }
     }
@@ -177,6 +181,11 @@ android {
     dependenciesInfo {
         includeInApk = Config.includeDependencyInfo
         includeInBundle = Config.includeDependencyInfo
+    }
+
+    // MOKU: the languages the app is really written in. The other sixty were 5 MB of half translated screens.
+    androidResources {
+        localeFilters += listOf("en", "es")
     }
 
     buildFeatures {

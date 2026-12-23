@@ -48,8 +48,14 @@ data class Edition(
     val key get() = "${manga.source}:${manga.url}"
     val isEnglishOnly get() = language == ENGLISH
 
+    /** In a language that the reader did not choose. */
+    val isForeign get() = language >= OTHER
+
     companion object {
         const val ENGLISH = 99
+
+        /** Neither one of the reader's languages nor English. */
+        const val OTHER = 98
     }
 }
 
@@ -110,6 +116,12 @@ object Editions {
         val words = bare.trim().split(Regex("\\s+"))
         val end = words.indexOfLast { CanonicalResolver.normalize(it).let { word -> word.isNotEmpty() && word !in NOISE_AT_END } }
         return (if (end < 0) words else words.take(end + 1)).joinToString(" ").trim(' ', '-', '–', '|', ':').ifEmpty { title }
+    }
+
+    /** How much [title] looks like [query], whether or not they say "manga" or the like at the end. */
+    fun score(query: String, title: String): Float {
+        val bare = clean(title)
+        return maxOf(TitleMatch.score(query, bare), TitleMatch.score(clean(query).ifBlank { query }, bare))
     }
 
     /** Written so that the ways of spelling the same name give the same. */
@@ -208,7 +220,7 @@ object Editions {
         return joinByCover(groups.values.toList(), prints).mapNotNull { group ->
             val hit = group.known?.let { hits[it.mangaDexId] }
             val titles = group.known?.titles.orEmpty() + group.editions.map { clean(it.manga.ogTitle) }
-            val quality = maxOf(hit?.quality ?: 0f, titles.maxOf { TitleMatch.score(query, it) })
+            val quality = maxOf(hit?.quality ?: 0f, titles.maxOf { score(query, it) })
             if (quality < atLeast) return@mapNotNull null
             val inOrder = group.editions.sortedWith(ORDER)
             val top = best(inOrder) ?: inOrder.first()
@@ -217,7 +229,7 @@ object Editions {
             // In many sources: it is known, even if it is not in the list.
             score += min(ordered.distinctBy { it.manga.source }.size - 1, 6) * .02f
             if (variant(group.editions.first().manga.ogTitle).any { it !in wantedVariant }) score -= .35f
-            if (ordered.all { it.isEnglishOnly }) score -= .06f
+            if (ordered.all { it.isForeign }) score -= .06f
             FoundWork(group.key, group.known, ordered, quality, score)
         }.sortedByDescending { it.score }
     }
@@ -246,7 +258,7 @@ object Editions {
     }
 
     /** Before looking inside: the reader's language, what is known to be whole, and the sources that answer. */
-    val ORDER: Comparator<Edition> = Comparator<Edition> { a, b -> a.isEnglishOnly.compareTo(b.isEnglishOnly) }
+    val ORDER: Comparator<Edition> = Comparator<Edition> { a, b -> a.isForeign.compareTo(b.isForeign) }
         .thenBy { it.isPartial }.thenBy { it.manga.mangaDexId() == null }.thenBy { it.language }
         .thenByDescending { it.trust }.thenBy { it.position }
 
@@ -276,7 +288,7 @@ object Editions {
      */
     fun best(editions: List<Edition>): Edition? {
         val readable = editions.filter { it.coverage == null || it.coverage.count > 0 }
-        val own = readable.filterNot { it.isEnglishOnly }.ifEmpty { readable }
+        val own = readable.filterNot { it.isForeign }.ifEmpty { readable }
         val most = own.maxOfOrNull { it.coverage?.value ?: 0f } ?: return null
         if (most == 0f) return own.minWithOrNull(ORDER)
         return own.filter { (it.coverage?.value ?: 0f) >= most * .85f }

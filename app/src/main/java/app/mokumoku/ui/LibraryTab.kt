@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import app.mokumoku.core.StartGuard
 import app.mokumoku.data.NewChapters
 import app.mokumoku.data.ReadingStatus
+import app.mokumoku.data.WorkKinds
 import app.mokumoku.data.status
+import app.mokumoku.source.WorkFormat
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.MokuChip
@@ -88,21 +90,32 @@ enum class Shelf { ALL, READING, PENDING, FINISHED, DOWNLOADED }
 
 class LibraryModel : StateScreenModel<LibraryModel.State>(State()) {
     @Immutable
-    data class Item(val entry: LibraryManga, val status: ReadingStatus, val downloads: Int, val isNew: Boolean)
+    data class Item(val entry: LibraryManga, val status: ReadingStatus, val downloads: Int, val isNew: Boolean, val kinds: Set<WorkFormat>)
 
     @Immutable
-    data class State(val isLoading: Boolean = true, val shelf: Shelf = Shelf.ALL, val items: List<Item> = emptyList()) {
+    data class State(
+        val isLoading: Boolean = true,
+        val shelf: Shelf = Shelf.ALL,
+        val kind: WorkFormat? = null,
+        val items: List<Item> = emptyList(),
+    ) {
+        /** The kinds there are: with a single one there is nothing to choose. */
+        val kinds = WorkFormat.KINDS.filter { kind -> items.any { kind in it.kinds } }.takeIf { it.size > 1 }.orEmpty()
+
+        private val ofKind = if (kind in kinds) items.filter { kind in it.kinds } else items
         val shown = when (shelf) {
-            Shelf.ALL -> items
-            Shelf.READING -> items.filter { it.status == ReadingStatus.READING }
-            Shelf.PENDING -> items.filter { it.status == ReadingStatus.PENDING }
-            Shelf.FINISHED -> items.filter { it.status == ReadingStatus.FINISHED }
-            Shelf.DOWNLOADED -> items.filter { it.downloads > 0 }
+            Shelf.ALL -> ofKind
+            Shelf.READING -> ofKind.filter { it.status == ReadingStatus.READING }
+            Shelf.PENDING -> ofKind.filter { it.status == ReadingStatus.PENDING }
+            Shelf.FINISHED -> ofKind.filter { it.status == ReadingStatus.FINISHED }
+            Shelf.DOWNLOADED -> ofKind.filter { it.downloads > 0 }
         }
     }
 
     init {
         val downloads: DownloadManager = Injekt.get()
+        val kindOf: WorkKinds = Injekt.get()
+        val kinds = mutableMapOf<Long, Set<WorkFormat>>()
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             combine(
                 Injekt.get<GetLibraryManga>().subscribe(),
@@ -111,13 +124,15 @@ class LibraryModel : StateScreenModel<LibraryModel.State>(State()) {
             ) { all, arrived, _ -> all to arrived }
                 .collectLatest { (all, arrived) ->
                     val items = all.sortedByDescending { maxOf(it.lastRead, it.manga.dateAdded) }
-                        .map { Item(it, it.status(), downloads.getDownloadCount(it.manga), it.id in arrived) }
+                        .map { Item(it, it.status(), downloads.getDownloadCount(it.manga), it.id in arrived, kinds.getOrPut(it.id) { kindOf.of(it.manga) }) }
                     mutableState.update { it.copy(isLoading = false, items = items) }
                 }
         }
     }
 
     fun select(shelf: Shelf) = mutableState.update { it.copy(shelf = shelf) }
+
+    fun select(kind: WorkFormat?) = mutableState.update { it.copy(kind = kind) }
 }
 
 data object BibliotecaTab : Tab {
@@ -156,6 +171,9 @@ data object BibliotecaTab : Tab {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Shelf.entries.forEach { MokuChip(stringResource(it.label()), state.shelf == it, { model.select(it) }) }
+                }
+                if (state.kinds.isNotEmpty()) {
+                    KindChips(state.kind, model::select, Modifier.padding(bottom = 12.dp), state.kinds, R.string.moku_any_kind)
                 }
                 // On a short screen the button must stay above the bar.
                 val emptyTop = if (LocalConfiguration.current.screenHeightDp < 720) 0.dp else 72.dp

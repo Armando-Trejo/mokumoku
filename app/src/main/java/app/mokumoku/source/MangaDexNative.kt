@@ -90,9 +90,13 @@ class MangaDexNative : HttpSource() {
     override suspend fun getPopularManga(page: Int) = list(page) { addQueryParameter("order[followedCount]", "desc") }
 
     /** The most read works that can be followed from their first chapter, with a single request. */
-    suspend fun getReadablePopular(size: Int): List<SManga> {
-        val ids = titles.popular(preferences.languages.map { it.code }, size + 6).map { it.mangaDexId }
-        return if (ids.isEmpty()) getPopularManga(1).mangas else filterReadable(getByIds(ids), size)
+    suspend fun getReadablePopular(size: Int, kind: WorkFormat? = null): List<SManga> {
+        val ids = titles.popular(preferences.languages.map { it.code }, size + 6, kind).map { it.mangaDexId }
+        return when {
+            ids.isNotEmpty() -> filterReadable(getByIds(ids), size)
+            kind != null -> filterReadable(getCategory(1, Category(format = kind), CategoryOrder.POPULAR).mangas, size)
+            else -> getPopularManga(1).mangas
+        }
     }
 
     /** Follows the newest chapters rather than the newest works, so everything listed can be read here. */
@@ -271,16 +275,18 @@ class MangaDexNative : HttpSource() {
         val all = titles.having(
             category.genres + listOfNotNull(category.format?.tagName),
             category.demographic,
-            category.origins.joinToString("") { it.take(1) },
+            category.format?.originSigns.orEmpty(),
         )
         val codes = preferences.languages.map { it.code }
         return all.filter { isAny || it.isWhole(codes) }.map { it.mangaDexId } to all.size
     }
 
     /** New works that are already being followed by many people. */
-    suspend fun getRising(): List<SManga> {
+    suspend fun getRising(kind: WorkFormat? = null): List<SManga> {
         val since = LocalDateTime.now(ZoneOffset.UTC).minusDays(120).withNano(0)
         return list(1) {
+            kind?.origins?.forEach { addQueryParameter("originalLanguage[]", it) }
+            kind?.tag?.let { addQueryParameter("includedTags[]", it) }
             addQueryParameter("createdAtSince", since.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
             addQueryParameter("order[followedCount]", "desc")
         }.mangas
@@ -563,6 +569,7 @@ class MangaDexNative : HttpSource() {
             year = attributes.year,
             demographic = attributes.publicationDemographic,
             rating = rating,
+            origin = attributes.originalLanguage,
         )
         return SManga.create().apply {
             url = "/title/${source.id}"
