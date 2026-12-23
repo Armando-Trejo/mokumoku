@@ -426,6 +426,12 @@ class ReaderViewModel @JvmOverloads constructor(
             try {
                 val manga = getManga.await(mangaId)
                 if (manga != null) {
+                    // MOKU -->
+                    isKnownStrip = runCatching {
+                        Injekt.get<app.mokumoku.data.TitleIndex>()
+                            .isStrip(app.mokumoku.source.MokuMemo.from(manga.memo).mangaDexId, manga.title)
+                    }.getOrNull() == true
+                    // MOKU <--
                     // SY -->
                     sourceManager.isInitialized.first { it }
                     val source = sourceManager.getOrStub(manga.source)
@@ -1074,6 +1080,9 @@ class ReaderViewModel @JvmOverloads constructor(
         val readingMode = ReadingMode.fromPreference(manga.readingMode.toInt())
         // SY -->
         return when {
+            // MOKU: sources seldom say it; the list inside the app knows
+            resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon.get() && isKnownStrip ->
+                ReadingMode.WEBTOON.flagValue
             resolveDefault && readingMode == ReadingMode.DEFAULT && readerPreferences.useAutoWebtoon.get() -> {
                 manga.defaultReaderType(manga.mangaType(sourceName = sourceManager.get(manga.source)?.name))
                     // MOKU: western comics go from left to right
@@ -1087,6 +1096,25 @@ class ReaderViewModel @JvmOverloads constructor(
         }
         // SY <--
     }
+
+    // MOKU -->
+    private var isKnownStrip = false
+
+    /** Goes from pages to a strip, or back to the pages the reader uses, and says to which. */
+    fun toggleStrip(): ReadingMode {
+        val mode = if (ReadingMode.isPagerType(getMangaReadingMode())) {
+            ReadingMode.WEBTOON
+        } else if (isKnownStrip) {
+            // Strips come from Korea and China, where one reads from left to right.
+            ReadingMode.LEFT_TO_RIGHT
+        } else {
+            ReadingMode.fromPreference(readerPreferences.defaultReadingMode.get())
+                .takeIf { ReadingMode.isPagerType(it.flagValue) } ?: ReadingMode.RIGHT_TO_LEFT
+        }
+        setMangaReadingMode(mode)
+        return mode
+    }
+    // MOKU <--
 
     /**
      * Updates the viewer position for the open manga.

@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.7.0
+
+- El inicio muestra lo que todo mundo está leyendo: populares ahora, en emisión, webtoons, estrenos y clásicos, aunque MangaDex no tenga sus capítulos. Con fuentes en tu idioma, se abren en ellas.
+- Webtoons: la categoría suma el orden «En tus fuentes», que junta los que tienen las fuentes que instalaste en tu idioma.
+- Lector: un botón cambia con un toque entre páginas y tira continua. Los webtoons conocidos se abren en tira.
+- Ficha de la obra: primero portada, datos y sinopsis; después los capítulos, de 15 en 15 con «Cargar más»; al final, obras parecidas por género.
+
 ## 1.6.0
 
 - Cambia la portada de tus favoritos: Perfil → toca un favorito → «Cambiar portada». Elige la de un tomo, una viñeta tuya o una imagen de tu teléfono, y restaura la original cuando quieras. La ven también quienes visitan tu perfil.

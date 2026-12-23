@@ -5,9 +5,12 @@ import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import app.mokumoku.data.Discovery
+import app.mokumoku.data.FamousWorks
+import app.mokumoku.data.FamousWorks.Shelf
 import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkOpener
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.FreeComics
 import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
@@ -60,18 +63,29 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         val rising: List<Manga> = emptyList(),
         /** Title of the last read work and what resembles it. */
         val because: Pair<String, List<Manga>>? = null,
+        /** What everyone reads, even if MangaDex does not have it. */
+        val famous: Map<Shelf, List<Manga>> = emptyMap(),
+        /** The reader has sources in their languages, where those can be read. */
+        val hasSources: Boolean = false,
         val saved: Set<Long> = emptySet(),
         /** Saved works with chapters that arrived since they were last opened. */
         val arrived: List<Manga> = emptyList(),
         /** Comics with a free licence, always there. */
         val free: List<Manga> = emptyList(),
     ) {
+        private val front get() = famous[Shelf.TRENDING].orEmpty().takeIf { hasSources && it.isNotEmpty() } ?: popular
+
         /** What was left half read first, then what everyone is reading. */
         val hero: List<HeroItem> = (
-            continuing + popular.filter { work -> continuing.none { it.manga.id == work.id } }.map { HeroItem(it) }
+            continuing + front.filter { work -> continuing.none { it.manga.id == work.id } }.map { HeroItem(it) }
             ).take(HERO_SIZE)
         val isEmpty get() = hero.isEmpty() && latest.isEmpty()
-        val popularRest get() = popular.filter { work -> hero.none { it.manga.id == work.id } }
+        val trending get() = famous[Shelf.TRENDING].orEmpty().filter(::isNotInHero)
+
+        /** Only what MangaDex has. With the famous ones at hand, it would be one more list and a poorer one. */
+        val popularRest get() = if (hasSources && trending.isNotEmpty()) emptyList() else popular.filter(::isNotInHero)
+
+        private fun isNotInHero(work: Manga) = hero.none { it.manga.id == work.id }
     }
 
     private val sourceManager: SourceManager = Injekt.get()
@@ -81,6 +95,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
     private val updateManga: UpdateManga = Injekt.get()
     private val social: SocialRepository = Injekt.get()
     private val discovery: Discovery = Injekt.get()
+    private val famous: FamousWorks = Injekt.get()
+    private val finder: EditionFinder = Injekt.get()
     private val preferences: MokuPreferences = Injekt.get()
     private val data: DataUse = Injekt.get()
     private var loading: Job? = null
@@ -124,6 +140,12 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
             preferences.languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            val (works, isRecent) = famous.remembered()
+            val hasSources = finder.hasReadable()
+            mutableState.update { it.copy(famous = works, hasSources = hasSources) }
+            if (!isRecent) loadFamous()
+        }
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             val age = restore()
             if (age > if (data.isWifi) WIFI_AGE else MOBILE_AGE) {
                 refresh()
@@ -154,7 +176,21 @@ class HomeModel : StateScreenModel<HomeModel.State>(State()) {
         preferences.home.set("${System.currentTimeMillis()}|${ids(now.popular)}|${ids(now.latest)}|${ids(now.rising)}")
     }
 
+    private suspend fun loadFamous() {
+        val works = try {
+            famous.load()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "Could not load the famous works" }
+            return
+        }
+        // A shelf that did not come this time keeps what it had.
+        mutableState.update { now -> now.copy(famous = now.famous + works.filterValues { it.isNotEmpty() }) }
+    }
+
     fun refresh() {
+        if (state.value.famous.isEmpty()) screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) { loadFamous() }
         loading?.cancel()
         loading = screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             mutableState.update { it.copy(isLoading = true, isOffline = false) }

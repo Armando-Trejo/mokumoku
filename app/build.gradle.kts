@@ -51,8 +51,8 @@ android {
     defaultConfig {
         applicationId = "app.mokumoku"
 
-        versionCode = 126
-        versionName = "1.6.0"
+        versionCode = 127
+        versionName = "1.7.0"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")

@@ -715,4 +715,16 @@
     <string name="moku_cover_reset">Restaurar la portada original</string>
     <string name="moku_cover_volumes">Portadas de los tomos</string>
     <string name="moku_use_cover">Usar portada</string>
+    <string name="moku_more_chapters">Cargar más capítulos</string>
+    <string name="moku_all_chapters">Ver los %1$d</string>
+    <string name="moku_trending">Populares ahora</string>
+    <string name="moku_airing">En emisión</string>
+    <string name="moku_strips">Webtoons populares</string>
+    <string name="moku_fresh">Estrenos</string>
+    <string name="moku_classics">Clásicos</string>
+    <string name="moku_order_sources">En tus fuentes</string>
+    <string name="moku_read_strip">Leer en tira continua</string>
+    <string name="moku_read_pages">Leer por páginas</string>
+    <string name="moku_now_strip">Tira continua</string>
+    <string name="moku_now_pages">Por páginas</string>
 </resources>

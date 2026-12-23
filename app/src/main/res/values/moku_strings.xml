@@ -715,4 +715,16 @@
     <string name="moku_cover_reset">Restore the original cover</string>
     <string name="moku_cover_volumes">Covers of the volumes</string>
     <string name="moku_use_cover">Use cover</string>
+    <string name="moku_more_chapters">Load more chapters</string>
+    <string name="moku_all_chapters">See all %1$d</string>
+    <string name="moku_trending">Popular now</string>
+    <string name="moku_airing">Ongoing hits</string>
+    <string name="moku_strips">Popular webtoons</string>
+    <string name="moku_fresh">New releases</string>
+    <string name="moku_classics">Classics</string>
+    <string name="moku_order_sources">In your sources</string>
+    <string name="moku_read_strip">Read as a continuous strip</string>
+    <string name="moku_read_pages">Read page by page</string>
+    <string name="moku_now_strip">Continuous strip</string>
+    <string name="moku_now_pages">Page by page</string>
 </resources>

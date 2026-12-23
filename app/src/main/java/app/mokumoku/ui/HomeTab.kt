@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.min
 import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FeedPost
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
@@ -189,17 +190,29 @@ data object InicioTab : Tab {
                         item("arrived") { Rail(stringResource(R.string.moku_arrived), "着", state.arrived, false) }
                     }
                     if (!state.isEmpty || state.isLoading) {
-                        item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
+                        fun shelf(shelf: FamousWorks.Shelf) = state.famous[shelf].orEmpty()
+                        item("trending") { Rail(stringResource(R.string.moku_trending), "人", state.trending, false) }
+                        item("airing") {
+                            Rail(stringResource(R.string.moku_airing), "連", shelf(FamousWorks.Shelf.AIRING), false)
+                        }
+                        item("strips") {
+                            Rail(stringResource(R.string.moku_strips), "縦", shelf(FamousWorks.Shelf.STRIP), false) {
+                                navigator.push(CategoryScreen(Category(format = WorkFormat.WEBTOON)))
+                            }
+                        }
                         item("explore") { ExploreSection() }
                         state.because?.let { (title, works) ->
                             item("because") { Rail(stringResource(R.string.moku_because, title), "縁", works, false) }
                         }
+                        item("fresh") { Rail(stringResource(R.string.moku_fresh), "初", shelf(FamousWorks.Shelf.FRESH), false) }
                         item("community") { CommunitySection(remember(feed) { feed.take(12) }) }
+                        item("classic") { Rail(stringResource(R.string.moku_classics), "古", shelf(FamousWorks.Shelf.CLASSIC), false) }
+                        item("now") { Rail(stringResource(R.string.moku_now), "今", state.latest, state.isLoading) }
                         item("popular") {
-                            Rail(stringResource(R.string.moku_most_read), "人", state.popularRest, state.isLoading)
+                            Rail(stringResource(R.string.moku_most_read), "読", state.popularRest, state.isLoading && !state.hasSources)
                         }
-                        item("free") { Rail(stringResource(R.string.moku_free_comics), "自", state.free, false) }
                         item("rising") { Rail(stringResource(R.string.moku_rising), "新", state.rising, state.isLoading) }
+                        item("free") { Rail(stringResource(R.string.moku_free_comics), "自", state.free, false) }
                     }
                 }
                 val overImage by remember {
@@ -338,11 +351,11 @@ data object InicioTab : Tab {
     }
 
     @Composable
-    private fun Rail(title: String, seal: String, works: List<Manga>, loading: Boolean) {
+    private fun Rail(title: String, seal: String, works: List<Manga>, loading: Boolean, onAll: (() -> Unit)? = null) {
         if (works.isEmpty() && !loading) return
         val navigator = LocalNavigator.currentOrThrow
         Column(Modifier.padding(top = 26.dp)) {
-            SectionTitle(title, seal = seal)
+            SectionTitle(title, seal = seal, action = onAll?.let { stringResource(R.string.moku_see_all) }, onAction = onAll ?: {})
             Spacer(Modifier.height(8.dp))
             if (works.isEmpty()) {
                 Row(Modifier.padding(start = MokuGutter).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {

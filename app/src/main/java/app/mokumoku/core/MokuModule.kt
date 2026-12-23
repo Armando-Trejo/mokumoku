@@ -6,6 +6,7 @@ import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
 import app.mokumoku.data.Covers
 import app.mokumoku.data.Discovery
+import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.Groups
 import app.mokumoku.data.LibrarySync
 import app.mokumoku.data.MokuStore
@@ -40,7 +41,8 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
-        addSingletonFactory { Discovery(get(), get(), get(), get()) }
+        addSingletonFactory { Discovery(get(), get(), get(), get(), get()) }
+        addSingletonFactory { FamousWorks(get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { SourceWindows(app, get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }

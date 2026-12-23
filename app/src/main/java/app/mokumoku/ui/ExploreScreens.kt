@@ -58,8 +58,10 @@ import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.Audience
 import app.mokumoku.source.Category
 import app.mokumoku.source.CategoryOrder
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexNative
+import app.mokumoku.source.SourceShelf
 import app.mokumoku.source.WorkFormat
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
@@ -193,10 +195,14 @@ class CategoryModel(initial: Category) : StateScreenModel<CategoryModel.State>(S
         val isLoading: Boolean = true,
         val hasMore: Boolean = true,
         val failed: Boolean = false,
+        /** The reader has sources in their languages. */
+        val hasSources: Boolean = false,
     )
 
     private val opener: WorkOpener = Injekt.get()
     private val sources: SourceManager = Injekt.get()
+    private val finder: EditionFinder = Injekt.get()
+    private var shelf: SourceShelf? = null
     private var page = 0
 
     /** What the list inside the app already knows can be read, still to be shown. */
@@ -212,7 +218,9 @@ class CategoryModel(initial: Category) : StateScreenModel<CategoryModel.State>(S
         loading?.cancel()
         page = 0
         known = null
-        mutableState.value = State(category, order)
+        shelf = null
+        val isPossible = order != CategoryOrder.SOURCES || category.isStrip
+        mutableState.update { State(category, if (isPossible) order else CategoryOrder.POPULAR, hasSources = it.hasSources) }
         more()
     }
 
@@ -223,6 +231,17 @@ class CategoryModel(initial: Category) : StateScreenModel<CategoryModel.State>(S
             mutableState.update { it.copy(isLoading = true, failed = false) }
             try {
                 sources.isInitialized.first { it }
+                val isAny = finder.hasReadable()
+                mutableState.update { it.copy(hasSources = isAny) }
+                val format = current.category.format
+                if (current.order == CategoryOrder.SOURCES && format != null) {
+                    val from = shelf ?: SourceShelf(finder, Injekt.get(), opener, Injekt.get()).also { shelf = it }
+                    val hasMore = from.page(++page, format) { works ->
+                        mutableState.update { now -> now.copy(works = (now.works + works).distinctBy { it.id }) }
+                    }
+                    mutableState.update { it.copy(isLoading = false, hasMore = hasMore) }
+                    return@launch
+                }
                 val native = sources.get(MangaDexNative.ID) as MangaDexNative
                 var shown = 0
                 suspend fun show(found: List<SManga>) {
@@ -234,7 +253,7 @@ class CategoryModel(initial: Category) : StateScreenModel<CategoryModel.State>(S
                 var hasMore = true
                 var asked = 0
                 if (current.order == CategoryOrder.POPULAR) {
-                    val waiting = known ?: native.getKnownCategory(current.category).let { (ids, size) ->
+                    val waiting = known ?: native.getKnownCategory(current.category, isAny).let { (ids, size) ->
                         // The catalogue goes on where the list ends.
                         page = size / MangaDexNative.CATEGORY_SIZE
                         ids
@@ -306,7 +325,10 @@ class CategoryScreen(private val initial: Category) : Screen() {
                         .padding(horizontal = MokuGutter, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CategoryOrder.entries.forEach {
+                    val orders = CategoryOrder.entries.filter {
+                        it != CategoryOrder.SOURCES || (state.hasSources && state.category.isStrip)
+                    }
+                    orders.forEach {
                         MokuChip(stringResource(it.label), state.order == it, { model.show(order = it) })
                     }
                 }

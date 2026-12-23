@@ -267,14 +267,14 @@ class MangaDexNative : HttpSource() {
     }
 
     /** The ids of the most read works of a category that can be read whole, and how many there are counting the rest. */
-    suspend fun getKnownCategory(category: Category): Pair<List<String>, Int> {
+    suspend fun getKnownCategory(category: Category, isAny: Boolean): Pair<List<String>, Int> {
         val all = titles.having(
             category.genres + listOfNotNull(category.format?.tagName),
             category.demographic,
             category.origins.joinToString("") { it.take(1) },
         )
         val codes = preferences.languages.map { it.code }
-        return all.filter { it.isWhole(codes) }.map { it.mangaDexId } to all.size
+        return all.filter { isAny || it.isWhole(codes) }.map { it.mangaDexId } to all.size
     }
 
     /** New works that are already being followed by many people. */

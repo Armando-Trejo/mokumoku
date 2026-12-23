@@ -271,6 +271,9 @@ class EditionFinder(
     /** Whoever adds a source or changes the languages deserves another look. */
     private suspend fun signature() = places().size * 31 + preferences.languages.hashCode() % 1000
 
+    /** Whether the reader added sources in their languages: with them, almost any work can be read. */
+    suspend fun hasReadable() = places().any { !it.isLastResort }
+
     suspend fun hasOthers() = places().any { it.source.id != FreeComics.ID }
 
     /** The work as a row of this phone, ready to open. With [canonicalId], its diary and reviews are those of the work. */

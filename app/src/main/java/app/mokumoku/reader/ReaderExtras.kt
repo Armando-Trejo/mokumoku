@@ -105,6 +105,8 @@ fun ReaderExtrasOverlay(
     extras: ReaderExtras,
     menuVisible: Boolean,
     canCrop: Boolean,
+    isStrip: Boolean,
+    onToggleStrip: () -> Unit,
     onCrop: () -> Unit,
     onComments: () -> Unit,
     onSwitched: (SourceSwitcher.Target) -> Unit,
@@ -123,6 +125,14 @@ fun ReaderExtrasOverlay(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Without it they are lost over a page of the same color.
                     val ring = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onPrimary, CircleShape)
+                    // Shows what it changes to.
+                    MokuIconButton(
+                        icon = if (isStrip) MokuIcons.Pages else MokuIcons.Strip,
+                        description = stringResource(if (isStrip) R.string.moku_read_pages else R.string.moku_read_strip),
+                        onClick = onToggleStrip,
+                        modifier = ring,
+                        style = IconStyle.Filled,
+                    )
                     MokuIconButton(
                         icon = MokuIcons.Crop,
                         description = stringResource(R.string.moku_crop_panel),

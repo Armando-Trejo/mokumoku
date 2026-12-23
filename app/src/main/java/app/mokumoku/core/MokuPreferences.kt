@@ -75,6 +75,9 @@ class MokuPreferences(
     /** What the home page showed last, to open with it. */
     val home: Preference<String> = preferenceStore.getString("moku_home", "")
 
+    /** The famous works of the home page and when they were asked for, see [app.mokumoku.data.FamousWorks]. */
+    val famous: Preference<String> = preferenceStore.getString("moku_famous", "")
+
     /** What was searched lately, the newest first, one per line. It never leaves the phone. */
     private val searchHistory: Preference<String> = preferenceStore.getString("moku_searches", "")
     val searches: Flow<List<String>> = searchHistory.changes().map { it.lines().filter(String::isNotBlank) }

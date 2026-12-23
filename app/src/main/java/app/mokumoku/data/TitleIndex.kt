@@ -178,6 +178,14 @@ class TitleIndex(private val lines: () -> BufferedReader) {
 
     suspend fun work(mangaDexId: String): KnownWork? = data().byId[mangaDexId]
 
+    /** Whether it is read as one long page, null for a work that is not in the list. */
+    suspend fun isStrip(mangaDexId: String?, title: String): Boolean? {
+        val names = names()
+        val work = mangaDexId?.let(names.byId) ?: Editions.foldedNames(title).firstNotNullOfOrNull(names.byName) ?: return null
+        val strip = data().tagNames.indexOf("Long Strip")
+        return strip in work.tags
+    }
+
     /** The most read ones that are complete in [languages]. */
     suspend fun popular(languages: List<String>, limit: Int): List<KnownWork> =
         data().works.asSequence().filter { !it.isMature && it.isWhole(languages) }.take(limit).toList()
@@ -206,7 +214,8 @@ class TitleIndex(private val lines: () -> BufferedReader) {
     ): List<KnownWork> {
         val data = data()
         return withContext(Dispatchers.Default) {
-            val known = mangaDexId?.let(data.byId::get)
+            // Opened in another source, only its name says which work it is.
+            val known = mangaDexId?.let(data.byId::get) ?: Editions.foldedNames(title).firstNotNullOfOrNull(data.byName::get)
             val names = data.tagNames.map { it.lowercase() }
             val tags = known?.tags?.toSet()
                 ?: genres.map { names.indexOf(it.trim().lowercase()) }.filter { it >= 0 }.toSet()
@@ -215,7 +224,7 @@ class TitleIndex(private val lines: () -> BufferedReader) {
             val isStrip = names.indexOf("long strip") in tags
             val family = TitleMatch.words(known?.title ?: title).joinToString("")
             data.works.asSequence()
-                .filter { !it.isMature && it.mangaDexId != mangaDexId && (languages.isEmpty() || it.isWhole(languages)) }
+                .filter { !it.isMature && it.mangaDexId != mangaDexId && it !== known && (languages.isEmpty() || it.isWhole(languages)) }
                 // Coloured editions and spin-offs are the same work, not a discovery.
                 .filter { work ->
                     family.length < 4 || data.compact[work.rank].none { it.contains(family) || (it.length > 5 && family.contains(it)) }
@@ -227,7 +236,7 @@ class TitleIndex(private val lines: () -> BufferedReader) {
                     work.tags.forEach { if (it in tags) shared += data.tagWeights[it] else all += data.tagWeights[it] }
                     var score = shared / all
                     if (audience != null && work.demographic == audience) score += .1f
-                    if ((names.indexOf("long strip") in work.tags) == isStrip) score += .06f
+                    if ((names.indexOf("long strip") in work.tags) == isStrip) score += if (isStrip) .2f else .06f
                     score += .16f * (1f - work.rank / data.works.size.toFloat())
                     work to score
                 }

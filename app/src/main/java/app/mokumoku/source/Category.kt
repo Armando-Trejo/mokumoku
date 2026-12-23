@@ -6,6 +6,9 @@ import java.io.Serializable
 
 enum class CategoryOrder(val key: String, @StringRes val label: Int) {
     POPULAR("followedCount", R.string.moku_order_popular),
+
+    /** What the sources of the reader have, see [SourceShelf]. Only for strips. */
+    SOURCES("", R.string.moku_order_sources),
     LATEST("latestUploadedChapter", R.string.moku_order_latest),
     BEST("rating", R.string.moku_order_best),
     NEW("createdAt", R.string.moku_order_new),
@@ -20,7 +23,13 @@ data class Category(
 ) : Serializable {
     val origins get() = format?.origins.orEmpty()
     val tags get() = genres.mapNotNull(GenreTags::id) + listOfNotNull(format?.tag)
+    /** Whether the sources of the reader can be asked for it. */
+    val isStrip get() = format in STRIPS && demographic == null && genres.isEmpty()
     val isEmpty get() = demographic == null && format == null && genres.isEmpty()
+
+    private companion object {
+        val STRIPS = setOf(WorkFormat.WEBTOON, WorkFormat.MANHWA, WorkFormat.MANHUA)
+    }
 }
 
 enum class WorkFormat(

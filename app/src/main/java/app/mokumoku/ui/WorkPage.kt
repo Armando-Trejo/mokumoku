@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -187,6 +188,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     var showDownloads by remember { mutableStateOf(false) }
     var isLogging by remember { mutableStateOf(false) }
     var showAllReviews by rememberSaveable { mutableStateOf(false) }
+    var shownChapters by rememberSaveable(manga.id) { mutableIntStateOf(FIRST_CHAPTERS) }
 
     BackHandler(isSelecting) { actions.selectAll(false) }
 
@@ -307,20 +309,29 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         }
                     }
                 }
+                // Without a single chapter, the card above already says it and offers the way out.
+                if (state.chapters.isNotEmpty() || state.isRefreshingData) {
+                    chapterItems(
+                        state,
+                        chapters,
+                        shownChapters,
+                        { shownChapters = it },
+                        isSelecting,
+                        actions,
+                        onChangeSource,
+                        { showDownloads = true },
+                    ) { chapter ->
+                        navigator.push(
+                            CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
+                        )
+                    }
+                }
                 if (similar.isNotEmpty()) {
                     item("similar") {
                         Column(Modifier.padding(top = 20.dp)) {
                             SectionTitle(stringResource(R.string.moku_related), seal = "縁")
                             WorkRail(similar, 104.dp) { navigator.push(MangaScreen(it.id, true)) }
                         }
-                    }
-                }
-                // Without a single chapter, the card above already says it and offers the way out.
-                if (state.chapters.isNotEmpty() || state.isRefreshingData) {
-                    chapterItems(state, chapters, isSelecting, actions, onChangeSource, { showDownloads = true }) { chapter ->
-                        navigator.push(
-                            CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
-                        )
                     }
                 }
                 reviewItems(social, reviews, user?.uid, work.canonicalId, showAllReviews, { showAllReviews = true }) { isLogging = true }
@@ -538,11 +549,17 @@ private fun LateStart(first: Chapter, onChangeSource: (() -> Unit)?) {
     }
 }
 
+/** Enough to begin; what comes after the list should not be a thousand rows away. */
+private const val FIRST_CHAPTERS = 15
+private const val MORE_CHAPTERS = 20
+
 private val VOLUME = Regex("^Vol\\. ([^ ]+)")
 
 private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     state: MangaScreenModel.State.Success,
     chapters: List<ChapterList.Item>,
+    shown: Int,
+    onShow: (Int) -> Unit,
     isSelecting: Boolean,
     actions: WorkActions,
     onChangeSource: (() -> Unit)?,
@@ -584,7 +601,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     }
     val volumes = MangaDexChapters.tidyVolumes(chapters.map { VOLUME.find(it.chapter.name)?.groupValues?.get(1) })
     val hasVolumes = volumes.any { it != null }
-    chapters.forEachIndexed { index, item ->
+    chapters.take(shown).forEachIndexed { index, item ->
         if (hasVolumes && (index == 0 || volumes[index] != volumes[index - 1])) {
             item("v$index", "volume") {
                 Tag(
@@ -596,6 +613,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
         }
         item("c" + item.id, "chapter") {
             ChapterRow(item, hasVolumes, isSelecting, actions) { onComments(item.chapter) }
+        }
+    }
+    val left = chapters.size - shown
+    if (left > 0) {
+        item("morechapters") {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = MokuGutter).padding(top = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                MokuPill(
+                    stringResource(R.string.moku_more_chapters),
+                    { onShow(shown + MORE_CHAPTERS) },
+                    Modifier.fillMaxWidth(),
+                    icon = MokuIcons.ChevronDown,
+                    filled = false,
+                )
+                if (left > MORE_CHAPTERS) {
+                    TextAction(stringResource(R.string.moku_all_chapters, chapters.size), { onShow(chapters.size) })
+                }
+            }
         }
     }
 }

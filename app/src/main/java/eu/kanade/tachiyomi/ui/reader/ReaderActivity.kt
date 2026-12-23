@@ -468,6 +468,8 @@ class ReaderActivity : BaseActivity() {
                     extras = extras,
                     menuVisible = state.menuVisible,
                     canCrop = state.totalPages > 0,
+                    isStrip = state.viewer is WebtoonViewer,
+                    onToggleStrip = ::toggleStrip,
                     onCrop = ::cropPanel,
                     onComments = ::openComments,
                     onSwitched = ::openSwitched,
@@ -1171,6 +1173,18 @@ class ReaderActivity : BaseActivity() {
             startActivity(intent)
         }
     }
+
+    // MOKU -->
+    /** One tap between turning pages and a strip that goes down, for this work. */
+    private fun toggleStrip() {
+        val mode = viewModel.toggleStrip()
+        menuToggleToast?.cancel()
+        readingModeToast?.cancel()
+        readingModeToast = toast(
+            getString(if (ReadingMode.isPagerType(mode.flagValue)) R.string.moku_now_pages else R.string.moku_now_strip),
+        )
+    }
+    // MOKU <--
 
     private fun showReadingModeToast(mode: Int) {
         try {
