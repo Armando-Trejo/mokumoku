@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -83,8 +84,11 @@ fun SourcesChoice(initial: String? = null) {
     val setup = remember { Injekt.get<SourceSetup>() }
     val state by setup.state.collectAsStateFlow()
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     var address by rememberSaveable { mutableStateOf(initial?.let(SourceSetup::addressIn).orEmpty()) }
     var isEmptyPaste by remember { mutableStateOf(false) }
+    // Once there it stays, also while it is emptied to write another.
+    var isWriting by rememberSaveable { mutableStateOf(address.isNotEmpty()) }
     // Both kinds of Spanish are one choice here: repositories do not tell them apart.
     val languages = remember {
         Injekt.get<MokuPreferences>().languages.groupBy { it.code.substringBefore('-') }.values.toList()
@@ -98,6 +102,7 @@ fun SourcesChoice(initial: String? = null) {
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
         val found = SourceSetup.addressIn(text)
         isEmptyPaste = found == null
+        isWriting = true
         if (found != null) {
             address = found
             setup.reset()
@@ -105,7 +110,7 @@ fun SourcesChoice(initial: String? = null) {
     }
 
     Column(Modifier.fillMaxWidth().animateContentSize().padding(horizontal = MokuGutter), Arrangement.spacedBy(12.dp)) {
-        if (address.isNotEmpty() || isEmptyPaste) {
+        if (isWriting) {
             MokuTextField(
                 address,
                 {
@@ -144,14 +149,17 @@ fun SourcesChoice(initial: String? = null) {
                 message,
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (state is State.WrongAddress) colors.error else colors.onBackground,
+                color = if (state is State.WrongAddress || state is State.Idle) colors.error else colors.onBackground,
             )
         }
         (state as? State.Adding)?.let { ReadingProgress(it.done / it.total.coerceAtLeast(1).toFloat(), Modifier.fillMaxWidth()) }
-        if (state !is State.Ready) {
+        if (state !is State.Ready && state !is State.Nothing) {
             MokuPill(
                 stringResource(if (address.isEmpty()) R.string.moku_paste_address else R.string.moku_activate_all),
-                { if (address.isEmpty()) paste() else SourceSetup.addressIn(address)?.let { setup.activate(it, chosen) } },
+                {
+                    focus.clearFocus()
+                    if (address.isEmpty()) paste() else SourceSetup.addressIn(address)?.let { setup.activate(it, chosen) }
+                },
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 enabled = !isWorking && (address.isEmpty() || SourceSetup.addressIn(address) != null),
                 busy = isWorking,

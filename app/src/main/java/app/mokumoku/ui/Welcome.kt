@@ -31,6 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -79,12 +81,19 @@ class TourScreen : Screen() {
 /** What the app does, what makes it different and the few choices worth making before reading. */
 @Composable
 fun WelcomeContent(isFirstTime: Boolean, onDone: () -> Unit) {
-    val hasAccounts = remember { Injekt.get<SocialRepository>().cloud.isAvailable }
+    val social = remember { Injekt.get<SocialRepository>() }
+    val hasAccounts = remember { social.cloud.isAvailable }
+    val user by social.user.collectAsStateFlow()
     val pages = remember { WelcomePage.entries.filter { it != WelcomePage.ACCOUNT || (hasAccounts && isFirstTime) } }
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val isLast = pager.currentPage == pages.lastIndex
     fun go(page: Int) = scope.launch { pager.animateScrollToPage(page) }
+
+    // Back from signing in there is nothing left to ask.
+    LaunchedEffect(user, pager.currentPage) {
+        if (user != null && pages[pager.currentPage] == WelcomePage.ACCOUNT) onDone()
+    }
 
     BackHandler(pager.currentPage > 0) { go(pager.currentPage - 1) }
 

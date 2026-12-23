@@ -398,7 +398,7 @@ fun ProfileHeader(
 }
 
 @Composable
-fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -> Unit)?) {
+fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -> Unit)?, uid: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -406,7 +406,19 @@ fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -
         repeat(4) { index ->
             val work = favorites.getOrNull(index)
             when {
-                work != null -> Cover(work.coverUrl, work.title, Modifier.weight(1f), 13.dp) { onOpen(index) }
+                work != null -> Box(Modifier.weight(1f)) {
+                    Cover(rememberFavoriteCover(uid, work), work.title, Modifier.fillMaxWidth(), 13.dp) { onOpen(index) }
+                    // Says that it can be changed.
+                    if (onAdd != null) {
+                        Icon(
+                            MokuIcons.Edit,
+                            null,
+                            Modifier.align(Alignment.BottomEnd).padding(6.dp).size(26.dp)
+                                .background(Color.Black.copy(alpha = .78f), CircleShape).padding(6.dp),
+                            Color.White,
+                        )
+                    }
+                }
                 onAdd != null -> {
                     val label = stringResource(R.string.moku_add_favourite)
                     val shape = RoundedCornerShape(13.dp)
@@ -570,6 +582,9 @@ private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner
     }
 }
 
+/** Pixels across: sharp in the profile, and light enough for the free plan. */
+private const val FAVORITE_COVER = 360
+
 @Composable
 private fun FavoriteSheet(
     current: WorkRef?,
@@ -579,7 +594,18 @@ private fun FavoriteSheet(
     onDismiss: () -> Unit,
 ) {
     var isPicking by remember { mutableStateOf(current == null) }
-    if (isPicking) {
+    var isChangingCover by remember { mutableStateOf(false) }
+    if (isChangingCover && current != null) {
+        val social = remember { Injekt.get<SocialRepository>() }
+        CoverSheet(
+            current,
+            FAVORITE_COVER,
+            onSave = { social.setFavoriteCover(current.canonicalId, it) },
+            onReset = { social.setFavoriteCover(current.canonicalId, null) }.takeIf { current.customCover != null },
+            onDismiss = onDismiss,
+            onOfficial = { social.setFavoriteCover(current.canonicalId, it) },
+        )
+    } else if (isPicking) {
         WorkPickerSheet(
             stringResource(R.string.moku_add_favourite),
             {
@@ -594,6 +620,7 @@ private fun FavoriteSheet(
                 onOpen()
                 onDismiss()
             })
+            MokuRow(stringResource(R.string.moku_change_cover), icon = MokuIcons.Image, onClick = { isChangingCover = true })
             MokuRow(stringResource(R.string.moku_change_favourite), icon = MokuIcons.Swap, onClick = { isPicking = true })
             MokuRow(stringResource(R.string.moku_remove), icon = MokuIcons.Trash, onClick = {
                 onRemove()

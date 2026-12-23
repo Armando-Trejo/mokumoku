@@ -337,7 +337,7 @@ class FriendScreen(private val uid: String) : Screen() {
                     item {
                         Column(Modifier.padding(top = 14.dp)) {
                             SectionTitle(stringResource(R.string.moku_favourites), seal = "✦")
-                            FavoriteRow(person.profile.favorites, { open(person.profile.favorites[it]) }, null)
+                            FavoriteRow(person.profile.favorites, { open(person.profile.favorites[it]) }, null, person.uid)
                         }
                     }
                 }

@@ -253,6 +253,8 @@ class WebtoonPageHolder(
     private fun setError(error: Throwable?) {
         progressContainer.isVisible = false
         initErrorLayout(error)
+        // MOKU
+        page?.let { viewer.activity.onPageError(it.chapter) }
     }
 
     /**

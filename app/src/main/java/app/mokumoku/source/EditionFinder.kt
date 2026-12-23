@@ -15,6 +15,7 @@ import app.mokumoku.data.TitleMatch
 import app.mokumoku.data.mangaDexId
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ class EditionFinder(
     private val store: MokuStore,
     private val getCustomInfo: GetCustomMangaInfo,
     private val setCustomInfo: SetCustomMangaInfo,
+    private val windows: SourceWindows,
 ) {
     /** A source and the place of its language, see [Edition.language]. */
     class Place(val source: Source, val language: Int, val trust: Float) {
@@ -70,13 +72,18 @@ class EditionFinder(
 
     /** Works left for a more complete edition in this session, to say it once: the new id and the source left. */
     private val arrivals = LruCache<Long, String>(20)
+    private val awaited = LruCache<Long, Unit>(5)
+
+    /** The first chapter of each edition that was counted, to see whether it opens. */
+    private val openings = LruCache<String, SChapter>(100)
 
     /** Every source that may have it, those of the reader's first language and those that answer first. */
-    suspend fun places(): List<Place> {
+    suspend fun places(): List<Place> = withContext(Dispatchers.IO) {
         sourceManager.isInitialized.first { it }
+        val covering = windows.sources()
         val languages = preferences.languages
         val record = preferences.sourceRecord()
-        return sourceManager.getVisibleOnlineSources().mapNotNull { source ->
+        sourceManager.getVisibleOnlineSources().filterNot { it.id in covering }.mapNotNull { source ->
             val language = when {
                 source.id == MangaDexNative.ID -> return@mapNotNull null
                 source.id == FreeComics.ID -> languages.size
@@ -127,25 +134,37 @@ class EditionFinder(
     }
 
     /** Looks inside [editions] to count their chapters. Those that do not answer come back as they were. */
-    suspend fun probe(editions: List<Edition>): List<Edition> = coroutineScope {
+    private suspend fun probe(editions: List<Edition>): List<Edition> = coroutineScope {
         editions.map { edition -> async(Dispatchers.IO) { probe(edition) } }.awaitAll()
     }
 
-    private suspend fun probe(edition: Edition): Edition {
+    /**
+     * The same for one. With the [author] of the work, one by somebody else that only has the same name counts as empty:
+     * lists of results rarely say who made them.
+     */
+    suspend fun probe(edition: Edition, author: String? = null): Edition {
         coverages.get(edition.key)?.let { return edition.copy(coverage = it.coverage, language = it.language) }
         val source = sourceManager.get(edition.manga.source) ?: return edition
-        val counted = quietly {
+        val answer = quietly {
             withTimeoutOrNull(15_000) {
                 val work = edition.manga.toSManga()
-                val chapters = source.getMangaUpdate(work, emptyList(), fetchDetails = false, fetchChapters = true).chapters
+                val asksAuthor = author != null && edition.manga.ogAuthor.isNullOrBlank()
+                val update = source.getMangaUpdate(work, emptyList(), fetchDetails = asksAuthor, fetchChapters = true)
+                if (asksAuthor && !Editions.mayBeSameAuthor(author, update.manga.author)) return@withTimeoutOrNull null to true
+                val chapters = update.chapters
                 val numbers = chapters.map { chapter ->
                     (source as? HttpSource)?.prepareNewChapter(chapter, work)
                     ChapterRecognition.parseChapterNumber(work.title, chapter.name, chapter.chapter_number.toDouble()).toFloat()
                 }
+                chapters.indices.minByOrNull { numbers[it].takeIf { number -> number >= 0 } ?: Float.MAX_VALUE }
+                    ?.let { openings.put(edition.key, chapters[it]) }
                 val language = if (source is MangaDexNative && source.isOnlyInEnglish(work)) Edition.ENGLISH else edition.language
-                edition.copy(coverage = Coverage.of(numbers), language = language)
+                edition.copy(coverage = Coverage.of(numbers), language = language) to false
             }
-        } ?: return edition
+        }
+        // Not remembered: some sources write there the name of who translates.
+        if (answer?.second == true) return edition.copy(coverage = Coverage.NONE)
+        val counted = answer?.first ?: return edition
         coverages.put(edition.key, counted)
         return counted
     }
@@ -219,10 +238,34 @@ class EditionFinder(
     suspend fun better(manga: Manga, numbers: List<Float>, onProgress: (Progress) -> Unit): Edition? {
         if (preferences.wasLookedFor(manga.id, signature())) return null
         val current = if (isOnlyInEnglish(manga)) Coverage.NONE else Coverage.of(numbers)
-        val best = editions(manga, onProgress).firstOrNull()
-            ?.takeIf { Editions.isMuchBetter(if (it.isEnglishOnly) Coverage.of(numbers) else current, it.coverage ?: Coverage.NONE) }
-        if (best == null) preferences.rememberLookedFor(manga.id, signature())
+        val better = editions(manga, onProgress)
+            .filter { Editions.isMuchBetter(if (it.isEnglishOnly) Coverage.of(numbers) else current, it.coverage ?: Coverage.NONE) }
+        // Some sites keep the list of chapters and lost the pages.
+        val best = better.take(MAX_OPENED).firstOrNull { edition ->
+            val source = sourceManager.get(edition.manga.source)
+            val chapter = openings.get(edition.key)
+            (source == null || chapter == null || opens(source, chapter)).also { if (!it) markUnreadable(edition.manga) }
+        }
+        if (best == null && better.isEmpty()) preferences.rememberLookedFor(manga.id, signature())
         return best
+    }
+
+    /** Whether the first page of [chapter] can really be seen, and not only listed. */
+    suspend fun opens(source: Source, chapter: SChapter): Boolean = withContext(Dispatchers.IO) {
+        quietly {
+            withTimeoutOrNull(12_000) {
+                val page = source.getPageList(chapter).firstOrNull() ?: return@withTimeoutOrNull false
+                if (source !is HttpSource) return@withTimeoutOrNull true
+                if (page.imageUrl.isNullOrEmpty()) page.imageUrl = source.getImageUrl(page)
+                source.getImage(page).use { it.isSuccessful }
+            }
+        } == true
+    }
+
+    /** For the rest of the session it is as if it had no chapters: there are other sources to read it in. */
+    fun markUnreadable(manga: Manga) {
+        val edition = Edition(manga, "")
+        coverages.put(edition.key, edition.copy(coverage = Coverage.NONE))
     }
 
     /** Whoever adds a source or changes the languages deserves another look. */
@@ -265,6 +308,13 @@ class EditionFinder(
     /** The source that was left to open this one, said only once. */
     fun arrival(mangaId: Long): String? = arrivals.remove(mangaId)
 
+    /** The reader already asked to read, and was waiting for this one. */
+    fun readOnArrival(mangaId: Long) {
+        awaited.put(mangaId, Unit)
+    }
+
+    fun wasAwaited(mangaId: Long): Boolean = awaited.remove(mangaId) != null
+
     private suspend fun <T> quietly(block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
@@ -280,6 +330,7 @@ class EditionFinder(
         private const val MAX_PER_SOURCE = 12
         private const val MAX_QUERIES = 3
         private const val MAX_PROBED = 6
+        private const val MAX_OPENED = 4
         private const val FEW = 15
         private const val DOUBTFUL = .2f
     }

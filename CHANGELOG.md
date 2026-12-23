@@ -1,5 +1,16 @@
 # Cambios
 
+## 1.6.0
+
+- Cambia la portada de tus favoritos: Perfil → toca un favorito → «Cambiar portada». Elige la de un tomo, una viñeta tuya o una imagen de tu teléfono, y restaura la original cuando quieras. La ven también quienes visitan tu perfil.
+- Lo mismo para las obras de tu biblioteca, en el menú de cada una.
+- Recorte ajustable: después de marcar la viñeta puedes mover las esquinas, los lados o todo el recuadro, con una lupa para el detalle, antes de guardarla.
+- Si las páginas de un capítulo no abren, MokuMoku te ofrece ahí mismo leerlo en otra de tus fuentes. Además, comprueba que una edición abra de verdad antes de elegirla.
+- Una obra que no has empezado ya no se abre en una edición a la que le falta el principio.
+- Agregar fuentes es más claro: te dice si ya tienes todo activo, y cuando una fuente pide abrir una ventana ya no interrumpe tu búsqueda.
+- Al crear tu cuenta en la bienvenida entras directo a la app.
+- La imagen de arriba de tu perfil ahora se llama «fondo del perfil», para no confundirla con las portadas.
+
 ## 1.5.0
 
 - Buscador nuevo: una sola lista con todas tus fuentes a la vez. Cada obra aparece una vez, con todas las fuentes que la tienen, y la principal va antes que las versiones alternas.

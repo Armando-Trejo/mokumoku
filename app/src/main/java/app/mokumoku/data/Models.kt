@@ -16,6 +16,8 @@ data class WorkRef(
     /** Where to open it from. */
     val source: Long = 0,
     val url: String = "",
+    /** Only for favourites. See [CoverChoice]. */
+    val customCover: String? = null,
 ) : java.io.Serializable
 
 @Immutable

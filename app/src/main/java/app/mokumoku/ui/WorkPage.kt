@@ -140,6 +140,7 @@ class WorkActions(
     val downloadMany: ((DownloadAction) -> Unit)?,
     val share: (() -> Unit)?,
     val categories: (() -> Unit)?,
+    val changeCover: (() -> Unit)?,
 )
 
 @Composable
@@ -208,9 +209,17 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         hasStarted -> stringResource(R.string.moku_read_again)
         else -> stringResource(R.string.moku_read)
     }
-    val onRead = { (next ?: first)?.let(actions.open) ?: Unit }
     val isMissingStart = first != null && first.chapterNumber >= 2
     val better = rememberBetterEdition(state, hasStarted)
+    // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
+    val isWaiting = isMissingStart && !hasStarted && !manga.favorite && !better.hasLooked
+    val onRead: () -> Unit = { if (isWaiting) better.willRead = true else (next ?: first)?.let(actions.open) }
+    LaunchedEffect(better.willRead, isWaiting, first?.id, state.isRefreshingData) {
+        if (better.willRead && !isWaiting && first != null && !state.isRefreshingData) {
+            better.willRead = false
+            onRead()
+        }
+    }
     val isLocal = state.source.isLocalOrStub()
     var showEditions by remember { mutableStateOf(false) }
     val onChangeSource = { showEditions = true }.takeIf { !isLocal && state.source.id != MERGED_SOURCE_ID }
@@ -262,7 +271,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                                 Modifier.weight(1f),
                                 icon = MokuIcons.Book,
                                 enabled = first != null,
-                                busy = first == null,
+                                busy = first == null || better.willRead,
                             )
                         }
                         MokuIconButton(
@@ -348,6 +357,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             option(R.string.moku_refresh, MokuIcons.Reread, actions.refresh)
             if (actions.downloadMany != null) option(R.string.moku_download, MokuIcons.Download) { showDownloads = true }
             actions.categories?.let { option(R.string.moku_categories, MokuIcons.Library, it) }
+            actions.changeCover?.let { option(R.string.moku_change_cover, MokuIcons.Image, it) }
             onChangeSource?.let { option(R.string.moku_change_source, MokuIcons.Swap, it) }
             actions.share?.let { option(R.string.moku_share, MokuIcons.Share, it) }
         }

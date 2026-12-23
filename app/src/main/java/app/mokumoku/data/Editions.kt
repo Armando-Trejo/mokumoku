@@ -9,8 +9,12 @@ import kotlin.math.min
 /** What a source has of a work, from the numbers of its chapters. */
 @Immutable
 data class Coverage(val count: Int, val first: Int, val last: Int, val isWhole: Boolean) {
-    /** Chapters that serve to follow the story: those that begin halfway are worth half. */
-    val value get() = if (first <= 1) count * (if (isWhole) 1f else .7f) else count * .5f
+    /** Chapters that serve to follow the story: without the first ones they are worth half, and those of its end even less. */
+    val value get() = count * when {
+        first <= 1 -> if (isWhole) 1f else .7f
+        first <= last / 10 -> .5f
+        else -> .3f
+    }
 
     companion object {
         val NONE = Coverage(0, 0, 0, false)

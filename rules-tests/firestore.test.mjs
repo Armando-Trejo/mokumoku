@@ -218,6 +218,31 @@ test('a profile photo belongs to its owner and a moderator can remove it', async
   await no(setDoc(doc(beto, 'avatars/beto'), photo()))
 })
 
+test('covers of the favourites: four places, of its owner, and hidden with a private profile', async () => {
+  const cover = (size = 100) => ({ image: Bytes.fromUint8Array(new Uint8Array(size)), at: now() })
+  const at = (db, slot) => doc(db, `covers/beto/images/${slot}`)
+  await asAdmin('users/beto', { displayName: 'Beto' })
+  await yes(setDoc(at(beto, '0'), cover()))
+  await yes(setDoc(at(beto, '3'), cover(70000)))
+  await no(setDoc(at(beto, '4'), cover()))
+  await no(setDoc(at(beto, '1'), cover(70001)))
+  await no(setDoc(at(beto, '1'), { ...cover(), more: 1 }))
+  await no(setDoc(at(beto, '1'), { image: 'x', at: now() }))
+  await no(setDoc(at(ana, '1'), cover()))
+  await yes(getDoc(at(caro, '0')))
+  await no(getDocs(collection(caro, 'covers/beto/images')))
+  await no(deleteDoc(at(caro, '0')))
+  await yes(deleteDoc(at(beto, '0')))
+  await asAdmin('moderators/ana', { since: 1 })
+  await yes(deleteDoc(at(ana, '3')))
+  await yes(setDoc(at(beto, '0'), cover()))
+  await asAdmin('users/beto', { displayName: 'Beto', isPrivate: true })
+  await no(getDoc(at(caro, '0')))
+  await yes(getDoc(at(beto, '0')))
+  await asAdmin('banned/beto', { name: 'Beto' })
+  await no(setDoc(at(beto, '1'), cover()))
+})
+
 test('groups: only by invitation, and each person moves only their own progress', async () => {
   const work = { canonicalId: 'w1', title: 'Obra', coverUrl: null, source: '1', url: '/manga/1' }
   const me = (uid, chapter = -1) => ({ [uid]: { name: uid, chapter, at: now() } })

@@ -53,6 +53,12 @@ data class MdRelationship(val id: String, val type: String, val attributes: Json
 }
 
 @Serializable
+data class MdCover(val attributes: MdCoverAttributes)
+
+@Serializable
+data class MdCoverAttributes(val volume: String? = null, val fileName: String, val locale: String? = null)
+
+@Serializable
 data class MdChapter(
     val id: String,
     val attributes: MdChapterAttributes,

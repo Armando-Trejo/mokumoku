@@ -32,6 +32,7 @@ class MokuStore(context: Application, private val json: Json) {
     private val folder = File(context.filesDir, "moku").apply { mkdirs() }
     val panelFolder = File(folder, "panels").apply { mkdirs() }
     private val avatarFolder = File(folder, "avatar").apply { mkdirs() }
+    private val coverFolder = File(folder, "covers").apply { mkdirs() }
 
     private val _profile = persisted("profile", MokuProfile.serializer(), MokuProfile())
     private val _diary = persisted("diary", ListSerializer(DiaryEntry.serializer()), emptyList())
@@ -76,6 +77,15 @@ class MokuStore(context: Application, private val json: Json) {
         val file = image?.let { File(avatarFolder, "$at.jpg").apply { writeBytes(it) } }
         _profile.update { it.copy(avatarPath = file?.path, avatarAt = at) }
         avatarFolder.listFiles().orEmpty().filter { it != file }.forEach { it.delete() }
+    }
+
+    /** Where the image of [choice] is, or will be. */
+    fun coverFile(choice: String) = File(coverFolder, "$choice.jpg")
+
+    /** Images of favourites that are no longer there, or that changed. */
+    fun pruneCovers() {
+        val used = _profile.value.favorites.mapNotNull { it.customCover }.map { coverFile(it).name }
+        coverFolder.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
     }
 
     fun saveEntry(entry: DiaryEntry) = _diary.update { list ->
@@ -162,6 +172,7 @@ class MokuStore(context: Application, private val json: Json) {
     fun resetFor(uid: String) {
         _panels.value.forEach { File(it.path).delete() }
         avatarFolder.listFiles().orEmpty().forEach { it.delete() }
+        coverFolder.listFiles().orEmpty().forEach { it.delete() }
         _panels.value = emptyList()
         _diary.value = emptyList()
         _lists.value = emptyList()

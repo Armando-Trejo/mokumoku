@@ -62,6 +62,12 @@ class BetterEdition {
     /** The source that was left to come here. */
     var cameFrom by mutableStateOf<String?>(null)
     val isBusy get() = progress != null || isMoving
+
+    /** The other sources were already asked, and this is the one that stays. */
+    var hasLooked by mutableStateOf(false)
+
+    /** "Read" was touched while the beginning of the story was still being looked for. */
+    var willRead by mutableStateOf(false)
 }
 
 /**
@@ -74,7 +80,10 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
     val finder = remember { Injekt.get<EditionFinder>() }
     val navigator = LocalNavigator.currentOrThrow
     val better = remember(manga.id) { BetterEdition() }
-    LaunchedEffect(manga.id) { finder.arrival(manga.id)?.let { better.cameFrom = it } }
+    LaunchedEffect(manga.id) {
+        finder.arrival(manga.id)?.let { better.cameFrom = it }
+        if (finder.wasAwaited(manga.id)) better.willRead = true
+    }
     LaunchedEffect(manga.id, state.isRefreshingData, state.chapters.size) {
         // The list of chapters may still be arriving.
         delay(600)
@@ -84,18 +93,25 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
             val edition = withContext(Dispatchers.IO) {
                 if (!finder.isPoor(manga, numbers) || !finder.hasOthers()) return@withContext null
                 finder.better(manga, numbers) { better.progress = it }
-            } ?: return@LaunchedEffect
+            }
+            if (edition == null) {
+                better.hasLooked = true
+                return@LaunchedEffect
+            }
             if (manga.favorite || hasStarted || (edition.isEnglishOnly && numbers.isNotEmpty())) {
                 better.found = edition
+                better.hasLooked = true
             } else {
                 better.isMoving = true
                 val id = withContext(Dispatchers.IO) { finder.move(manga, edition, keepsProgress = false, isOwnIdea = true) }
+                if (better.willRead) finder.readOnArrival(id)
                 navigator.replace(MangaScreen(id, fromSource = true))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             better.isMoving = false
+            better.hasLooked = true
         } finally {
             better.progress = null
         }

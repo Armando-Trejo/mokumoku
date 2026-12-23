@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -103,6 +103,12 @@ import kotlin.math.min
 /** Side of the photo that is saved. Enough for the profile, and light enough to live in the free plan. */
 private const val PHOTO_SIDE = 256
 private const val CORNER = .28f
+
+/** The shape an image is framed with: [ratio] is width over height, and [corner] a part of the width. */
+enum class CropShape(val ratio: Float, val corner: Float, val done: Int) {
+    Photo(1f, CORNER, R.string.moku_use_photo),
+    Cover(2f / 3f, .1f, R.string.moku_use_cover),
+}
 
 /** The photo of [uid], or null. Whoever has no account yet, or is signed in, is on this device. */
 @Composable
@@ -216,14 +222,36 @@ fun PhotoSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** Moves and enlarges the image behind a square with the shape of the photo. */
+/** Moves and enlarges the image behind a frame with the shape of the photo. */
 @Composable
-fun PhotoCropper(source: Any, onClose: () -> Unit, onDone: () -> Unit) = NightTheme { CropperDialog(source, onClose, onDone) }
+fun PhotoCropper(source: Any, onClose: () -> Unit, onDone: () -> Unit) {
+    val social = remember { Injekt.get<SocialRepository>() }
+    PhotoCropper(source, onClose, onDone, CropShape.Photo, PHOTO_SIDE, onUntouched = null) { social.setAvatar(it) }
+}
+
+/** [onSave] gets an image [width] pixels wide. [onUntouched] is used instead when nothing was moved. */
+@Composable
+fun PhotoCropper(
+    source: Any,
+    onClose: () -> Unit,
+    onDone: () -> Unit,
+    shape: CropShape,
+    width: Int,
+    onUntouched: (() -> Unit)?,
+    onSave: suspend (Bitmap) -> Unit,
+) = NightTheme { CropperDialog(source, onClose, onDone, shape, width, onUntouched, onSave) }
 
 @Composable
-private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) {
+private fun CropperDialog(
+    source: Any,
+    onClose: () -> Unit,
+    onDone: () -> Unit,
+    shape: CropShape,
+    target: Int,
+    onUntouched: (() -> Unit)?,
+    onSave: suspend (Bitmap) -> Unit,
+) {
     val context = LocalContext.current
-    val social = remember { Injekt.get<SocialRepository>() }
     val scope = rememberCoroutineScope()
     val failed = stringResource(R.string.moku_photo_failed)
     var mono by remember { mutableStateOf(false) }
@@ -251,17 +279,18 @@ private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) 
                 Spinner(modifier = Modifier.align(Alignment.Center))
             } else {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val side = with(LocalDensity.current) { min((maxWidth - MokuGutter * 2).toPx(), maxHeight.toPx() * .55f) }
-                    val base = side / min(bitmap.width, bitmap.height)
+                    val across = with(LocalDensity.current) { min((maxWidth - MokuGutter * 2).toPx(), maxHeight.toPx() * .6f * shape.ratio) }
+                    val down = across / shape.ratio
+                    val base = max(across / bitmap.width, down / bitmap.height)
 
                     fun limited(value: Offset, scale: Float): Offset {
-                        val x = max(0f, (bitmap.width * base * scale - side) / 2)
-                        val y = max(0f, (bitmap.height * base * scale - side) / 2)
+                        val x = max(0f, (bitmap.width * base * scale - across) / 2)
+                        val y = max(0f, (bitmap.height * base * scale - down) / 2)
                         return Offset(value.x.coerceIn(-x, x), value.y.coerceIn(-y, y))
                     }
                     val image = remember(bitmap) { bitmap.asImageBitmap() }
                     Canvas(
-                        Modifier.fillMaxSize().pointerInput(bitmap, side) {
+                        Modifier.fillMaxSize().pointerInput(bitmap, across) {
                             detectTransformGestures { centroid, pan, change, _ ->
                                 val next = (zoom * change).coerceIn(1f, 6f)
                                 // What is between the fingers stays between the fingers.
@@ -286,11 +315,11 @@ private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) 
                             )
                         }
                         val frame = RoundRect(
-                            center.x - side / 2,
-                            center.y - side / 2,
-                            center.x + side / 2,
-                            center.y + side / 2,
-                            CornerRadius(side * CORNER),
+                            center.x - across / 2,
+                            center.y - down / 2,
+                            center.x + across / 2,
+                            center.y + down / 2,
+                            CornerRadius(across * shape.corner),
                         )
                         val veil = Path().apply {
                             fillType = PathFillType.EvenOdd
@@ -308,11 +337,17 @@ private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) 
                     ) {
                         MokuChip(stringResource(R.string.moku_mono), mono, { mono = !mono })
                         MokuPill(
-                            stringResource(R.string.moku_use_photo),
+                            stringResource(shape.done),
                             {
                                 isSaving = true
                                 scope.launch {
-                                    runCatching { social.setAvatar(bitmap.square(side / (base * zoom), offset / (base * zoom), mono)) }
+                                    runCatching {
+                                        if (onUntouched != null && !mono && zoom == 1f && offset == Offset.Zero) {
+                                            onUntouched()
+                                        } else {
+                                            onSave(bitmap.framed(target, shape.ratio, across / (base * zoom), offset / (base * zoom), mono))
+                                        }
+                                    }
                                         .onSuccess { onDone() }
                                         .onFailure {
                                             isSaving = false
@@ -328,14 +363,16 @@ private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) 
                 }
             }
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
+                // A tall image reaches up here.
+                Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Black, .7f to Color.Black, 1f to Color.Transparent))
+                    .statusBarsPadding().padding(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_close), onClose, style = IconStyle.OnImage)
                 Text(
                     stringResource(R.string.moku_photo_hint),
-                    Modifier.background(Color.Black.copy(alpha = .7f), CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.padding(horizontal = 4.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
                 )
@@ -344,12 +381,12 @@ private fun CropperDialog(source: Any, onClose: () -> Unit, onDone: () -> Unit) 
     }
 }
 
-/** The square of [side] pixels whose centre is [offset] away from that of the image. */
-private fun Bitmap.square(side: Float, offset: Offset, mono: Boolean): Bitmap {
-    val out = Bitmap.createBitmap(PHOTO_SIDE, PHOTO_SIDE, Bitmap.Config.ARGB_8888)
-    val scale = PHOTO_SIDE / side
-    val left = PHOTO_SIDE / 2f + (offset.x - width / 2f) * scale
-    val top = PHOTO_SIDE / 2f + (offset.y - height / 2f) * scale
+/** The frame [across] pixels wide whose centre is [offset] away from that of the image, made [target] pixels wide. */
+private fun Bitmap.framed(target: Int, ratio: Float, across: Float, offset: Offset, mono: Boolean): Bitmap {
+    val out = Bitmap.createBitmap(target, (target / ratio).toInt(), Bitmap.Config.ARGB_8888)
+    val scale = target / across
+    val left = out.width / 2f + (offset.x - width / 2f) * scale
+    val top = out.height / 2f + (offset.y - height / 2f) * scale
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     if (mono) {
         paint.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })

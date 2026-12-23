@@ -137,6 +137,13 @@ class EditionsTest {
     }
 
     @Test
+    fun `the beginning is worth more than twice as many chapters of the end`() {
+        val beginning = edition("One Piece", 1, language = 1, coverage = Coverage.of((1..108).map { it.toFloat() }))
+        val end = edition("One Piece", 2, coverage = Coverage.of((954..1202).map { it.toFloat() }))
+        Editions.best(listOf(end, beginning))?.manga?.source shouldBe 1
+    }
+
+    @Test
     fun `nearly the same chapters is decided by the language of the reader`() {
         val spain = edition("Naruto", 1, language = 1, coverage = Coverage.of((1..700).map { it.toFloat() }))
         val latin = edition("Naruto", 2, language = 0, coverage = Coverage.of((1..680).map { it.toFloat() }))

@@ -128,6 +128,7 @@ class SocialRepository(
             )
         }
         attempt("photo") { syncAvatar(uid, remote, isFirstTime = firstTime, isFull = isFull) }
+        attempt("covers") { syncCovers(uid, remote, isFull = isFull) }
         val diary = cloud.query("diary/$uid/logs", Source.SERVER) {
             // With a margin for clocks that do not agree.
             if (isFull) it else it.whereGreaterThan("updatedAt", lastSync - HOUR)
@@ -202,7 +203,13 @@ class SocialRepository(
         if (remoteWins) remote.orEmpty().ifBlank { local } else local.ifBlank { remote.orEmpty() }
 
     fun saveProfile(block: (MokuProfile) -> MokuProfile) {
+        val before = store.profile.value.favorites
         store.updateProfile(block)
+        val after = store.profile.value.favorites
+        if (before != after) {
+            store.pruneCovers()
+            uid?.let { freeSlots(it, before, after) }
+        }
         pushProfile()
     }
 
@@ -218,7 +225,7 @@ class SocialRepository(
             "nameKey" to searchKey(authorName),
             "handle" to profile.handle.lowercase().take(30),
             "bio" to profile.bio.take(300),
-            "favorites" to profile.favorites.take(4).map { it.toMap() },
+            "favorites" to profile.favorites.take(4).map { it.toMap() + ("customCover" to it.customCover) },
             "bannerUrl" to profile.bannerUrl,
             "avatarAt" to profile.avatarAt,
             "languages" to preferences.languages.map { it.code },
@@ -309,7 +316,7 @@ class SocialRepository(
             written.map { it.reference.path } + reviews +
                 following.map { "users/${it.id}/followers/$id" } + followers.map { "users/${it.id}/following/$id" },
         )
-        cloud.deleteNow(personal.map { it.reference.path } + "users/$id" + "avatars/$id" + handles.map { it.reference.path })
+        cloud.deleteNow(personal.map { it.reference.path } + "users/$id" + "avatars/$id" + coverPaths(id) + handles.map { it.reference.path })
         cloud.deleteUser()
         store.unlink()
         store.setFeed(store.feed.value.filterNot { it.uid == id })
@@ -754,9 +761,10 @@ class SocialRepository(
     /** False when it did not reach the server: the report stays to try again. */
     suspend fun resolve(reports: List<Report>, removeContent: Boolean): Boolean = attempt("resolve") {
         if (removeContent) {
-            // Of a profile only the photo is removed: for the rest the account is suspended.
-            val path = reports.first().path.replace(Regex("^users/"), "avatars/")
-            cloud.deleteNow(listOf(path))
+            // Of a profile only the photo and the covers are removed: for the rest the account is suspended.
+            val reported = reports.first().path
+            val path = reported.replace(Regex("^users/"), "avatars/")
+            cloud.deleteNow(listOf(path) + if (path != reported) coverPaths(path.removePrefix("avatars/")) else emptyList())
             store.setFeed(store.feed.value.filterNot { path == "feed/${it.id}" })
         }
         cloud.deleteNow(reports.map { "reports/${it.id}" })
@@ -987,11 +995,12 @@ class SocialRepository(
 
     /** Without where or with what it was taken: only the pixels are kept. */
     suspend fun setAvatar(bitmap: Bitmap) = withContext(Dispatchers.IO) {
-        val image = listOf(88, 75, 60, 40).firstNotNullOf { quality ->
-            ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
-                .takeIf { it.size <= MAX_AVATAR || quality == 40 }
-        }
-        saveAvatar(image)
+        saveAvatar(bitmap.toJpeg(MAX_AVATAR))
+    }
+
+    private fun Bitmap.toJpeg(most: Int): ByteArray = listOf(88, 75, 60, 40, 20).firstNotNullOf { quality ->
+        ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+            .takeIf { it.size <= most || quality == 20 }
     }
 
     fun removeAvatar() = saveAvatar(null)
@@ -1025,6 +1034,57 @@ class SocialRepository(
 
     private suspend fun receiveAvatar(id: String, at: Long) {
         store.setAvatar(cloud.read("avatars/$id")?.getBlob("image")?.toBytes(), at)
+    }
+
+    /** An image of one's own as the cover of a favourite. */
+    suspend fun setFavoriteCover(canonicalId: String, bitmap: Bitmap) = withContext(Dispatchers.IO) {
+        val favorites = store.profile.value.favorites
+        val replaced = favorites.firstOrNull { it.canonicalId == canonicalId }?.customCover
+        val choice = CoverChoice.next(favorites.map { it.customCover }, replaced, System.currentTimeMillis())
+        store.coverFile(choice).writeBytes(bitmap.toJpeg(MAX_COVER))
+        uid?.let { pushCover(it, choice) }
+        setFavoriteCover(canonicalId, choice)
+    }
+
+    /** [choice] is the address of an official cover, or null for the one of the work. */
+    fun setFavoriteCover(canonicalId: String, choice: String?) = saveProfile { profile ->
+        profile.copy(
+            favorites = profile.favorites.map { if (it.canonicalId == canonicalId) it.copy(customCover = choice) else it },
+        )
+    }
+
+    private fun pushCover(id: String, choice: String) {
+        val file = store.coverFile(choice).takeIf { it.length() > 0 } ?: return
+        cloud.write(
+            "covers/$id/images/${CoverChoice.slot(choice)}",
+            mapOf("image" to Blob.fromBytes(file.readBytes()), "at" to CoverChoice.date(choice)),
+        )
+    }
+
+    private fun freeSlots(id: String, before: List<WorkRef>, after: List<WorkRef>) {
+        val used = after.mapNotNull { CoverChoice.slot(it.customCover) }
+        (before.mapNotNull { CoverChoice.slot(it.customCover) } - used.toSet()).distinct()
+            .forEach { cloud.delete("covers/$id/images/$it") }
+    }
+
+    private fun coverPaths(id: String) = (0 until CoverChoice.SLOTS).map { "covers/$id/images/$it" }
+
+    /** Sends the images the account does not have. Those that came from another device arrive when they are shown. */
+    private suspend fun syncCovers(id: String, remote: MokuProfile?, isFull: Boolean) {
+        val there = remote?.favorites.orEmpty()
+        val known = there.map { it.customCover }
+        store.pruneCovers()
+        freeSlots(id, there, store.profile.value.favorites)
+        store.profile.value.favorites.forEach { work ->
+            val choice = work.customCover ?: return@forEach
+            val slot = CoverChoice.slot(choice) ?: return@forEach
+            if (choice !in known) {
+                pushCover(id, choice)
+            } else if (isFull && cloud.read("covers/$id/images/$slot") == null) {
+                // Once a week: a moderator may have removed it.
+                setFavoriteCover(work.canonicalId, null)
+            }
+        }
     }
 
     fun setBanner(panel: PanelCrop?) = saveProfile { it.copy(bannerPath = panel?.path, bannerUrl = panel?.url) }
@@ -1106,7 +1166,10 @@ class SocialRepository(
         name = getString("name").orEmpty(),
         handle = getString("handle").orEmpty(),
         bio = getString("bio").orEmpty(),
-        favorites = (get("favorites") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.toWorkRef() },
+        favorites = (get("favorites") as? List<*>).orEmpty().mapNotNull { item ->
+            val work = item as? Map<*, *> ?: return@mapNotNull null
+            work.toWorkRef()?.copy(customCover = CoverChoice.valid(work["customCover"] as? String))
+        },
         bannerUrl = getString("bannerUrl"),
         avatarAt = getLong("avatarAt") ?: 0,
         languages = (get("languages") as? List<*>).orEmpty().filterIsInstance<String>(),
@@ -1134,6 +1197,7 @@ class SocialRepository(
 
         /** The rules accept a little more. */
         private const val MAX_AVATAR = 30_000
+        private const val MAX_COVER = 60_000
         private const val FEED_PAGE = 30L
         private const val NOTICES_SHOWN = 60L
         private const val FRIENDS = "friends"

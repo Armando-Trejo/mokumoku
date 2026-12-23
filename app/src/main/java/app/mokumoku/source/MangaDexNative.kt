@@ -310,6 +310,19 @@ class MangaDexNative : HttpSource() {
         }
     }
 
+    /** The covers of every volume, in order. */
+    suspend fun getCovers(mangaId: String): List<MangaCover> {
+        val url = apiUrl("cover") {
+            addQueryParameter("manga[]", mangaId)
+            addQueryParameter("limit", "100")
+            addQueryParameter("order[volume]", "asc")
+        }
+        return get<MdList<MdCover>>(url).data.map { it.attributes }
+            .sortedBy { it.volume?.toFloatOrNull() ?: Float.MAX_VALUE }
+            .map { MangaCover("$UPLOADS/covers/$mangaId/${it.fileName}", it.volume) }
+            .distinctBy { it.address }
+    }
+
     /** Works that match a title in any language, for finding the shared id of a work. */
     suspend fun findByTitle(title: String): List<Pair<SManga, List<String>>> {
         val url = apiUrl("manga") {
@@ -643,4 +656,10 @@ class MangaDexNative : HttpSource() {
         fun fullCover(url: String?): String? =
             url?.takeIf { it.startsWith("$UPLOADS/covers/") }?.removeSuffix(".512.jpg")?.removeSuffix(".256.jpg") ?: url
     }
+}
+
+/** One of the covers of a work. */
+data class MangaCover(internal val address: String, val volume: String?) {
+    val url get() = "$address.512.jpg"
+    val small get() = "$address.256.jpg"
 }

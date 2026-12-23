@@ -65,6 +65,7 @@ import app.mokumoku.reader.ReaderExtras
 import app.mokumoku.reader.ReaderExtrasOverlay
 import app.mokumoku.reader.ReaderPanel
 import app.mokumoku.reader.capture
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.transition.platform.MaterialContainerTransform
@@ -116,6 +117,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.isNightMode
+import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
@@ -254,6 +256,21 @@ class ReaderActivity : BaseActivity() {
     fun changeSource(chapter: ReaderChapter) {
         val id = chapter.chapter.id ?: return
         extras.panel.value = ReaderPanel.Failed(chapter.chapter.manga_id ?: return, id, blocking = false)
+    }
+
+    /**
+     * Called by the viewers when a page does not load. One can fail by chance; when several do and none was seen, the
+     * chapter is not there, and what helps is another source.
+     */
+    fun onPageError(chapter: ReaderChapter) {
+        val id = chapter.chapter.id ?: return
+        val pages = chapter.pages.orEmpty()
+        val failed = pages.count { it.status is Page.State.Error }
+        if (id != viewModel.currentChapter?.id || extras.panel.value != null || !isOnline()) return
+        if (failed < minOf(2, pages.size) || pages.any { it.status == Page.State.Ready }) return
+        if (!extras.unreadable.add(id)) return
+        viewModel.manga?.let { Injekt.get<EditionFinder>().markUnreadable(it) }
+        changeSource(chapter)
     }
 
     private fun reopen(mangaId: Long, chapterId: Long) {

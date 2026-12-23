@@ -31,12 +31,12 @@
     <string name="moku_auto_webtoon_summary">Usa desplazamiento continuo cuando el manga lo pide</string>
     <string name="moku_banner_empty">Guarda una viñeta mientras lees para usarla aquí.</string>
     <string name="moku_banner_hint">Tu viñeta favorita, en blanco y negro.</string>
-    <string name="moku_banner_set">Portada actualizada</string>
+    <string name="moku_banner_set">Fondo del perfil actualizado</string>
     <string name="moku_bio">Sobre ti</string>
     <string name="moku_cancel_download">Cancelar descarga</string>
     <string name="moku_catalogue">Catálogo</string>
     <string name="moku_categories">Categorías</string>
-    <string name="moku_change_banner">Cambiar portada</string>
+    <string name="moku_change_banner">Cambiar fondo del perfil</string>
     <string name="moku_change_favourite">Elegir otro favorito</string>
     <string name="moku_change_source">Cambiar fuente</string>
     <string name="moku_chapter_short">Cap. %1$s</string>
@@ -197,7 +197,7 @@
     <string name="moku_refresh">Buscar capítulos nuevos</string>
     <string name="moku_related">Para seguir leyendo</string>
     <string name="moku_remove">Quitar</string>
-    <string name="moku_remove_banner">Quitar portada</string>
+    <string name="moku_remove_banner">Quitar fondo del perfil</string>
     <string name="moku_remove_library">Quitar de la biblioteca</string>
     <string name="moku_reread">Relectura</string>
     <string name="moku_reset_sent">Te mandamos un correo para cambiar tu contraseña.</string>
@@ -247,7 +247,7 @@
     <string name="moku_today">Hoy</string>
     <string name="moku_try_again">Probar de nuevo</string>
     <string name="moku_unfollow">Dejar de seguir</string>
-    <string name="moku_use_as_banner">Usar como portada</string>
+    <string name="moku_use_as_banner">Usar como fondo del perfil</string>
     <string name="moku_volume_keys">Pasar página con el volumen</string>
     <string name="moku_volume_keys_summary">Cómodo para leer con una mano</string>
     <string name="moku_warmth">Calidez del papel</string>
@@ -577,7 +577,7 @@
     <string name="moku_sources_ready">Listo: %1$d fuentes activas. Ya aparecen cuando buscas.</string>
     <string name="moku_sources_failed">%1$d no se pudieron agregar.</string>
     <string name="moku_sources_wrong">Esa dirección no respondió. Revísala o revisa tu conexión.</string>
-    <string name="moku_sources_nothing">No tiene nada nuevo en este idioma.</string>
+    <string name="moku_sources_nothing">Nada nuevo: lo que tiene en tu idioma ya está activo.</string>
     <string name="moku_sources_notice">Son de terceros: agrega solo las que conozcas. Las de adultos se omiten.</string>
     <string name="moku_sources_one_by_one">Elegir una por una</string>
     <string name="moku_sources_one_by_one_summary">Activa, actualiza o quita cada fuente</string>
@@ -709,4 +709,10 @@
     <string name="moku_better_arrived">La abrimos aquí porque en %1$s hay menos capítulos.</string>
     <string name="moku_editions_text">La más completa va primero. Tu avance se conserva.</string>
     <string name="moku_editions_none">Ninguna de tus otras fuentes la tiene. Puedes agregar más en Ajustes, Fuentes.</string>
+    <string name="moku_crop_adjust">Ajusta los bordes o mueve el recuadro</string>
+    <string name="moku_crop_again">Empezar de nuevo</string>
+    <string name="moku_change_cover">Cambiar portada</string>
+    <string name="moku_cover_reset">Restaurar la portada original</string>
+    <string name="moku_cover_volumes">Portadas de los tomos</string>
+    <string name="moku_use_cover">Usar portada</string>
 </resources>

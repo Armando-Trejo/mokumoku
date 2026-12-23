@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.mokumoku.ui.LibraryCoverSheet
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -281,6 +282,19 @@ class MangaScreen(
             }
         }
         val isLocal = successState.source.isLocalOrStub()
+        var isChangingCover by remember { mutableStateOf(false) }
+        if (isChangingCover) {
+            val covers = rememberScreenModel { MangaCoverScreenModel(successState.manga.id) }
+            val current by covers.state.collectAsState()
+            current?.let { manga ->
+                LibraryCoverSheet(
+                    manga,
+                    onSave = { covers.editCover(context, it) },
+                    onReset = { covers.deleteCustomCover(context) }.takeIf { remember(manga) { manga.hasCustomCover() } },
+                    onDismiss = { isChangingCover = false },
+                )
+            }
+        }
         app.mokumoku.ui.WorkPage(
             successState,
             screenModel.snackbarHostState,
@@ -303,6 +317,7 @@ class MangaScreen(
                 downloadMany = screenModel::runDownloadAction.takeIf { !isLocal },
                 share = { shareManga(context, screenModel.manga, screenModel.source) }.takeIf { isHttpSource },
                 categories = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
+                changeCover = { isChangingCover = true }.takeIf { successState.manga.favorite },
             ),
         )
         // MOKU <--
@@ -390,10 +405,9 @@ class MangaScreen(
                 val sm = rememberScreenModel { MangaCoverScreenModel(successState.manga.id) }
                 val manga by sm.state.collectAsState()
                 if (manga != null) {
-                    val getContent = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-                        if (it == null) return@rememberLauncherForActivityResult
-                        sm.editCover(context, it)
-                    }
+                    // MokuMoku -->
+                    var isChoosingCover by remember { mutableStateOf(false) }
+                    // MokuMoku <--
                     // KMK -->
                     val externalStoragePermissionNotGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
                         context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
@@ -421,7 +435,7 @@ class MangaScreen(
                         },
                         onEditClick = {
                             when (it) {
-                                EditCoverAction.EDIT -> getContent.launch("image/*")
+                                EditCoverAction.EDIT -> isChoosingCover = true
                                 EditCoverAction.DELETE -> sm.deleteCustomCover(context)
                             }
                         },
@@ -438,6 +452,11 @@ class MangaScreen(
                             ),
                         // KMK <--
                     )
+                    // MokuMoku -->
+                    if (isChoosingCover) {
+                        LibraryCoverSheet(manga!!, { sm.editCover(context, it) }, onReset = null) { isChoosingCover = false }
+                    }
+                    // MokuMoku <--
                 } else {
                     LoadingScreen(Modifier.systemBarsPadding())
                 }

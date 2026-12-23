@@ -162,6 +162,19 @@ service cloud.firestore {
       allow delete: if isOwner(uid) || isModerator();
     }
 
+    // Covers people chose for their favourites. One place for each favourite, so what an account stores has a ceiling.
+    match /covers/{uid}/images/{slot} {
+      allow get: if isOwner(uid)
+        || !get(/databases/$(database)/documents/users/$(uid)).data.get('isPrivate', false);
+      allow create, update: if isOwner(uid) && notBanned()
+        && slot in ['0', '1', '2', '3']
+        && request.resource.data.keys().hasOnly(['image', 'at'])
+        && request.resource.data.image is bytes
+        && request.resource.data.image.size() <= 70000
+        && request.resource.data.at is int;
+      allow delete: if isOwner(uid) || isModerator();
+    }
+
     // Reading progress is private to its owner.
     match /library/{uid}/entries/{canonicalId} {
       allow read, write: if isOwner(uid);

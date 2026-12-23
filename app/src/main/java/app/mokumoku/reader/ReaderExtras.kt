@@ -9,23 +9,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,33 +28,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import app.mokumoku.source.SourceSwitcher
 import app.mokumoku.theme.IconStyle
-import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.MokuTheme
-import app.mokumoku.theme.NightTheme
 import app.mokumoku.theme.Seal
 import app.mokumoku.theme.TextAction
 import app.mokumoku.ui.ChapterComments
@@ -70,16 +47,12 @@ import app.mokumoku.ui.EntrySheet
 import app.mokumoku.ui.collectAsStateFlow
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.isOnline
-import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import kotlin.coroutines.resume
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 
 /** What MokuMoku shows on top of the page. Only one at a time. */
 sealed interface ReaderPanel {
@@ -99,6 +72,9 @@ class ReaderExtras {
 
     /** Chapters whose end was already offered for review in this session. */
     val offered = mutableSetOf<Long>()
+
+    /** Chapters whose pages failed and that were already offered elsewhere. */
+    val unreadable = mutableSetOf<Long>()
 
     fun close() {
         panel.value = null
@@ -193,139 +169,6 @@ fun ReaderExtrasOverlay(
             }
         }
     }
-}
-
-@Composable
-private fun CropScreen(crop: ReaderPanel.Crop, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val image = remember(crop) { crop.page.asImageBitmap() }
-    var area by remember { mutableStateOf<Rect?>(null) }
-    var canvas by remember { mutableStateOf(Size.Zero) }
-    var mono by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    val saved = stringResource(R.string.moku_panel_saved)
-    val failed = stringResource(R.string.moku_panel_failed)
-    BackHandler(onBack = onClose)
-
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Image(
-            bitmap = image,
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            colorFilter = if (mono) MONO else null,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Canvas(
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                var start = Offset.Zero
-                detectDragGestures(
-                    onDragStart = {
-                        start = it
-                        area = null
-                    },
-                ) { change, _ ->
-                    change.consume()
-                    val x = change.position.x.coerceIn(0f, size.width.toFloat())
-                    val y = change.position.y.coerceIn(0f, size.height.toFloat())
-                    area = Rect(min(start.x, x), min(start.y, y), max(start.x, x), max(start.y, y))
-                }
-            },
-        ) {
-            canvas = size
-            val veil = Color.Black.copy(alpha = 0.6f)
-            val r = area
-            if (r == null) {
-                drawRect(veil)
-            } else {
-                // One veil with a hole: four pieces side by side leave a thin line at the seams.
-                clipRect(r.left, r.top, r.right, r.bottom, ClipOp.Difference) { drawRect(veil) }
-                drawRect(Color.White, r.topLeft, r.size, style = Stroke(2.dp.toPx()))
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            MokuIconButton(
-                icon = MokuIcons.Close,
-                description = stringResource(R.string.moku_close),
-                onClick = onClose,
-                style = IconStyle.OnImage,
-            )
-            if (area == null) {
-                Text(
-                    stringResource(R.string.moku_crop_hint),
-                    color = Color.White,
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(50))
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-            }
-        }
-        val selected = area?.takeIf { it.width > MIN_CROP && it.height > MIN_CROP }
-        if (selected != null) {
-            // The bar is black in every mode, and so are its buttons.
-            NightTheme {
-                Row(
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(20.dp)
-                        .background(MokuSurface, RoundedCornerShape(32.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    MokuChip(stringResource(R.string.moku_mono), mono, { mono = !mono })
-                    MokuPill(
-                        text = stringResource(R.string.moku_save_panel),
-                        icon = MokuIcons.Bookmark,
-                        busy = saving,
-                        onClick = {
-                            saving = true
-                            scope.launch {
-                                runCatching {
-                                    val bitmap = crop.page.cut(selected, canvas, mono)
-                                    Injekt.get<SocialRepository>().savePanel(bitmap, crop.work, crop.chapter)
-                                }.onSuccess {
-                                    context.toast(saved)
-                                    onClose()
-                                }.onFailure {
-                                    saving = false
-                                    context.toast(failed)
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val MokuSurface = Color(0xE6000000)
-private val MONO = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-private const val MIN_CROP = 60f
-
-private fun Bitmap.cut(area: Rect, canvas: Size, mono: Boolean): Bitmap {
-    val sx = width / canvas.width
-    val sy = height / canvas.height
-    val left = (area.left * sx).toInt().coerceIn(0, width - 1)
-    val top = (area.top * sy).toInt().coerceIn(0, height - 1)
-    val w = abs(area.width * sx).toInt().coerceIn(1, width - left)
-    val h = abs(area.height * sy).toInt().coerceIn(1, height - top)
-    val cut = Bitmap.createBitmap(this, left, top, w, h)
-    if (!mono) return cut
-    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val paint = android.graphics.Paint().apply {
-        colorFilter = android.graphics.ColorMatrixColorFilter(
-            android.graphics.ColorMatrix().apply { setSaturation(0f) },
-        )
-    }
-    android.graphics.Canvas(out).drawBitmap(cut, 0f, 0f, paint)
-    return out
 }
 
 /** A chapter that did not load. One button moves the work elsewhere, on the same chapter. */

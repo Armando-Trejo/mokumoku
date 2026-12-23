@@ -428,6 +428,8 @@ class PagerPageHolder(
     private fun setError(error: Throwable?) {
         progressIndicator?.hide()
         showErrorLayout(error)
+        // MOKU
+        viewer.activity.onPageError(page.chapter)
     }
 
     override fun onImageLoaded() {

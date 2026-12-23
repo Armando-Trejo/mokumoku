@@ -76,7 +76,7 @@ class SourceSwitcher(
             updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()
             getChapters.await(target.id).firstOrNull { option -> option.chapterNumber == chapter.chapterNumber }
                 // Listing a chapter is not enough: it has to open.
-                ?.takeIf { option -> source.getPageList(option.toSChapter()).isNotEmpty() }
+                ?.takeIf { option -> finder.opens(source, option.toSChapter()) }
                 ?.let { option -> target to option }
         }
     } catch (e: CancellationException) {

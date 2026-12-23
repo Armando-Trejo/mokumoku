@@ -4,6 +4,7 @@ import android.app.Application
 import app.mokumoku.data.Avatars
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
+import app.mokumoku.data.Covers
 import app.mokumoku.data.Discovery
 import app.mokumoku.data.Groups
 import app.mokumoku.data.LibrarySync
@@ -16,6 +17,7 @@ import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
+import app.mokumoku.source.SourceWindows
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
 import uy.kohesive.injekt.api.addSingletonFactory
@@ -28,6 +30,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { MokuStore(app, get()) }
         addSingletonFactory { Cloud(app) }
         addSingletonFactory { Avatars(app, get()) }
+        addSingletonFactory { Covers(app, get(), get()) }
         addSingletonFactory { CanonicalResolver(get(), get()) }
         addSingletonFactory { DataUse(app, get()) }
         addSingletonFactory { TitleIndex(app) }
@@ -38,7 +41,8 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get()) }
-        addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { SourceWindows(app, get()) }
         addSingletonFactory { SourceSwitcher(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     }
 }

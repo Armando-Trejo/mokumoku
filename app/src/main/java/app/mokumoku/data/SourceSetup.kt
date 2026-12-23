@@ -78,7 +78,7 @@ class SourceSetup(
         if (addStore(address).isFailure) return State.WrongAddress
         val new = stores.get().map { it.indexUrl }.filter { it !in before }.toSet()
         extensions.findAvailableExtensions()
-        val installed = extensions.installedExtensionsFlow.value.map { it.pkgName }.toSet()
+        val installed = extensions.loadedExtensionsFlow.first().map { it.pkgName }.toSet()
         val wanted = withTimeoutOrNull(LIST_WAIT) {
             extensions.availableExtensionsFlow.first { list -> new.isEmpty() || list.any { it.store.indexUrl in new } }
         }.orEmpty()

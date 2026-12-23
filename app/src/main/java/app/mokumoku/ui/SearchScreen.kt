@@ -368,11 +368,15 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             val first = state.value.works.take(PROBED_WORKS)
             coroutineScope {
                 first.forEach { work ->
-                    launch {
-                        val own = work.editions.filterNot { it.isEnglishOnly }.ifEmpty { work.editions }
-                        val counted = finder.probe(own.distinctBy { it.manga.source }.take(PROBED_EDITIONS))
-                        synchronized(pool) { counted.forEach { if (it.key in pool) pool[it.key] = it } }
-                        changes.trySend(Unit)
+                    val own = work.editions.filterNot { it.isEnglishOnly }.ifEmpty { work.editions }
+                    val author = work.known?.let { portraits[it.mangaDexId] }?.ogAuthor
+                    // Each one counts as soon as it answers, without waiting for the slowest.
+                    own.distinctBy { it.manga.source }.take(PROBED_EDITIONS).forEach { edition ->
+                        launch {
+                            val counted = finder.probe(edition, author)
+                            synchronized(pool) { if (counted.key in pool) pool[counted.key] = counted }
+                            changes.trySend(Unit)
+                        }
                     }
                 }
             }
