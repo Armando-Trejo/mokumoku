@@ -89,7 +89,7 @@ También:
   La app toma de aquí el enlace. Para ponerlo o cambiarlo: borra «Por el momento no hay enlace.» en la línea de abajo, pega el enlace en su lugar y guarda.
   Para quitarlo, vuelve a escribir «Por el momento no hay enlace.». No pongas otros enlaces en esta sección.
 -->
-**Enlace que usa la app:** Por el momento no hay enlace.
+**Enlace que usa la app:** https://github.com/keiyoushi/extensions/raw/repo/index.pb
 
 > Las fuentes las hacen otras personas, que responden por lo que publican. MokuMoku ya trae incluidos MangaDex y cómics con licencia libre.
 
