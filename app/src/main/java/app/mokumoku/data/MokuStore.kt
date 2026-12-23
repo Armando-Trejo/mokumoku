@@ -82,10 +82,13 @@ class MokuStore(context: Application, private val json: Json) {
     /** Where the image of [choice] is, or will be. */
     fun coverFile(choice: String) = File(coverFolder, "$choice.jpg")
 
-    /** Images of favourites that are no longer there, or that changed. */
+    /** Images of favourites that are no longer there, or that changed. A recent one may be about to be used. */
     fun pruneCovers() {
-        val used = _profile.value.favorites.mapNotNull { it.customCover }.map { coverFile(it).name }
-        coverFolder.listFiles().orEmpty().filter { it.name !in used }.forEach { it.delete() }
+        val profile = _profile.value
+        val used = (profile.favorites.map { it.customCover } + CoverChoice.banner(profile.bannerAt))
+            .mapNotNull { choice -> choice?.let { coverFile(it).name } }
+        val limit = System.currentTimeMillis() - 10 * 60_000L
+        coverFolder.listFiles().orEmpty().filter { it.name !in used && it.lastModified() < limit }.forEach { it.delete() }
     }
 
     fun saveEntry(entry: DiaryEntry) = _diary.update { list ->
@@ -101,7 +104,8 @@ class MokuStore(context: Application, private val json: Json) {
     fun deletePanel(panel: PanelCrop) {
         File(panel.path).delete()
         _panels.update { list -> list.filterNot { it.id == panel.id } }
-        _profile.update { if (it.bannerPath == panel.path) it.copy(bannerPath = null, bannerUrl = null) else it }
+        // The banner has its own copy of the image.
+        _profile.update { if (it.bannerPath == panel.path) it.copy(bannerPath = null) else it }
     }
 
     fun saveList(list: MokuList) = _lists.update { all ->
@@ -151,6 +155,9 @@ class MokuStore(context: Application, private val json: Json) {
         if (previous != signature) languagesByWork.update { it + (mangaId.toString() to signature) }
         return previous != null && previous != signature
     }
+
+    /** They could not be listed: next time it is tried again. */
+    fun chapterLanguagesPending(mangaId: Long) = languagesByWork.update { it + (mangaId.toString() to "") }
 
     fun setPushedLibrary(value: Map<String, String>) {
         _pushedLibrary.value = value

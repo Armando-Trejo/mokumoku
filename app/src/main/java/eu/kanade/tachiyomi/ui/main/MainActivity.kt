@@ -756,7 +756,10 @@ class MainActivity : BaseActivity() {
 
                 // Get the search query provided in extras, and if not null, perform a global search with it.
                 val query = intent.getStringExtra(SearchManager.QUERY) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!query.isNullOrEmpty()) {
+                // MOKU: the link of some sources, shared to the app from a chat or the browser
+                if (query != null && app.mokumoku.data.SourceSetup.isRepository(query)) {
+                    openAfterWelcome(app.mokumoku.ui.SourcesScreen(query), navigator)
+                } else if (!query.isNullOrEmpty()) {
                     navigator.popUntilRoot()
                     navigator.push(DeepLinkScreen(query))
                 }
@@ -777,20 +780,22 @@ class MainActivity : BaseActivity() {
                     navigator.popUntilRoot()
                     navigator.push(RestoreBackupScreen(intent.data.toString()))
                 }
-                // MOKU --> the invitation to a reading group
+                // MOKU --> sources shared by a friend
+                else if (intent.scheme == "mokumoku" && intent.data?.host == "sources") {
+                    openAfterWelcome(app.mokumoku.ui.SourcesScreen(intent.data.toString()), navigator)
+                }
+                // The invitation to a reading group
                 else if (intent.scheme == "mokumoku") {
                     app.mokumoku.data.Groups.codeIn(intent.data.toString())?.let {
-                        navigator.popUntilRoot()
-                        navigator.push(app.mokumoku.ui.GroupScreen(it))
+                        openAfterWelcome(app.mokumoku.ui.GroupScreen(it), navigator)
                     }
                 }
                 // MOKU <--
                 // Deep link to add extension store
                 else if (intent.isAddExtensionStoreIntent()) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
-                        navigator.popUntilRoot()
                         // MOKU: everything in the reader's languages with a single button
-                        navigator.push(app.mokumoku.ui.SourcesScreen(repoUrl))
+                        openAfterWelcome(app.mokumoku.ui.SourcesScreen(repoUrl), navigator)
                     }
                 }
                 null
@@ -804,6 +809,17 @@ class MainActivity : BaseActivity() {
 
         ready = true
         return true
+    }
+
+    // MOKU: a link from a friend is often what opens the app for the first time. It waits for the welcome to end:
+    // choosing a language there creates the screens again, and the link used to get lost.
+    private fun openAfterWelcome(screen: cafe.adriel.voyager.core.screen.Screen, navigator: Navigator) {
+        if (!preferences.shownOnboardingFlow.get()) {
+            OnboardingScreen.next = screen
+            return
+        }
+        navigator.popUntilRoot()
+        navigator.push(screen)
     }
 
     private fun Intent.isAddExtensionStoreIntent(): Boolean {

@@ -681,8 +681,10 @@ class SearchScreen(private val initial: String = "") : Screen() {
                                 } else {
                                     EmptyState(
                                         "無",
-                                        stringResource(R.string.moku_no_results_title),
+                                        stringResource(R.string.moku_no_results_title, state.query.trim()),
                                         stringResource(R.string.moku_no_results_text),
+                                        action = stringResource(R.string.moku_add_source),
+                                        onAction = { navigator.push(SourcesScreen()) },
                                     )
                                 }
                             }
@@ -697,6 +699,7 @@ class SearchScreen(private val initial: String = "") : Screen() {
                             }
                         }
                     }
+                    if (state.query.isNotBlank() && !state.isSearching && !state.isEmpty) item("nothere") { MissingWorkHint() }
                     item { Spacer(Modifier.navigationBarsPadding()) }
                 }
             }

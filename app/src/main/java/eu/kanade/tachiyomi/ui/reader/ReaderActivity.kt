@@ -26,14 +26,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,9 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import androidx.core.graphics.Insets
 import androidx.core.net.toUri
@@ -61,9 +55,15 @@ import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.WorkRef
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
+import app.mokumoku.reader.OpeningChapter
+import app.mokumoku.reader.PageSheet
+import app.mokumoku.reader.ReaderActions
+import app.mokumoku.reader.ReaderBars
 import app.mokumoku.reader.ReaderExtras
 import app.mokumoku.reader.ReaderExtrasOverlay
 import app.mokumoku.reader.ReaderPanel
+import app.mokumoku.reader.ReaderPlace
+import app.mokumoku.reader.ReaderSettingsSheet
 import app.mokumoku.reader.capture
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
@@ -77,13 +77,8 @@ import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.reader.ChapterListDialog
 import eu.kanade.presentation.reader.DisplayRefreshHost
-import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
-import eu.kanade.presentation.reader.ReaderPageActionsDialog
 import eu.kanade.presentation.reader.ReaderPageIndicator
-import eu.kanade.presentation.reader.ReadingModeSelectDialog
-import eu.kanade.presentation.reader.appbars.NavBarType
-import eu.kanade.presentation.reader.appbars.ReaderAppBars
 import eu.kanade.presentation.reader.settings.ReaderSettingsDialog
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.R
@@ -101,7 +96,6 @@ import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.AddToLibraryFirst
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Error
 import eu.kanade.tachiyomi.ui.reader.ReaderViewModel.SetAsCoverResult.Success
-import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -113,21 +107,17 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
-import eu.kanade.tachiyomi.ui.reader.viewer.pager.VerticalPagerViewer
+import eu.kanade.tachiyomi.ui.reader.viewer.pager.R2LPagerViewer
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.isNightMode
 import eu.kanade.tachiyomi.util.system.isOnline
-import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
-import exh.source.isEhBasedSource
 import exh.util.defaultReaderType
 import exh.util.mangaType
-import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -141,7 +131,6 @@ import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.Constants
-import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -154,8 +143,6 @@ import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.i18n.sy.SYMR
-import tachiyomi.presentation.core.components.ink.AlertDialog
-import tachiyomi.presentation.core.components.ink.CircularProgressIndicator
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -208,7 +195,6 @@ class ReaderActivity : BaseActivity() {
      */
     private var config: ReaderConfig? = null
 
-    private var menuToggleToast: Toast? = null
     private var readingModeToast: Toast? = null
     private val displayRefreshHost = DisplayRefreshHost()
 
@@ -466,12 +452,6 @@ class ReaderActivity : BaseActivity() {
                 // MOKU -->
                 ReaderExtrasOverlay(
                     extras = extras,
-                    menuVisible = state.menuVisible,
-                    canCrop = state.totalPages > 0,
-                    isStrip = state.viewer is WebtoonViewer,
-                    onToggleStrip = ::toggleStrip,
-                    onCrop = ::cropPanel,
-                    onComments = ::openComments,
                     onSwitched = ::openSwitched,
                     onRetry = ::reopen,
                     onLeave = ::finish,
@@ -493,27 +473,22 @@ class ReaderActivity : BaseActivity() {
 
             val onDismissRequest = viewModel::closeDialog
             when (state.dialog) {
-                is ReaderViewModel.Dialog.Loading -> {
-                    AlertDialog(
-                        onDismissRequest = {},
-                        confirmButton = {},
-                        text = {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(
-                                    // KMK -->
-                                    color = MaterialTheme.colorScheme.primary,
-                                    // KMK <--
-                                )
-                                Text(stringResource(MR.strings.loading))
-                            }
-                        },
-                    )
-                }
+                // MOKU -->
+                is ReaderViewModel.Dialog.Loading -> OpeningChapter()
 
-                is ReaderViewModel.Dialog.Settings -> {
+                is ReaderViewModel.Dialog.Settings -> ReaderSettingsSheet(
+                    screenModel = settingsScreenModel,
+                    way = ReadingMode.fromPreference(viewModel.getMangaReadingMode()),
+                    autoAdvance = state.ehAutoscrollFreq.takeIf { state.autoScroll },
+                    onAutoAdvance = viewModel::autoAdvance,
+                    onMore = viewModel::openAllSettings,
+                    onWeb = ::openChapterInWebView.takeIf { viewModel.getSource() is HttpSource },
+                    onShare = ::shareChapter.takeIf { viewModel.getSource() is HttpSource },
+                    onDismiss = onDismissRequest,
+                )
+                // MOKU <--
+
+                is ReaderViewModel.Dialog.AllSettings -> {
                     ReaderSettingsDialog(
                         onDismissRequest = onDismissRequest,
                         onShowMenus = { setMenuVisibility(true) },
@@ -522,58 +497,26 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
 
-                is ReaderViewModel.Dialog.ReadingModeSelect -> {
-                    ReadingModeSelectDialog(
-                        onDismissRequest = onDismissRequest,
-                        screenModel = settingsScreenModel,
-                        onChange = { stringRes ->
-                            menuToggleToast?.cancel()
-                            if (!readerPreferences.showReadingMode.get()) {
-                                menuToggleToast = toast(stringRes)
-                            }
-                        },
-                    )
-                }
-
-                is ReaderViewModel.Dialog.OrientationModeSelect -> {
-                    OrientationSelectDialog(
-                        onDismissRequest = onDismissRequest,
-                        screenModel = settingsScreenModel,
-                        onChange = { stringRes ->
-                            menuToggleToast?.cancel()
-                            menuToggleToast = toast(stringRes)
-                        },
-                    )
-                }
-
+                // MOKU -->
                 is ReaderViewModel.Dialog.PageActions -> {
-                    ReaderPageActionsDialog(
-                        onDismissRequest = onDismissRequest,
-                        onSetAsCover = viewModel::setAsCover,
+                    // KMK -->
+                    fun save(block: () -> Unit) = if (externalStoragePermissionNotGranted) {
+                        permissionRequester.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    } else {
+                        block()
+                    }
+                    // KMK <--
+                    PageSheet(
+                        hasPair = (state.dialog as? ReaderViewModel.Dialog.PageActions)?.extraPage != null,
+                        onSave = { save { viewModel.saveImage(it) } },
+                        onSaveBoth = { save { viewModel.saveImages() } },
                         onShare = viewModel::shareImage,
-                        // SY -->
-                        onSave = { extra ->
-                            // KMK -->
-                            if (externalStoragePermissionNotGranted) {
-                                permissionRequester.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            } else {
-                                // KMK <--
-                                viewModel.saveImage(extra)
-                            }
-                        },
-                        onShareCombined = viewModel::shareImages,
-                        onSaveCombined = {
-                            // KMK -->
-                            if (externalStoragePermissionNotGranted) {
-                                permissionRequester.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                            } else {
-                                // KMK <--
-                                viewModel.saveImages()
-                            }
-                        },
-                        hasExtraPage = (state.dialog as? ReaderViewModel.Dialog.PageActions)?.extraPage != null,
+                        onShareBoth = viewModel::shareImages,
+                        onCover = viewModel::setAsCover,
+                        onDismiss = onDismissRequest,
                     )
                 }
+                // MOKU <--
 
                 is ReaderViewModel.Dialog.ChapterList -> {
                     var chapters by remember {
@@ -606,39 +549,6 @@ class ReaderActivity : BaseActivity() {
                     )
                 }
 
-                ReaderViewModel.Dialog.AutoScrollHelp -> AlertDialog(
-                    onDismissRequest = onDismissRequest,
-                    confirmButton = {
-                        TextButton(onClick = onDismissRequest) {
-                            Text(text = stringResource(MR.strings.action_ok))
-                        }
-                    },
-                    title = { Text(text = stringResource(SYMR.strings.eh_autoscroll_help)) },
-                    text = { Text(text = stringResource(SYMR.strings.eh_autoscroll_help_message)) },
-                )
-
-                ReaderViewModel.Dialog.BoostPageHelp -> AlertDialog(
-                    onDismissRequest = onDismissRequest,
-                    confirmButton = {
-                        TextButton(onClick = onDismissRequest) {
-                            Text(text = stringResource(MR.strings.action_ok))
-                        }
-                    },
-                    title = { Text(text = stringResource(SYMR.strings.eh_boost_page_help)) },
-                    text = { Text(text = stringResource(SYMR.strings.eh_boost_page_help_message)) },
-                )
-
-                ReaderViewModel.Dialog.RetryAllHelp -> AlertDialog(
-                    onDismissRequest = onDismissRequest,
-                    confirmButton = {
-                        TextButton(onClick = onDismissRequest) {
-                            Text(text = stringResource(MR.strings.action_ok))
-                        }
-                    },
-                    title = { Text(text = stringResource(SYMR.strings.eh_retry_all_help)) },
-                    text = { Text(text = stringResource(SYMR.strings.eh_retry_all_help_message)) },
-                )
-                // SY <--
                 null -> {}
             }
         }
@@ -651,7 +561,6 @@ class ReaderActivity : BaseActivity() {
         super.onDestroy()
         viewModel.state.value.viewer?.destroy()
         config = null
-        menuToggleToast?.cancel()
         readingModeToast?.cancel()
     }
 
@@ -773,119 +682,49 @@ class ReaderActivity : BaseActivity() {
             return
         }
 
-        val isHttpSource = viewModel.getSource() is HttpSource
-
-        val cropBorderPaged by readerPreferences.cropBorders.collectAsState()
-        val cropBorderWebtoon by readerPreferences.cropBordersWebtoon.collectAsState()
-        // SY -->
-        val readingMode = viewModel.getMangaReadingMode()
-        val isPagerType = ReadingMode.isPagerType(readingMode)
-        val isWebtoon = ReadingMode.WEBTOON.flagValue == readingMode
-        val cropBorderContinuousVertical by readerPreferences.cropBordersContinuousVertical.collectAsState()
-        val cropEnabled = if (isPagerType) {
-            cropBorderPaged
-        } else if (isWebtoon) {
-            cropBorderWebtoon
-        } else {
-            cropBorderContinuousVertical
-        }
-        val readerBottomButtons by readerPreferences.readerBottomButtons.changes().map { it.toImmutableSet() }
-            .collectAsState(persistentSetOf())
-        val dualPageSplitPaged by readerPreferences.dualPageSplitPaged.collectAsState()
-
-        val forceHorizontalSeekbar by readerPreferences.forceHorizontalSeekbar.collectAsState()
-        val landscapeVerticalSeekbar by readerPreferences.landscapeVerticalSeekbar.collectAsState()
-        val leftHandedVerticalSeekbar by readerPreferences.leftVerticalSeekbar.collectAsState()
-        val configuration = LocalConfiguration.current
-        val verticalSeekbarLandscape =
-            configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && landscapeVerticalSeekbar
-        val verticalSeekbarHorizontal = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val viewerIsVertical = (state.viewer is WebtoonViewer || state.viewer is VerticalPagerViewer)
-        val showVerticalSeekbar =
-            !forceHorizontalSeekbar && (verticalSeekbarLandscape || verticalSeekbarHorizontal) && viewerIsVertical
-        val navBarType = when {
-            !showVerticalSeekbar -> NavBarType.Bottom
-            leftHandedVerticalSeekbar -> NavBarType.VerticalLeft
-            else -> NavBarType.VerticalRight
-        }
-        // SY <--
-
-        ReaderAppBars(
-            visible = state.menuVisible,
-
-            mangaTitle = state.manga?.title,
-            chapterTitle = state.currentChapter?.chapter?.name,
-            navigateUp = onBackPressedDispatcher::onBackPressed,
-            onClickTopAppBar = ::openMangaScreen,
-            bookmarked = state.bookmarked,
-            onToggleBookmarked = viewModel::toggleChapterBookmark,
-            onOpenInWebView = ::openChapterInWebView.takeIf { isHttpSource },
-            onOpenInBrowser = ::openChapterInBrowser.takeIf { isHttpSource },
-            onShare = ::shareChapter.takeIf { isHttpSource },
-
-            viewer = state.viewer,
-            onNextChapter = ::loadNextChapter,
-            enabledNext = state.viewerChapters?.nextChapter != null,
-            onPreviousChapter = ::loadPreviousChapter,
-            enabledPrevious = state.viewerChapters?.prevChapter != null,
-            currentPage = state.currentPage,
-            totalPages = state.totalPages,
-            onPageIndexChange = {
-                isScrollingThroughPages = true
-                moveToPageIndex(it)
-            },
-
-            readingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = false),
+        // MOKU -->
+        val manga = state.manga ?: return
+        ReaderBars(
+            isVisible = state.menuVisible,
+            place = ReaderPlace(
+                work = manga.title,
+                chapter = state.currentChapter?.chapter?.name.orEmpty(),
+                page = state.currentPage,
+                pageText = state.currentPageText.ifEmpty { state.currentPage.toString() },
+                pages = state.totalPages,
+                hasPrevious = state.viewerChapters?.prevChapter != null,
+                hasNext = state.viewerChapters?.nextChapter != null,
+                isRightToLeft = state.viewer is R2LPagerViewer,
+                isStrip = state.viewer is WebtoonViewer,
+                isBookmarked = state.bookmarked,
+                hasTwoPages = state.doublePages && state.viewer is PagerViewer,
+                autoAdvance = state.ehAutoscrollFreq.takeIf { state.autoScroll },
             ),
-            onClickReadingMode = viewModel::openReadingModeSelectDialog,
-            orientation = ReaderOrientation.fromPreference(
-                viewModel.getMangaOrientation(resolveDefault = false),
-            ),
-            onClickOrientation = viewModel::openOrientationModeSelectDialog,
-            cropEnabled = cropEnabled,
-            onClickCropBorder = {
-                val enabled = viewModel.toggleCropBorders()
-                menuToggleToast?.cancel()
-                menuToggleToast = toast(if (enabled) MR.strings.on else MR.strings.off)
-            },
-            onClickSettings = viewModel::openSettingsDialog,
-            // SY -->
-            isExhToolsVisible = state.ehUtilsVisible,
-            onSetExhUtilsVisibility = viewModel::showEhUtils,
-            isAutoScroll = state.autoScroll,
-            isAutoScrollEnabled = state.isAutoScrollEnabled,
-            onToggleAutoscroll = viewModel::toggleAutoScroll,
-            autoScrollFrequency = state.ehAutoscrollFreq,
-            onSetAutoScrollFrequency = viewModel::setAutoScrollFrequency,
-            onClickAutoScrollHelp = viewModel::openAutoScrollHelpDialog,
-            onClickRetryAll = ::exhRetryAll,
-            onClickRetryAllHelp = viewModel::openRetryAllHelp,
-            onClickBoostPage = ::exhBoostPage,
-            onClickBoostPageHelp = viewModel::openBoostPageHelp,
-            currentPageText = state.currentPageText,
-            navBarType = navBarType,
-            enabledButtons = readerBottomButtons,
-            currentReadingMode = ReadingMode.fromPreference(
-                viewModel.getMangaReadingMode(resolveDefault = true),
-            ),
-            dualPageSplitEnabled = dualPageSplitPaged,
-            doublePages = state.doublePages,
-            onClickChapterList = viewModel::openChapterListDialog,
-            onClickPageLayout = {
-                if (readerPreferences.pageLayout.get() == PagerConfig.PageLayout.AUTOMATIC) {
-                    (viewModel.state.value.viewer as? PagerViewer)?.config?.let { config ->
-                        config.doublePages = !config.doublePages
-                        reloadChapters(config.doublePages, true)
-                    }
-                } else {
-                    readerPreferences.pageLayout.set(1 - readerPreferences.pageLayout.get())
-                }
-            },
-            onClickShiftPage = ::shiftDoublePages,
-            // SY <--
+            actions = barActions,
         )
+        // MOKU <--
     }
+
+    // MOKU -->
+    private val barActions = object : ReaderActions {
+        override fun onBack() = onBackPressedDispatcher.onBackPressed()
+        override fun onWork() = openMangaScreen()
+        override fun onBookmark() = viewModel.toggleChapterBookmark()
+        override fun onPage(index: Int) {
+            isScrollingThroughPages = true
+            moveToPageIndex(index)
+        }
+        override fun onPreviousChapter() = loadPreviousChapter()
+        override fun onNextChapter() = loadNextChapter()
+        override fun onChapters() = viewModel.openChapterListDialog()
+        override fun onComments() = openComments()
+        override fun onCrop() = cropPanel()
+        override fun onToggleStrip() = toggleStrip()
+        override fun onSettings() = viewModel.openSettingsDialog()
+        override fun onMovePair() = shiftDoublePages()
+        override fun onAutoAdvance(seconds: String?) = viewModel.autoAdvance(seconds)
+    }
+    // MOKU <--
 
     // KMK -->
     @Composable
@@ -935,87 +774,6 @@ class ReaderActivity : BaseActivity() {
                 }
             }
             .launchIn(lifecycleScope)
-    }
-
-    private fun exhRetryAll() {
-        var retried = 0
-
-        viewModel.state.value.viewerChapters
-            ?.currChapter
-            ?.pages
-            ?.forEachIndexed { _, page ->
-                var shouldQueuePage = false
-                if (page.status is Page.State.Error) {
-                    shouldQueuePage = true
-                } /*else if (page.status == Page.State.LoadPage ||
-                                    page.status == Page.State.DownloadImage) {
-                                // Do nothing
-                            }*/
-
-                if (shouldQueuePage) {
-                    // KMK -->
-                    // HttpPageLoader.retryPage marks the page as loading itself, so only the boosted current page
-                    // needs Queue. Setting it before retryPage would let a queue worker take a leftover entry for the
-                    // page in between and download it once more before the retry does.
-                    if (page.chapter.pageLoader !is HttpPageLoader || page.index == exhCurrentpage()?.index) {
-                        // KMK <--
-                        page.status = Page.State.Queue
-                        // KMK -->
-                    }
-                    // KMK <--
-                } else {
-                    return@forEachIndexed
-                }
-
-                // If we are using EHentai/ExHentai, get a new image URL
-                viewModel.manga?.let { m ->
-                    val src = sourceManager.get(m.source)
-                    if (src?.isEhBasedSource() == true) {
-                        page.imageUrl = null
-                    }
-                }
-
-                val loader = page.chapter.pageLoader
-                if (page.index == exhCurrentpage()?.index && loader is HttpPageLoader) {
-                    loader.boostPage(page)
-                } else {
-                    loader?.retryPage(page)
-                }
-
-                retried++
-            }
-
-        toast(pluralStringResource(SYMR.plurals.eh_retry_toast, retried, retried))
-    }
-
-    private fun exhBoostPage() {
-        viewModel.state.value.viewer ?: return
-        val curPage = exhCurrentpage() ?: run {
-            toast(SYMR.strings.eh_boost_page_invalid)
-            return
-        }
-
-        if (curPage.status is Page.State.Error) {
-            toast(SYMR.strings.eh_boost_page_errored)
-        } else if (curPage.status == Page.State.LoadPage || curPage.status == Page.State.DownloadImage) {
-            toast(SYMR.strings.eh_boost_page_downloading)
-        } else if (curPage.status == Page.State.Ready) {
-            toast(SYMR.strings.eh_boost_page_downloaded)
-        } else {
-            val loader = (viewModel.state.value.viewerChapters?.currChapter?.pageLoader as? HttpPageLoader)
-            if (loader != null) {
-                loader.boostPage(curPage)
-                toast(SYMR.strings.eh_boost_boosted)
-            } else {
-                toast(SYMR.strings.eh_boost_invalid_loader)
-            }
-        }
-    }
-
-    private fun exhCurrentpage(): ReaderPage? {
-        val viewer = viewModel.state.value.viewer
-        val currentPage = (((viewer as? PagerViewer)?.currentPage ?: (viewer as? WebtoonViewer)?.currentPage) as? ReaderPage)?.index
-        return currentPage?.let { viewModel.state.value.viewerChapters?.currChapter?.pages?.getOrNull(it) }
     }
 
     fun reloadChapters(doublePages: Boolean, force: Boolean = false) {
@@ -1161,12 +919,6 @@ class ReaderActivity : BaseActivity() {
         }
     }
 
-    private fun openChapterInBrowser() {
-        assistUrl?.let {
-            openInBrowser(it.toUri(), forceDefaultBrowser = false)
-        }
-    }
-
     private fun shareChapter() {
         assistUrl?.let {
             val intent = it.toUri().toShareIntent(this, type = "text/plain")
@@ -1178,7 +930,6 @@ class ReaderActivity : BaseActivity() {
     /** One tap between turning pages and a strip that goes down, for this work. */
     private fun toggleStrip() {
         val mode = viewModel.toggleStrip()
-        menuToggleToast?.cancel()
         readingModeToast?.cancel()
         readingModeToast = toast(
             getString(if (ReadingMode.isPagerType(mode.flagValue)) R.string.moku_now_pages else R.string.moku_now_strip),

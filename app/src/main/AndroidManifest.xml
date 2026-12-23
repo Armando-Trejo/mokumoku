@@ -106,6 +106,17 @@
                 <data android:host="group" />
             </intent-filter>
 
+            <!-- MOKU: sources shared by a friend -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data android:scheme="mokumoku" />
+                <data android:host="sources" />
+            </intent-filter>
+
             <!-- Open backup files -->
             <intent-filter android:label="@string/pref_restore_backup">
                 <action android:name="android.intent.action.VIEW" />

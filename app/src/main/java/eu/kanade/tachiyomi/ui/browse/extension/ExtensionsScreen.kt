@@ -22,13 +22,20 @@ import tachiyomi.presentation.core.i18n.stringResource
 /**
  * An alternative ExtensionsScreen used when want to open [extensionsTab] directly
  */
-class ExtensionsScreen(private val searchSource: String? = null) : Screen() {
+class ExtensionsScreen(
+    private val searchSource: String? = null,
+    // MOKU:
+    private val isOnlyInstalled: Boolean = false,
+) : Screen() {
     @Composable
     override fun Content() {
         val context = LocalContext.current
         val navigator = LocalNavigator.current
 
-        val extensionsScreenModel = rememberScreenModel { ExtensionsScreenModel() }
+        val extensionsScreenModel = rememberScreenModel {
+            // MOKU:
+            ExtensionsScreenModel().also { it.showOnlyInstalled(isOnlyInstalled) }
+        }
         val extensionsState by extensionsScreenModel.state.collectAsState()
         val extensionsTab = extensionsTab(extensionsScreenModel)
 
@@ -44,7 +51,7 @@ class ExtensionsScreen(private val searchSource: String? = null) : Screen() {
                     navigateUp = { navigator?.pop() },
                     titleContent = {
                         // MOKU:
-                        AppBarTitle(androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_other_sources))
+                        AppBarTitle(androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_sources_list))
                     },
                     searchEnabled = searchEnabled,
                     searchQuery = if (searchEnabled) searchQuery else null,

@@ -34,7 +34,7 @@ class Covers(context: Context, private val cloud: Cloud, private val store: Moku
 
     fun load(uid: String?, choice: String) {
         val owner = uid ?: cloud.user.value?.uid ?: return
-        val slot = CoverChoice.slot(choice) ?: return
+        val slot = CoverChoice.place(choice) ?: return
         val place = place(uid, choice)
         val now = System.currentTimeMillis()
         if (place.length() > 0 && uid == null) return

@@ -88,6 +88,7 @@ class TitleIndex(private val lines: () -> BufferedReader) {
         val words = ArrayList<List<IntArray>>(6000)
         val compact = ArrayList<List<String>>(6000)
         val uses = IntArray(tagNames.size)
+        val sounds = HashMap<String, String>()
         reader.forEachLine { line ->
             val parts = line.split('\t')
             if (parts.size < 4) return@forEachLine
@@ -109,7 +110,7 @@ class TitleIndex(private val lines: () -> BufferedReader) {
                 tags = tags,
                 titles = titles,
             )
-            val folded = titles.map { TitleMatch.words(it) }
+            val folded = titles.map { TitleMatch.words(it, sounds) }
             words += folded.map { title -> IntArray(title.size) { vocabulary.getOrPut(title[it]) { vocabulary.size } } }
             compact += folded.map { it.joinToString("") }
         }
@@ -268,11 +269,15 @@ object TitleMatch {
     private val DOUBLED = Regex("(.)\\1+")
 
     /** Words written as they sound: "Tokyo Ghoul" and "tokio gul" give the same. */
-    fun words(title: String): List<String> {
+    fun words(title: String): List<String> = words(title, null)
+
+    /** [known] keeps how each word sounds: in thousands of titles almost all are repeated. */
+    internal fun words(title: String, known: MutableMap<String, String>?): List<String> {
         val words = CanonicalResolver.normalize(title.replace("'", "").replace("’", "").replace('×', ' '))
             .split(' ').filter { it.isNotEmpty() }
         // The "x" of "Spy x Family" is a sign and not a word: others write "SPY×FAMILY" or leave it out.
-        return words.filterIndexed { at, word -> word != "x" || at == 0 || at == words.lastIndex }.map(::fold)
+        return words.filterIndexed { at, word -> word != "x" || at == 0 || at == words.lastIndex }
+            .map { word -> known?.getOrPut(word) { fold(word) } ?: fold(word) }
     }
 
     private fun fold(word: String): String {

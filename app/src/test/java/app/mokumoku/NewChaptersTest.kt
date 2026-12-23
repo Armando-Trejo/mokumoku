@@ -1,6 +1,7 @@
 package app.mokumoku
 
 import app.mokumoku.data.NewChapters
+import app.mokumoku.data.ReadChapter
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
@@ -21,5 +22,15 @@ class NewChaptersTest {
     @Test
     fun `chapters without a number are always announced`() {
         NewChapters.unseen(setOf(1.0, -1.0), chapters(-1.0)).size shouldBe 1
+    }
+
+    @Test
+    fun `follows what has been read for a while and lately`() {
+        fun read(work: Long, vararg days: Long) = days.map { ReadChapter(work, it, 0) }
+        val today = 1000L
+        NewChapters.beingRead(
+            read(1, 990, 991, 992) + read(2, 999, 1000) + read(3, 800, 801, 802) + read(4, 910, 910, 1000),
+            today,
+        ) shouldBe listOf(4L, 1L)
     }
 }

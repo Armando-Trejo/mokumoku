@@ -287,6 +287,9 @@ class MangaScreen(
                 screenModel.fetchAllFromSource(manualFetch = false)
             }
         }
+        LaunchedEffect(successState.hasFailed) {
+            if (successState.hasFailed) Injekt.get<app.mokumoku.data.MokuStore>().chapterLanguagesPending(mangaId)
+        }
         val isLocal = successState.source.isLocalOrStub()
         var isChangingCover by remember { mutableStateOf(false) }
         if (isChangingCover) {

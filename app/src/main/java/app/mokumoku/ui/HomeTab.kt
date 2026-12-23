@@ -1,11 +1,9 @@
 package app.mokumoku.ui
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -64,8 +61,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import app.mokumoku.core.DataUse
-import app.mokumoku.core.MokuMode
-import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FeedPost
 import app.mokumoku.data.MokuStore
@@ -84,11 +79,10 @@ import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
+import app.mokumoku.theme.MokuMark
 import app.mokumoku.theme.MokuMeta
 import app.mokumoku.theme.MokuPill
-import app.mokumoku.theme.MokuRow
-import app.mokumoku.theme.MokuSheet
-import app.mokumoku.theme.Seal
+import app.mokumoku.theme.ReadingProgress
 import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
@@ -97,8 +91,6 @@ import app.mokumoku.theme.appear
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
 import app.mokumoku.theme.halftone
-import app.mokumoku.theme.moku
-import app.mokumoku.theme.ratingLabel
 import app.mokumoku.theme.skeleton
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -108,13 +100,11 @@ import cafe.adriel.voyager.navigator.tab.TabOptions
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
-import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
@@ -149,6 +139,7 @@ data object InicioTab : Tab {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             toTop.receiveAsFlow().collect { list.animateScrollToItem(0) }
         }
+        androidx.compose.runtime.LaunchedEffect(state.reading) { if (model.shouldAskNotices()) askNotices() }
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().grain()) {
@@ -191,6 +182,11 @@ data object InicioTab : Tab {
                                     color = colors.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                    if (state.readingShown.isNotEmpty()) {
+                        item("reading", "reading") {
+                            ReadingRail(state.readingShown, { model.openedNews(it) }, { navigator.push(HistoryScreen()) }, { traced = it })
                         }
                     }
                     if (state.arrivedShown.isNotEmpty()) {
@@ -269,12 +265,15 @@ data object InicioTab : Tab {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "目目",
-                    Modifier.padding(start = 6.dp).weight(1f).semantics { contentDescription = "MokuMoku" },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (overImage) Color.White else colors.onBackground,
-                )
+                // Its own ground over the art, as the buttons have: covers bring their own letters to this corner.
+                Box(
+                    Modifier.height(46.dp).clip(CircleShape)
+                        .background(if (overImage) Color.Black.copy(alpha = .68f) else Color.Transparent)
+                        .padding(horizontal = if (overImage) 16.dp else 6.dp)
+                        .semantics { contentDescription = "MokuMoku" },
+                    Alignment.Center,
+                ) { MokuMark(21.dp, color = if (overImage) Color.White else colors.onBackground) }
+                Spacer(Modifier.weight(1f))
                 val style = if (overImage) IconStyle.OnImage else IconStyle.Outlined
                 val solid = if (overImage) Modifier else Modifier.background(colors.background, CircleShape)
                 LanguageButton(solid, style)
@@ -371,6 +370,70 @@ data object InicioTab : Tab {
         }
     }
 
+    /** What is being read, with the chapter that comes next. */
+    @Composable
+    private fun ReadingRail(works: List<ReadingItem>, onOpened: (Long) -> Unit, onAll: () -> Unit, onMore: (Manga) -> Unit) {
+        val navigator = LocalNavigator.currentOrThrow
+        val context = LocalContext.current
+        Column(Modifier.padding(top = 26.dp)) {
+            SectionTitle(stringResource(R.string.moku_reading_now), seal = "読", action = stringResource(R.string.moku_see_all), onAction = onAll)
+            Spacer(Modifier.height(8.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = MokuGutter), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(works, key = { it.manga.id }) { item ->
+                    val manga = item.manga
+                    MokuCard(
+                        Modifier.width(272.dp),
+                        {
+                            onOpened(manga.id)
+                            if (item.chapterId != null) {
+                                context.read(manga.id, item.chapterId)
+                            } else {
+                                navigator.push(MangaScreen(manga.id, fromSource = true))
+                            }
+                        },
+                        padding = PaddingValues(10.dp),
+                    ) {
+                        Row(Modifier.height(108.dp), Arrangement.spacedBy(12.dp)) {
+                            Cover(manga.asMangaCover(), manga.title, Modifier.width(72.dp), 10.dp) {
+                                navigator.push(MangaScreen(manga.id, fromSource = true))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Text(
+                                        manga.title,
+                                        Modifier.weight(1f).padding(top = 4.dp),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    MokuIconButton(
+                                        MokuIcons.More,
+                                        stringResource(R.string.moku_history_of, manga.title),
+                                        { onMore(manga) },
+                                        size = 40.dp,
+                                    )
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (item.hasNews) Tag(stringResource(R.string.moku_new_chapter), color = colors.onBackground)
+                                Text(
+                                    if (item.chapterId != null) {
+                                        stringResource(R.string.moku_continue_chapter, chapterLabel(item.chapterNumber ?: 0.0))
+                                    } else {
+                                        stringResource(R.string.moku_up_to_date)
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                ReadingProgress(item.progress, Modifier.padding(top = 8.dp, bottom = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Rail(title: String, seal: String, works: List<Manga>, loading: Boolean, onAll: (() -> Unit)? = null) {
         if (works.isEmpty() && !loading) return
@@ -396,7 +459,7 @@ data object InicioTab : Tab {
         if (!social.cloud.isAvailable) return
         Column(Modifier.padding(top = 26.dp)) {
             SectionTitle(
-                stringResource(R.string.moku_community_title),
+                stringResource(R.string.moku_home_community),
                 seal = "友",
                 action = stringResource(R.string.moku_see_all),
                 onAction = { navigator.push(CommunityScreen()) },

@@ -15,6 +15,39 @@ class SourceSetupTest {
     }
 
     @Test
+    fun `the link of an add button brings its address`() {
+        val address = "https://example.org/repo/index.min.json"
+        SourceSetup.addressIn("tachiyomi://add-repo?url=$address") shouldBe address
+        SourceSetup.addressIn("mihon://add-store?url=https%3A%2F%2Fexample.org%2Frepo%2Findex.min.json") shouldBe address
+    }
+
+    @Test
+    fun `only the link of a repository fills itself in`() {
+        SourceSetup.isRepository("tachiyomi://add-repo?url=https://example.org/repo/index.min.json") shouldBe true
+        SourceSetup.isRepository("https://example.org/index.pb") shouldBe true
+        SourceSetup.isRepository("https://example.org/video?v=1") shouldBe false
+        SourceSetup.isRepository("hola") shouldBe false
+    }
+
+    @Test
+    fun `what a friend shares arrives whole`() {
+        val one = "https://example.org/repo/index.min.json"
+        val two = "https://raw.githubusercontent.com/someone/list/main/index.pb"
+        val link = SourceSetup.linkFor(listOf(one, two))!!
+        SourceSetup.isRepository("Toca aquí: $link") shouldBe true
+        SourceSetup.addressesIn("Toca aquí: $link") shouldBe listOf(one, two)
+        SourceSetup.addressesIn("mokumoku://sources?url=" + link.substringAfter('#')) shouldBe listOf(one, two)
+        SourceSetup.addressesIn("$one $two") shouldBe listOf(one, two)
+        SourceSetup.ownersOf(link) shouldBe "example.org, github.com/someone"
+    }
+
+    @Test
+    fun `a private address is never shared`() {
+        SourceSetup.linkFor(emptyList()) shouldBe null
+        SourceSetup.linkFor(listOf("https://example.org/index.pb?token=abc", "https://me:key@example.org/index.pb")) shouldBe null
+    }
+
+    @Test
     fun `what is not a safe address is left out`() {
         SourceSetup.addressIn("hola") shouldBe null
         SourceSetup.addressIn("http://example.org/index.pb") shouldBe null

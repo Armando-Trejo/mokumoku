@@ -1,6 +1,7 @@
 package mihon.domain.source.interactor
 
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.OwnChapters
 import app.mokumoku.source.ChapterLanguages
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.chapter.model.toSChapter
@@ -18,6 +19,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -36,6 +38,7 @@ class UpdateMangaFromRemote(
     private val downloadManager: DownloadManager,
     // MOKU
     private val mokuPreferences: MokuPreferences,
+    private val historyRepository: HistoryRepository,
 ) {
     /**
      * @param manualFetch Default: `false`. If `true`, it will update cover's last modified date & fetchInterval.
@@ -146,8 +149,13 @@ class UpdateMangaFromRemote(
                     } else {
                         ChapterLanguages.Kept(update.chapters)
                     }
-                    // What was read or marked stays, in any language: it belongs to the reader.
-                    val own = chapters.filter { it.read || it.bookmark }.map { it.url }.toSet()
+                    val history = if (kept.hasOthers) {
+                        historyRepository.getHistoryByMangaId(manga.id).associateBy { it.chapterId }
+                    } else {
+                        emptyMap()
+                    }
+                    // What was opened, read or marked stays, in any language: it belongs to the reader.
+                    val own = chapters.filter { OwnChapters.isOwn(it, history[it.id]) }.map { it.url }.toSet()
                     val chosen = kept.chapters.toSet()
                     val wanted = if (kept.hasOthers) {
                         update.chapters.filter { it in chosen || it.url in own }

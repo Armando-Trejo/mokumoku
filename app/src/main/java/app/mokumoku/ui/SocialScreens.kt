@@ -82,7 +82,6 @@ import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.MokuSwitch
 import app.mokumoku.theme.MokuTextField
-import app.mokumoku.theme.Seal
 import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
@@ -282,7 +281,7 @@ class FriendScreen(private val uid: String) : Screen() {
             LazyColumn(Modifier.fillMaxSize().grain(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
                 item {
                     Box {
-                        ProfileHeader(person.profile, name, person.profile.bannerUrl, rememberAvatar(uid, person.profile.avatarAt)) {}
+                        ProfileHeader(person.profile, name, rememberBanner(uid, person.profile), rememberAvatar(uid, person.profile.avatarAt)) {}
                         MokuIconButton(
                             MokuIcons.Back,
                             stringResource(R.string.moku_back),

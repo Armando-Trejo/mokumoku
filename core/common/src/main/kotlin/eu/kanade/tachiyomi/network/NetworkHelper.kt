@@ -39,6 +39,9 @@ import kotlin.random.Random
     ): OkHttpClient.Builder = run {
         val builder = OkHttpClient.Builder()
             .cookieJar(cookieJar)
+            // MOKU -->
+            .withModernTls()
+            // MOKU <--
             // KMK -->
             .connectTimeout(connectTimeout, TimeUnit.SECONDS)
             .readTimeout(readTimeout, TimeUnit.SECONDS)

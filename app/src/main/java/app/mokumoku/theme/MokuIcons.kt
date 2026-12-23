@@ -62,6 +62,9 @@ object MokuIcons {
     val Comment by lazy { icon("Comment", "M6 5h12a2 2 0 0 1 2 2v7.500a2 2 0 0 1-2 2h-6L7.500 20v-3.500H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z") }
     val Crop by lazy { icon("Crop", "M7.500 3.500v11a2 2 0 0 0 2 2h11 M3.500 7.500h11a2 2 0 0 1 2 2v11") }
     val Pages by lazy { icon("Pages", "M12 6.500v12.500 M12 6.500C10 5 7 4.700 3.500 5v12.500c3.500-.3 6.500 0 8.500 1.500 M12 6.500c2-1.500 5-1.800 8.500-1.500v12.500c-3.500-.3-6.500 0-8.500 1.500") }
+    val PagesLeft by lazy { icon("PagesLeft", "M13 4.500h6.500v15H13z M9.500 12h-6 M6.300 9.200L3.500 12l2.800 2.800") }
+    val PagesRight by lazy { icon("PagesRight", "M4.500 4.500H11v15H4.500z M14.500 12h6 M17.700 9.200l2.800 2.800-2.800 2.800") }
+    val PagesDown by lazy { icon("PagesDown", "M5.500 3.500h13v9h-13z M12 15.500v5 M9.200 17.700L12 20.500l2.800-2.800") }
     val Strip by lazy { icon("Strip", "M5.500 2.500v5.500h13v-5.500 M5.500 21.500v-10h13v10 M9 15.500l3 3 3-3") }
     val Swap by lazy { icon("Swap", "M4.500 8.500h14 M15 5l3.500 3.500L15 12 M19.500 15.500h-14 M9 12l-3.500 3.500L9 19") }
     val Settings by lazy { icon("Settings", "M4 7.500h9 M17 7.500h3 M15 5.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M4 16.500h3 M11 16.500h9 M9 14.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4z") }
@@ -84,5 +87,4 @@ object MokuIcons {
     val Copy by lazy { icon("Copy", "M9.500 8.500h8A1.500 1.500 0 0 1 19 10v8.500a1.500 1.500 0 0 1-1.500 1.500h-8A1.500 1.500 0 0 1 8 18.500V10a1.500 1.500 0 0 1 1.500-1.500z M5 15.500V5.500A1.500 1.500 0 0 1 6.500 4H15") }
     val Flame by lazy { icon("Flame", "M12 3.500c.5 3.500 5.500 5.500 5.500 10.500a5.500 5.500 0 0 1-11 0c0-2 1-3.500 2.200-4.500.3 1.500 1 2.200 1.800 2.500-.3-3.500.3-6.500 1.500-8.500z") }
     val Reader by lazy { icon("Reader", "M6.500 4h11A1.500 1.500 0 0 1 19 5.500v13a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 18.500v-13A1.500 1.500 0 0 1 6.500 4z M5 10h14 M11 10v10") }
-    val Mark by lazy { icon("Mark", "M4 5.500h6v13H4z M4 9.800h6 M4 14.200h6 M14 5.500h6v13h-6z M14 9.800h6 M14 14.200h6") }
 }

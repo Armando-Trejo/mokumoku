@@ -522,7 +522,7 @@
     <string name="theme_tealturquoise">Azul marino y turquesa</string>
     <string name="pref_category_appearance">Apariencia</string>
     <string name="confirm_lock_change">Identifícate para confirmar el cambio</string>
-    <string name="label_default">Original</string>
+    <string name="label_default">Predeterminado</string>
     <string name="pref_remove_exclude_categories">Categorías excluidas</string>
     <string name="help_translate">Ayudar a traducir</string>
     <string name="action_sort_count">Por número total de elementos</string>

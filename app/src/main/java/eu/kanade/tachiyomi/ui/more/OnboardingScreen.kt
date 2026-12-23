@@ -29,6 +29,14 @@ class OnboardingScreen : Screen() {
         WelcomeContent(isFirstTime = true) {
             basePreferences.shownOnboardingFlow.set(true)
             navigator.pop()
+            // MOKU: the link that opened the app
+            next?.let(navigator::push)
+            next = null
         }
+    }
+
+    // MOKU
+    companion object {
+        var next: cafe.adriel.voyager.core.screen.Screen? = null
     }
 }

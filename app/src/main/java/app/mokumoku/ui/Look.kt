@@ -44,6 +44,7 @@ import app.mokumoku.core.Halftone
 import app.mokumoku.core.MokuAccent
 import app.mokumoku.core.MokuMode
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.theme.MokuEye
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuLook
@@ -172,7 +173,7 @@ private fun ModeTile(mode: MokuMode, selected: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = label },
     ) {
         Column(Modifier.fillMaxSize().padding(12.dp)) {
-            Text("目", style = MaterialTheme.typography.headlineSmall, color = colors.onBackground)
+            MokuEye(22.dp)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(34.dp, 8.dp).clip(CircleShape).background(colors.primary))
             Spacer(Modifier.height(8.dp))

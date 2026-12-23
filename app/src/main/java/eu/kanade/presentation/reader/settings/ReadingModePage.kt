@@ -124,7 +124,7 @@ private fun PagerViewerSettings(screenModel: ReaderSettingsScreenModel) {
     // KMK <--
 
     CheckboxItem(
-        label = stringResource(MR.strings.pref_crop_borders),
+        label = androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_crop_borders),
         pref = screenModel.preferences.cropBorders,
     )
 
@@ -263,7 +263,7 @@ private fun WebtoonViewerSettings(
     // KMK <--
 
     CheckboxItem(
-        label = stringResource(MR.strings.pref_crop_borders),
+        label = androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_crop_borders),
         pref = screenModel.preferences.cropBordersWebtoon,
     )
 
@@ -327,7 +327,7 @@ private fun WebtoonWithGapsViewerSettings(screenModel: ReaderSettingsScreenModel
     HeadingItem(MR.strings.vertical_plus_viewer)
 
     CheckboxItem(
-        label = stringResource(MR.strings.pref_crop_borders),
+        label = androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_crop_borders),
         pref = screenModel.preferences.cropBordersContinuousVertical,
     )
 }

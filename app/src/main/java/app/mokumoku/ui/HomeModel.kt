@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
+import app.mokumoku.data.ChapterNotices
 import app.mokumoku.data.Discovery
 import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FamousWorks.Shelf
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -44,6 +47,20 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+/** A work of the shelf of what is being read. */
+@Immutable
+data class ReadingItem(
+    val manga: Manga,
+    /** The next chapter, null when there is nothing left to read for now. */
+    val chapterId: Long?,
+    val chapterNumber: Double?,
+    val finished: Int,
+    val total: Int,
+    val hasNews: Boolean,
+) {
+    val progress get() = if (total == 0) 0f else finished.toFloat() / total
+}
 
 @Immutable
 data class HeroItem(
@@ -61,7 +78,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     data class State(
         val isLoading: Boolean = true,
         val isOffline: Boolean = false,
-        val continuing: List<HeroItem> = emptyList(),
+        /** What was read lately, the last one first. */
+        val reading: List<ReadingItem> = emptyList(),
         val popular: List<Manga> = emptyList(),
         val latest: List<Manga> = emptyList(),
         val rising: List<Manga> = emptyList(),
@@ -85,13 +103,15 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         private fun isWanted(work: Manga) = kind == null || kind in kinds[work.id].orEmpty()
 
         /** The lists that do not depend on [kind]. */
-        internal val personal get() = continuing.map { it.manga } + arrived + because?.second.orEmpty() + free
+        internal val personal get() = reading.map { it.manga } + arrived + because?.second.orEmpty() + free
 
         // Worked out once for each state: the page reads them many times while it moves.
         private val front = famous[Shelf.TRENDING].orEmpty().takeIf { hasSources && it.isNotEmpty() } ?: popular
-        private val started = continuing.filter { isWanted(it.manga) }
+        val readingShown = reading.filter { isWanted(it.manga) }
+        private val started = readingShown.filter { it.chapterId != null }.take(1)
+            .map { HeroItem(it.manga, it.chapterId, it.chapterNumber) }
 
-        /** What was left half read first, then what everyone is reading. */
+        /** The last thing left half read, then what everyone is reading. */
         val hero: List<HeroItem> =
             (started + front.filter { work -> started.none { it.manga.id == work.id } }.map { HeroItem(it) }).take(HERO_SIZE)
         val isEmpty = hero.isEmpty() && latest.isEmpty()
@@ -111,6 +131,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     private val opener: WorkOpener = Injekt.get()
     private val getManga: GetManga = Injekt.get()
     private val getNextChapters: GetNextChapters = Injekt.get()
+    private val getChapters: GetChaptersByMangaId = Injekt.get()
+    private val newChapters: NewChapters = Injekt.get()
     private val updateManga: UpdateManga = Injekt.get()
     private val social: SocialRepository = Injekt.get()
     private val discovery: Discovery = Injekt.get()
@@ -125,17 +147,18 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     init {
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             Injekt.get<GetHistory>().subscribe("", null, null, null)
-                .map { history -> history.distinctBy { it.mangaId }.take(8).map { Triple(it.mangaId, it.chapterId, it.readAt) } }
+                .map { history -> history.distinctBy { it.mangaId }.take(MAX_READING).map { Triple(it.mangaId, it.chapterId, it.readAt) } }
                 .distinctUntilChanged()
-                .collectLatest { recent ->
-                    val items = mutableListOf<HeroItem>()
-                    for ((mangaId, chapterId) in recent) {
-                        if (items.size == MAX_CONTINUING) break
-                        val next = getNextChapters.await(mangaId, chapterId, onlyUnread = true).firstOrNull() ?: continue
-                        val manga = getManga.await(mangaId) ?: continue
-                        items += HeroItem(manga, next.id, next.chapterNumber)
+                .combine(newChapters.worksFlow.distinctUntilChanged()) { recent, news -> recent to news }
+                .collectLatest { (recent, news) ->
+                    val items = recent.mapNotNull { (mangaId, chapterId) ->
+                        val manga = getManga.await(mangaId) ?: return@mapNotNull null
+                        val next = getNextChapters.await(mangaId, chapterId, onlyUnread = true).firstOrNull()
+                        // The same chapter may be there in several versions.
+                        val numbers = getChapters.await(mangaId).groupBy { it.chapterNumber }.values
+                        ReadingItem(manga, next?.id, next?.chapterNumber, numbers.count { all -> all.any { it.read } }, numbers.size, mangaId in news)
                     }
-                    mutableState.update { it.copy(continuing = items) }
+                    mutableState.update { it.copy(reading = items) }
                     val last = recent.firstOrNull()?.let { getManga.await(it.first) }
                     // It names the last work: once that one leaves the history, nothing here may still say it.
                     if (state.value.because?.first != last?.title) mutableState.update { it.copy(because = null) }
@@ -149,8 +172,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
                 .collectLatest { ids -> mutableState.update { it.copy(saved = ids) } }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            Injekt.get<NewChapters>().worksFlow.distinctUntilChanged().collectLatest { ids ->
-                val works = ids.mapNotNull { getManga.await(it) }.filter { it.favorite }
+            newChapters.worksFlow.distinctUntilChanged().collectLatest { ids ->
+                val works = ids.mapNotNull { getManga.await(it) }
                 mutableState.update { it.copy(arrived = works) }
             }
         }
@@ -300,6 +323,16 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         null
     }
 
+    /** Whether it is time to ask for the permission to announce chapters. It is only asked once from here. */
+    fun shouldAskNotices(): Boolean {
+        val isReading = state.value.reading.any { it.finished >= NewChapters.MIN_CHAPTERS }
+        if (!isReading || newChapters.notices == ChapterNotices.OFF || preferences.askedNotices.get()) return false
+        preferences.askedNotices.set(true)
+        return true
+    }
+
+    fun openedNews(mangaId: Long) = newChapters.forget(mangaId)
+
     fun toggleSaved(mangaId: Long) {
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             updateManga.awaitUpdateFavorite(mangaId, mangaId !in state.value.saved)
@@ -314,7 +347,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
 
         private const val HERO_SIZE = 5
         private const val RAIL_SIZE = 12
-        private const val MAX_CONTINUING = 3
+        private const val MAX_READING = 12
         private const val MIN_SIMILAR = 3
         const val WIFI_AGE = 30 * SocialRepository.MINUTE
         const val MOBILE_AGE = 180 * SocialRepository.MINUTE

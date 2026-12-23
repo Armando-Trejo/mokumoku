@@ -67,7 +67,10 @@ class EditionFinder(
     }
 
     @Immutable
-    data class Progress(val asked: Int, val total: Int)
+    data class Progress(val asked: Int, val total: Int, val answered: Int = 0) {
+        /** So few sources answered that nothing can be said of what they have: usually there is no connection. */
+        val isUnheard get() = total > 0 && answered * 4 < total
+    }
 
     @Volatile private var lastAnswer = 0L
     private val answers = LruCache<String, List<Edition>>(600)
@@ -255,6 +258,7 @@ class EditionFinder(
         val places = places().filter { it.source.id != manga.source && it.source.id != FreeComics.ID }
         val found = mutableListOf<Edition>()
         val asked = AtomicInteger()
+        val answered = AtomicInteger()
         val total = places.size
         onProgress(Progress(0, total))
         coroutineScope {
@@ -263,10 +267,12 @@ class EditionFinder(
             val jobs = places.map { place ->
                 launch {
                     permits.withPermit {
-                        val same = ask(place, queries) { it.any(::isSame) }.filter(::isSame).take(2)
+                        var isSilent = false
+                        val same = ask(place, queries, onSilence = { isSilent = true }) { it.any(::isSame) }.filter(::isSame).take(2)
+                        if (!isSilent) answered.incrementAndGet()
                         synchronized(found) { found += same }
                         if (place.language != Edition.ENGLISH) own.addAndGet(same.size)
-                        onProgress(Progress(asked.incrementAndGet(), total))
+                        onProgress(Progress(asked.incrementAndGet(), total, answered.get()))
                     }
                 }
             }
@@ -298,6 +304,7 @@ class EditionFinder(
             jobs.joinAll()
             clock.cancel()
         }
+        onProgress(Progress(total, total, answered.get()))
         val (own, english) = found.distinctBy { it.key }.sortedWith(Editions.ORDER).partition { !it.isEnglishOnly }
         val counted = probe(own.take(MAX_PROBED)).toMutableList()
         if (counted.none { it.coverage?.isWhole == true }) counted += probe(own.drop(MAX_PROBED).take(MAX_PROBED))
@@ -305,6 +312,8 @@ class EditionFinder(
         val best = Editions.best(counted)
         counted.filter { (it.coverage?.count ?: 0) > 0 }
             .sortedWith(compareByDescending<Edition> { it.key == best?.key }.thenBy { it.isEnglishOnly }.thenByDescending { it.coverage?.value })
+            // The same source sometimes has the work twice.
+            .distinctBy { Triple(it.sourceName, it.language, it.coverage) }
     }
 
     /** A clearly better edition than [numbers], the chapters that are open now. Null when there is none. */
@@ -312,7 +321,11 @@ class EditionFinder(
         if (preferences.wasLookedFor(manga.id, signature())) return null
         val isOther = isInOtherLanguage(manga)
         val current = if (isOther || isOnlyInEnglish(manga)) Coverage.NONE else Coverage.of(numbers)
-        val better = editions(manga, onProgress)
+        var isUnheard = false
+        val better = editions(manga) {
+            isUnheard = it.isUnheard
+            onProgress(it)
+        }
             .filterNot { isOther && it.isForeign }
             .filter { Editions.isMuchBetter(if (it.isEnglishOnly) Coverage.of(numbers) else current, it.coverage ?: Coverage.NONE) }
         // Some sites keep the list of chapters and lost the pages.
@@ -321,7 +334,7 @@ class EditionFinder(
             val chapter = openings.get(edition.key)
             (source == null || chapter == null || opens(source, chapter)).also { if (!it) markUnreadable(edition.manga) }
         }
-        if (best == null && better.isEmpty()) preferences.rememberLookedFor(manga.id, signature())
+        if (best == null && better.isEmpty() && !isUnheard) preferences.rememberLookedFor(manga.id, signature())
         return best
     }
 

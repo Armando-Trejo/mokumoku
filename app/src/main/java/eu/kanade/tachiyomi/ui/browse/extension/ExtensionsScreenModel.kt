@@ -269,6 +269,10 @@ class ExtensionsScreenModel(
     }
     // KMK <--
 
+    // MOKU -->
+    fun showOnlyInstalled(isOnly: Boolean) = mutableState.update { it.copy(isOnlyInstalled = isOnly) }
+    // MOKU <--
+
     @Immutable
     data class State(
         val isLoading: Boolean = true,
@@ -280,8 +284,18 @@ class ExtensionsScreenModel(
         // KMK -->
         val nsfwOnly: Boolean = false,
         // KMK <--
+        // MOKU:
+        val isOnlyInstalled: Boolean = false,
     ) {
         val isEmpty = items.isEmpty()
+
+        // MOKU -->
+        private val installed = items.filterKeys {
+            it is ExtensionUiModel.Header.Resource && it.textRes in setOf(MR.strings.ext_updates_pending, MR.strings.ext_installed)
+        }
+        val installedCount = installed.values.sumOf { it.size }
+        val shownItems = if (isOnlyInstalled) installed else items
+        // MOKU <--
     }
 }
 

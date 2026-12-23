@@ -250,6 +250,29 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         )
     }
 
+    // MOKU -->
+
+    /** What is being read without having been saved. */
+    private suspend fun followedManga(saved: List<LibraryManga>): List<LibraryManga> =
+        Injekt.get<NewChapters>().followed(saved.mapTo(HashSet()) { it.manga.title }).map { manga ->
+            val chapters = chapterRepository.getChapterByMangaId(manga.id)
+            LibraryManga(
+                manga = manga,
+                categories = emptyList(),
+                totalChapters = chapters.size.toLong(),
+                readCount = chapters.count { it.read }.toLong(),
+                bookmarkCount = 0,
+                bookmarkReadCount = 0,
+                chapterFlags = manga.chapterFlags,
+                latestUpload = chapters.maxOfOrNull { it.dateUpload } ?: 0,
+                chapterFetchedAt = chapters.maxOfOrNull { it.dateFetch } ?: 0,
+                lastRead = 0,
+            )
+        }.also { all -> followed = all.mapTo(HashSet()) { it.manga.id } }
+
+    private var followed: Set<Long> = emptySet()
+    // MOKU <--
+
     /**
      * Adds list of manga to be updated.
      *
@@ -298,7 +321,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 val included = includedCategories.isEmpty() || it.categories.intersect(includedCategories).isNotEmpty()
                 val excluded = it.categories.intersect(excludedCategories).isNotEmpty()
                 included && !excluded
-            }
+            } + followedManga(libraryManga) // MOKU
             // SY -->
         } else {
             when (group) {
@@ -470,7 +493,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                 ensureActive()
 
                                 // Don't continue to update if manga is not in library
-                                if (getManga.await(manga.id)?.favorite != true) {
+                                if (manga.id !in followed && getManga.await(manga.id)?.favorite != true) { // MOKU
                                     return@forEach
                                 }
 
@@ -487,7 +510,14 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                         val newChapters = updateManga(manga, fetchWindow)
                                             .sortedByDescending { it.sourceOrder }
 
-                                        if (newChapters.isNotEmpty()) {
+                                        // MOKU -->
+                                        val unseen = NewChapters.unseen(known, newChapters)
+                                        if (unseen.isNotEmpty() && !Injekt.get<NewChapters>().isMuted(manga.id)) {
+                                            newUpdates.add(manga to unseen.toTypedArray())
+                                        }
+                                        // MOKU <--
+
+                                        if (newChapters.isNotEmpty() && manga.id !in followed) {
                                             val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
 
                                             if (chaptersToDownload.isNotEmpty()) {
@@ -496,15 +526,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                             }
 
                                             libraryPreferences.newUpdatesCount.getAndSet { it + newChapters.size }
-
-                                            // Convert to the manga that contains new chapters
-                                            // MOKU -->
-                                            val unseen = NewChapters.unseen(known, newChapters)
-                                            if (unseen.isNotEmpty()) newUpdates.add(manga to unseen.toTypedArray())
-                                            // MOKU <--
                                         }
                                         clearErrorFromDB(mangaId = manga.id)
                                     } catch (e: Throwable) {
+                                        // MOKU -->
+                                        if (e is CancellationException) throw e
+                                        if (manga.id in followed) return@withUpdateNotification
+                                        // MOKU <--
                                         val errorMessage = when (e) {
                                             is NoChaptersException ->
                                                 context.stringResource(MR.strings.no_chapters_error)
@@ -584,7 +612,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         )
             .getOrThrow()
 
-        return if (update.manga.favorite) update.newChapters else emptyList()
+        return if (update.manga.favorite || manga.id in followed) update.newChapters else emptyList()
     }
 
     // SY -->

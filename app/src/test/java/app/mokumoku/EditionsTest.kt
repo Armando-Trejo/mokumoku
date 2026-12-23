@@ -7,6 +7,7 @@ import app.mokumoku.data.Edition
 import app.mokumoku.data.Editions
 import app.mokumoku.data.FoundWork
 import app.mokumoku.data.TitleIndex
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.MokuMemo
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
@@ -51,6 +52,25 @@ class EditionsTest {
         }
 
     private fun List<FoundWork>.titles() = map { it.editions.first().manga.ogTitle }
+
+    @Test
+    fun `without answers nothing is said of the other sources`() {
+        EditionFinder.Progress(60, 60, 0).isUnheard shouldBe true
+        EditionFinder.Progress(60, 60, 40).isUnheard shouldBe false
+        EditionFinder.Progress(1, 1, 1).isUnheard shouldBe false
+        EditionFinder.Progress(0, 0).isUnheard shouldBe false
+    }
+
+    @Test
+    fun `says how many chapters are missing`() {
+        fun missing(vararg numbers: Int) = Coverage.of(numbers.map { it.toFloat() }).missing
+        missing(*(1..40).toList().toIntArray()) shouldBe 0
+        missing(*(0..40).toList().toIntArray()) shouldBe 0
+        missing(*(12..40).toList().toIntArray()) shouldBe 11
+        missing(1, 2, 3, 100) shouldBe 96
+        missing(0, 1, 2, 100) shouldBe 97
+        missing() shouldBe 0
+    }
 
     @ParameterizedTest
     @CsvSource(

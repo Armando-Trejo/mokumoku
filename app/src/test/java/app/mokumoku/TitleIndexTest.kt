@@ -1,5 +1,6 @@
 package app.mokumoku
 
+import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.TitleMatch
 import io.kotest.matchers.comparables.shouldBeGreaterThan
@@ -49,6 +50,16 @@ class TitleIndexTest {
     }
 
     /** What everybody looks for. Berserk was missing once because MangaDex files it under works for adults. */
+    @Test
+    fun `the short way of writing a title gives the same as the long one`() {
+        val signs = Regex("[^\\p{L}\\p{N}]+")
+        File("src/main/assets/moku_titles.txt").useLines { lines ->
+            lines.drop(1).flatMap { it.split('\t').getOrNull(3).orEmpty().split('|') }.filter { title -> title.all { it < '\u0080' } }.forEach {
+                CanonicalResolver.normalize(it) shouldBe it.lowercase().replace(signs, " ").trim()
+            }
+        }
+    }
+
     @Test
     fun `the famous ones are there`() = runBlocking<Unit> {
         val missing = FAMOUS.split(';').filter { name ->

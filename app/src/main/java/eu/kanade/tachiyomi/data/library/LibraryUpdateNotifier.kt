@@ -339,11 +339,8 @@ class LibraryUpdateNotifier(
             1 -> {
                 val remaining = chapters.size - displayableChapterNumbers.size
                 if (remaining == 0) {
-                    // "Chapter 2.5"
-                    context.stringResource(
-                        MR.strings.notification_chapters_single,
-                        displayableChapterNumbers.first(),
-                    )
+                    // MOKU: says that it is new, not only its number
+                    context.getString(R.string.moku_notice_one, displayableChapterNumbers.first())
                 } else {
                     // "Chapter 2.5 and 10 more"
                     context.stringResource(
@@ -369,11 +366,8 @@ class LibraryUpdateNotifier(
                         remaining,
                     )
                 } else {
-                    // "Chapters 1, 2.5, 3"
-                    context.stringResource(
-                        MR.strings.notification_chapters_multiple,
-                        displayableChapterNumbers.joinToString(", "),
-                    )
+                    // MOKU
+                    context.getString(R.string.moku_notice_several, displayableChapterNumbers.joinToString(", "))
                 }
             }
         }

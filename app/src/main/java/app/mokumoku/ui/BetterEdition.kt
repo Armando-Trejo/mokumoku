@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -66,6 +68,12 @@ class BetterEdition {
 
     /** The other sources were already asked, and this is the one that stays. */
     var hasLooked by mutableStateOf(false)
+
+    /** There were other sources to ask. */
+    var hasOthers by mutableStateOf(false)
+
+    /** They did not answer, so nothing is known of what they have. */
+    var isUnheard by mutableStateOf(false)
 
     /** "Read" was touched while the beginning of the story was still being looked for. */
     var willRead by mutableStateOf(false)
@@ -96,9 +104,13 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
         if (state.isRefreshingData || better.found != null || better.isMoving) return@LaunchedEffect
         try {
             val numbers = state.chapters.map { it.chapter.chapterNumber.toFloat() }
+            better.hasOthers = withContext(Dispatchers.IO) { finder.hasOthers() }
             val edition = withContext(Dispatchers.IO) {
-                if (!finder.isPoor(manga, numbers) || !finder.hasOthers()) return@withContext null
-                finder.better(manga, numbers) { better.progress = it }
+                if (!better.hasOthers || !finder.isPoor(manga, numbers)) return@withContext null
+                finder.better(manga, numbers) {
+                    better.progress = it
+                    better.isUnheard = it.isUnheard
+                }
             }
             if (edition == null) {
                 better.hasLooked = true
@@ -179,7 +191,7 @@ fun BetterEditionCard(better: BetterEdition, manga: Manga, hasStarted: Boolean, 
                 Spinner(modifier = Modifier.size(22.dp))
                 Text(
                     if (progress != null && progress.asked < progress.total) {
-                        stringResource(R.string.moku_better_looking, progress.asked, progress.total)
+                        stringResource(R.string.moku_better_looking)
                     } else {
                         stringResource(R.string.moku_better_choosing)
                     },
@@ -188,7 +200,11 @@ fun BetterEditionCard(better: BetterEdition, manga: Manga, hasStarted: Boolean, 
                 )
             }
             else -> Text(
-                stringResource(R.string.moku_better_arrived, better.cameFrom.orEmpty()),
+                stringResource(
+                    R.string.moku_better_arrived,
+                    remember(manga.source) { Injekt.get<SourceManager>().getOrStub(manga.source).name },
+                    better.cameFrom.orEmpty(),
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -240,9 +256,13 @@ fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val better = remember { BetterEdition() }
     var editions by remember { mutableStateOf<List<Edition>?>(null) }
-    LaunchedEffect(manga.id) {
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(manga.id, attempt) {
         editions = try {
-            finder.editions(manga) { better.progress = it }
+            finder.editions(manga) {
+                better.progress = it
+                better.isUnheard = it.isUnheard
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -274,6 +294,7 @@ fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
                 stringResource(
                     when {
                         better.hasFailed -> R.string.moku_better_failed
+                        list.isEmpty() && better.isUnheard -> R.string.moku_editions_unheard
                         list.isEmpty() -> R.string.moku_editions_none
                         else -> R.string.moku_editions_text
                     },
@@ -293,6 +314,34 @@ fun EditionsSheet(manga: Manga, hasStarted: Boolean, onDismiss: () -> Unit) {
                             navigator.replace(MangaScreen(it, true))
                         }
                     },
+                )
+            }
+            val onAdd = {
+                onDismiss()
+                navigator.push(SourcesScreen())
+            }
+            if (list.isEmpty() && better.isUnheard) {
+                MokuPill(
+                    stringResource(R.string.moku_try_again),
+                    {
+                        editions = null
+                        attempt++
+                    },
+                    Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
+                )
+            } else if (list.isEmpty()) {
+                MokuPill(
+                    stringResource(R.string.moku_add_source),
+                    onAdd,
+                    Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
+                    icon = MokuIcons.Plus,
+                )
+            } else {
+                MokuRow(
+                    stringResource(R.string.moku_add_source),
+                    icon = MokuIcons.Plus,
+                    summary = stringResource(R.string.moku_editions_add),
+                    onClick = onAdd,
                 )
             }
         }

@@ -1,33 +1,94 @@
-# MokuMoku 目目
+<p align="center">
+  <a href="https://armando-trejo.github.io/mokumoku/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/banner-oscuro.webp">
+      <img src="docs/assets/readme/banner-claro.webp" alt="MokuMoku: lector de manga y diario de lectura para Android" width="100%">
+    </picture>
+  </a>
+</p>
 
-Lector de manga y diario de lectura para Android. Tinta sobre papel shoji.
+<p align="center">
+  <a href="https://github.com/Armando-Trejo/mokumoku/releases/latest"><img src="https://img.shields.io/github/v/release/Armando-Trejo/mokumoku?style=flat-square&labelColor=0a0a0a&color=555555&label=versi%C3%B3n" alt="Última versión"></a>
+  <a href="https://github.com/Armando-Trejo/mokumoku/releases"><img src="https://img.shields.io/github/downloads/Armando-Trejo/mokumoku/total?style=flat-square&labelColor=0a0a0a&color=555555&label=descargas" alt="Descargas"></a>
+  <a href="#instalar"><img src="https://img.shields.io/badge/Android-8%20o%20posterior-555555?style=flat-square&labelColor=0a0a0a" alt="Android 8 o posterior"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-Apache%202.0-555555?style=flat-square&labelColor=0a0a0a" alt="Licencia Apache 2.0"></a>
+</p>
 
-**[Conoce la app y descárgala](https://armando-trejo.github.io/mokumoku/)**
+<h3 align="center">
+  <a href="https://github.com/Armando-Trejo/mokumoku/releases/latest">Descargar la app</a> &nbsp;·&nbsp;
+  <a href="https://armando-trejo.github.io/mokumoku/">Ver la página</a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md">Qué hay de nuevo</a>
+</h3>
 
-- **Lee desde el primer minuto.** El catálogo de MangaDex y cómics con licencia libre vienen integrados: instalas, eliges idioma y lees. No hay que configurar nada ni crear cuenta.
-- **Lleva tu diario.** Fecha, estrellas, relecturas y una nota corta por cada obra.
-- **Guarda viñetas.** Recorta un panel mientras lees y ponlo en tu perfil, en una reseña o como tu foto.
-- **Comenta sin spoilers.** Los comentarios de un capítulo se abren cuando lo terminas.
-- **Lee en grupo.** Invita con un enlace, avancen juntos y comenten cada capítulo al terminarlo.
-- **Mira tu año en manga.** Capítulos, horas, racha y retos, con una imagen para compartir.
-- **Encuentra aunque escribas mal.** Lo más leído sale primero, con palabras sencillas, errores de dedo, género, formato o autor. Solo aparecen obras con capítulos para leer.
-- **A tu gusto.** Fondos claros y oscuros, colores de acento y tramas de manga.
-- **Cuida tus datos.** Decide qué se descarga con Wi‑Fi y qué con datos móviles.
+<p align="center">Busca un manga, léelo en tu idioma y lleva el registro de lo que lees.<br>Gratis, sin anuncios y de código abierto.</p>
+
+## Qué puedes hacer
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/leer.webp" alt="Empieza a leer enseguida" width="230">
+      <h4>Empieza a leer enseguida</h4>
+      MangaDex y cómics con licencia libre ya vienen incluidos. No hay que configurar nada ni crear una cuenta.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/vineta.webp" alt="Guarda viñetas" width="230">
+      <h4>Guarda viñetas</h4>
+      Recorta una viñeta mientras lees y ponla en tu perfil, en una reseña o como tu foto.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/diario.webp" alt="Lleva tu diario" width="230">
+      <h4>Lleva tu diario</h4>
+      Anota la fecha, tus estrellas, si es relectura y lo que te pareció.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/grupo.webp" alt="Lee en grupo" width="230">
+      <h4>Lee en grupo</h4>
+      Invita con un enlace. Los comentarios de cada capítulo se abren cuando lo terminas, sin spoilers.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/anual.webp" alt="Mira tu año en manga" width="230">
+      <h4>Mira tu año en manga</h4>
+      Capítulos, horas y días que leíste, en una imagen lista para compartir.
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/assets/readme/tema-papel.webp" alt="Elige los colores" width="230">
+      <h4>Elige los colores</h4>
+      Fondos claros y oscuros, colores de acento y tramas de manga.
+    </td>
+  </tr>
+</table>
+
+También:
+
+- **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo.
+- **Encuentra aunque escribas mal.** Busca por título, autor, género o formato, con errores de dedo. Solo salen obras con capítulos para leer.
+- **Lee sin internet.** Descarga capítulos y decide qué se baja con Wi‑Fi y qué con datos móviles.
+- **Decide qué compartes.** Tu biblioteca y tu historial se guardan en tu teléfono. Tú eliges qué se ve en tu perfil.
 
 ## Instalar
 
-Descarga `MokuMoku-….apk` desde [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y ábrelo en tu teléfono (Android 8 o posterior). El archivo sin nombre de procesador sirve en todos; los demás pesan menos. Cuando hay una versión nueva, la app te avisa, la descarga y la instala desde ahí mismo.
+1. En tu teléfono, abre [la última versión](https://github.com/Armando-Trejo/mokumoku/releases/latest) y descarga el archivo `MokuMoku-….apk`.
+2. Ábrelo. Si Android te lo pide, permite instalar apps desde tu navegador. Si Play Protect pregunta, elige «Más detalles» y luego «Instalar de todas formas».
+3. Elige tu idioma y empieza a leer.
 
-### Agregar más fuentes
+Si hay varios archivos, elige el de nombre más corto: sirve en todos los teléfonos con Android 8 o posterior. Cuando hay una versión nueva, la app te avisa, la descarga y la instala.
 
-No hace falta: MangaDex y los cómics libres ya vienen listos. Si usas un repositorio de fuentes compatible con Mihon:
+## ¿Te falta un manga?
 
-1. **Con su botón.** Si la página del repositorio tiene un enlace de «agregar», tócalo en tu teléfono y elige MokuMoku.
-2. **Con su dirección.** Cópiala y, en la bienvenida o en Ajustes → Otras fuentes, toca «Pegar la dirección».
+Ya puedes leer sin hacer nada más. Para tener más títulos, agrega **fuentes**: los sitios de donde la app los toma.
 
-Después toca «Activar todas». MokuMoku instala lo que ese repositorio tenga en tu idioma, sin pedirte permiso por cada fuente, y omite las de adultos.
+1. **Pídelas a un amigo.** En Ajustes → Agregar fuentes, la app escribe el mensaje por ti.
+2. **Toca su enlace.** Se abre MokuMoku con todo puesto.
+3. **Actívalas** con un botón.
 
-Los repositorios son de terceros. MokuMoku no incluye ni recomienda ninguno: agrega solo los que conozcas y que tengan permiso para publicar lo que ofrecen.
+¿Ya tienes fuentes? Ahí mismo está «Compartir mis fuentes». Se activan todas las de tu idioma, menos las de adultos.
+
+> **Importante:** las fuentes las hacen otras personas. MokuMoku solo incluye MangaDex y cómics libres, y no recomienda otras: agrega las que conozcas y que tengan permiso para publicar lo que ofrecen.
 
 [Aviso de privacidad](PRIVACIDAD.md) · [Reglas de la comunidad](REGLAS.md) · [Cambios](CHANGELOG.md) · [Colaborar](CONTRIBUTING.md)
 
@@ -75,7 +136,7 @@ Con eso, cada copia del proyecto usa su propia base. El plan gratuito de Firebas
 | `app/src/main/java/app/mokumoku/source` | MangaDex, cómics libres y cambio de fuente |
 | `app/src/main/java/app/mokumoku/data` | Biblioteca, diario, reseñas y sincronización |
 | `app/src/main/java/app/mokumoku/ui` | Pantallas |
-| `app/src/main/java/app/mokumoku/reader` | Recorte de viñetas, comentarios y reseñas en el lector |
+| `app/src/main/java/app/mokumoku/reader` | Controles del lector, recorte de viñetas, comentarios y reseñas |
 
 Los cambios sobre archivos de Komikku van marcados con `// MOKU -->` y `// MOKU <--`.
 

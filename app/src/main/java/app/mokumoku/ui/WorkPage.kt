@@ -30,10 +30,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -59,28 +59,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mokumoku.data.CanonicalResolver
+import app.mokumoku.data.Coverage
 import app.mokumoku.data.Discovery
 import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
-import app.mokumoku.data.WorkRef
 import app.mokumoku.data.WorkReview
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
 import app.mokumoku.source.Category
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexChapters
-import app.mokumoku.source.MangaDexNative
 import app.mokumoku.source.MokuMemo
 import app.mokumoku.source.WorkFormat
 import app.mokumoku.theme.BrushLine
-import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.IconStyle
 import app.mokumoku.theme.MokuCard
@@ -119,8 +117,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
-import tachiyomi.domain.manga.model.asMangaCover
-import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -213,6 +209,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         else -> stringResource(R.string.moku_read)
     }
     val isMissingStart = first != null && first.chapterNumber >= 2
+    val coverage = remember(state.chapters) { Coverage.of(state.chapters.map { it.chapter.chapterNumber.toFloat() }) }
     val better = rememberBetterEdition(state, hasStarted)
     // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
     val isWaiting = isMissingStart && !hasStarted && !manga.favorite && !better.hasLooked
@@ -253,7 +250,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (first == null && !state.isRefreshingData && !better.isBusy && onChangeSource != null) {
+                        if (first == null && !state.isRefreshingData && !better.isBusy && !state.hasFailed && onChangeSource != null) {
                             MokuPill(
                                 stringResource(R.string.moku_change_source),
                                 onChangeSource,
@@ -298,10 +295,12 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 }
                 if (better.found != null || better.isBusy || better.cameFrom != null) {
                     item("better") { BetterEditionCard(better, manga, hasStarted, isOnlyWay = first == null) }
-                } else if (isMissingStart) {
-                    item("latestart") { LateStart(first, onChangeSource) }
+                } else if (coverage.missing > 0 && better.hasLooked && !hasStarted && !isLocal && !state.isRefreshingData) {
+                    item("missing") { MissingChapters(state.source.name.substringBefore(" · "), coverage, better, onChangeSource) }
                 }
-                if (first == null && !state.isRefreshingData && !better.isBusy && better.found?.isEnglishOnly != false && !isLocal) {
+                if (first == null && !state.isRefreshingData && state.hasFailed) {
+                    item("failed") { CouldNotLoad(onChangeSource) }
+                } else if (first == null && !state.isRefreshingData && !better.isBusy && better.found?.isEnglishOnly != false && !isLocal) {
                     item("nolanguage") { NothingInLanguages() }
                 }
                 item("about") { About(manga) }
@@ -328,6 +327,17 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                     ) { chapter ->
                         navigator.push(
                             CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
+                        )
+                    }
+                }
+                if (onChangeSource != null && state.chapters.isNotEmpty() && !state.isRefreshingData) {
+                    item("othersources") {
+                        MokuRow(
+                            stringResource(R.string.moku_more_elsewhere),
+                            Modifier.padding(top = 10.dp),
+                            icon = MokuIcons.Swap,
+                            summary = stringResource(R.string.moku_more_elsewhere_text),
+                            onClick = onChangeSource,
                         )
                     }
                 }
@@ -531,6 +541,29 @@ private fun About(manga: Manga) {
     }
 }
 
+/** Trying again is the button above. */
+@Composable
+private fun CouldNotLoad(onChangeSource: (() -> Unit)?) {
+    MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
+        Text(stringResource(R.string.moku_load_failed_title), style = MaterialTheme.typography.titleMedium)
+        Text(
+            stringResource(R.string.moku_load_failed_text),
+            Modifier.padding(top = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        if (onChangeSource != null) {
+            MokuPill(
+                stringResource(R.string.moku_change_source),
+                onChangeSource,
+                Modifier.padding(top = 12.dp),
+                icon = MokuIcons.Swap,
+                filled = false,
+            )
+        }
+    }
+}
+
 /** The chapters depend on the languages, so the way to change them is where they are missed. */
 @Composable
 private fun NothingInLanguages() {
@@ -543,32 +576,54 @@ private fun NothingInLanguages() {
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
-        MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val navigator = LocalNavigator.currentOrThrow
+            MokuPill(stringResource(R.string.moku_add_source), { navigator.push(SourcesScreen()) }, icon = MokuIcons.Plus)
+            MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
+        }
     }
     if (isOpen) LanguageSheet { isOpen = false }
 }
 
-/** Said before reading: the first chapter here is not the first one of the story. */
+/** Said before reading: what is missing here, that it was already looked for, and where it may be. */
 @Composable
-private fun LateStart(first: Chapter, onChangeSource: (() -> Unit)?) {
+private fun MissingChapters(source: String, coverage: Coverage, better: BetterEdition, onSeeOthers: (() -> Unit)?) {
+    val navigator = LocalNavigator.currentOrThrow
     MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
+        Text(stringResource(R.string.moku_missing_title), style = MaterialTheme.typography.titleMedium)
         Text(
-            stringResource(R.string.moku_late_start_title, chapterLabel(first.chapterNumber)),
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            stringResource(R.string.moku_late_start_text),
-            Modifier.padding(top = 4.dp),
+            listOf(
+                if (coverage.first > 1) {
+                    stringResource(R.string.moku_missing_start, coverage.first, source)
+                } else {
+                    if (coverage.missing == 1) {
+                        stringResource(R.string.moku_missing_one, source)
+                    } else {
+                        stringResource(R.string.moku_missing_many, coverage.missing, source)
+                    }
+                },
+                stringResource(
+                    when {
+                        better.isUnheard -> R.string.moku_missing_unheard
+                        better.hasOthers -> R.string.moku_missing_looked
+                        else -> R.string.moku_missing_elsewhere
+                    },
+                ),
+            ).joinToString(" "),
+            Modifier.padding(top = 4.dp, bottom = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
-        if (onChangeSource != null) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MokuPill(
-                stringResource(R.string.moku_change_source),
-                onChangeSource,
-                Modifier.padding(top = 12.dp),
-                icon = MokuIcons.Swap,
+                stringResource(R.string.moku_add_source),
+                { navigator.push(SourcesScreen()) },
+                icon = MokuIcons.Plus,
+                filled = false,
             )
+            if (better.hasOthers && onSeeOthers != null) {
+                MokuPill(stringResource(R.string.moku_see_others), onSeeOthers, icon = MokuIcons.Swap, filled = false)
+            }
         }
     }
 }
@@ -602,6 +657,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
             Text(
                 plural(R.string.moku_one_chapter, R.string.moku_many_chapters, chapters.size),
                 Modifier.weight(1f),
+                // Next to three buttons, on a narrow phone it does not fit at its size.
+                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
+                maxLines = 1,
                 style = MaterialTheme.typography.titleLarge,
             )
             if (hasLanguages) LanguageButton(size = 40.dp)
@@ -711,7 +769,7 @@ private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting:
                 stringResource(if (chapter.read) R.string.moku_comments else R.string.moku_comments_locked),
                 onComments,
                 // Nothing is locked or paid: it only warns that they may tell what happens.
-                Modifier.alpha(if (chapter.read) 1f else .4f),
+                Modifier.alpha(if (chapter.read) 1f else .6f),
             )
             if (actions.download != null) DownloadButton(item, actions.download, actions.delete)
         }

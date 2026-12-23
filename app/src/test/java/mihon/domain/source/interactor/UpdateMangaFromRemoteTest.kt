@@ -22,9 +22,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.repository.ChapterRepository
+import tachiyomi.domain.history.model.History
+import tachiyomi.domain.history.repository.HistoryRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.repository.MangaRepository
+import java.util.Date
 
 class UpdateMangaFromRemoteTest {
 
@@ -45,6 +48,9 @@ class UpdateMangaFromRemoteTest {
         coEvery { await(any(), any(), any(), any(), any()) } returns emptyList()
     }
     private val coverCache = mockk<CoverCache>(relaxed = true)
+    private val historyRepository = mockk<HistoryRepository> {
+        coEvery { getHistoryByMangaId(any()) } returns emptyList()
+    }
 
     private val updateMangaFromRemote = UpdateMangaFromRemote(
         sourceManager = mockk(),
@@ -55,6 +61,7 @@ class UpdateMangaFromRemoteTest {
         libraryPreferences = mockk(relaxed = true),
         downloadManager = mockk<DownloadManager>(relaxed = true),
         mokuPreferences = mockk<MokuPreferences> { every { languages } returns listOf(MangaLanguage.SPANISH_LATAM) },
+        historyRepository = historyRepository,
     )
 
     @Test
@@ -148,6 +155,29 @@ class UpdateMangaFromRemoteTest {
 
         coVerify { chapterRepository.removeChaptersWithIds(listOf(8L)) }
         coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `with nothing in the chosen languages, what was being read stays`() = runBlocking<Unit> {
+        val unread = Chapter.create().copy(id = 8, url = "/pl1", scanlator = "[pl] A")
+        val halfway = Chapter.create().copy(id = 9, url = "/pl2", scanlator = "[pl] A", lastPageRead = 4)
+        val opened = Chapter.create().copy(id = 10, url = "/pl3", scanlator = "[pl] A")
+        coEvery { chapterRepository.getChapterByMangaId(any(), any()) } returns listOf(unread, halfway, opened)
+        coEvery { chapterRepository.removeChaptersWithIds(any()) } returns Unit
+        coEvery { historyRepository.getHistoryByMangaId(any()) } returns listOf(History(1, 10, Date(5), 0))
+        coEvery { syncChaptersWithSource.await(any(), any(), any(), any(), any()) } returns emptyList()
+        val source = mockk<Source> {
+            every { lang } returns "all"
+            coEvery { getMangaUpdate(any(), any(), any(), any()) } answers {
+                SMangaUpdate(firstArg(), listOf("/pl1", "/pl2", "/pl3").map { chapter(it, "[pl] A") })
+            }
+        }
+
+        updateMangaFromRemote(source, manga, fetchDetails = false, fetchChapters = true).isSuccess shouldBe true
+
+        coVerify {
+            syncChaptersWithSource.await(match { list -> list.map { it.url } == listOf("/pl2", "/pl3") }, any(), any(), any(), any())
+        }
     }
 
     private companion object {

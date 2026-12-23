@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +34,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.updatePadding
+import app.mokumoku.theme.MokuIcons
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -97,7 +93,7 @@ fun MangaCoverDialog(
                     ActionsPill {
                         IconButton(onClick = onDismissRequest) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = MokuIcons.Close,
                                 contentDescription = stringResource(MR.strings.action_close),
                                 // KMK -->
                                 tint = iconColor,
@@ -111,7 +107,7 @@ fun MangaCoverDialog(
                             actions = persistentListOf(
                                 AppBar.Action(
                                     title = stringResource(MR.strings.action_share),
-                                    icon = Icons.Outlined.Share,
+                                    icon = MokuIcons.Share,
                                     onClick = onShareClick,
                                     // KMK -->
                                     iconTint = iconColor,
@@ -119,7 +115,7 @@ fun MangaCoverDialog(
                                 ),
                                 AppBar.Action(
                                     title = stringResource(MR.strings.action_save),
-                                    icon = Icons.Outlined.Save,
+                                    icon = MokuIcons.Download,
                                     onClick = onSaveClick,
                                     // KMK -->
                                     iconTint = iconColor,
@@ -140,7 +136,7 @@ fun MangaCoverDialog(
                                     },
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Edit,
+                                        imageVector = MokuIcons.Edit,
                                         contentDescription = stringResource(MR.strings.action_edit_cover),
                                         // KMK -->
                                         tint = iconColor,

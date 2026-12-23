@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 目目: two 目 side by side, a pair of eyes reading -->
+<!-- 目目: the logo, two kanji side by side. The same drawing as MokuMark -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M5,4h3a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z M3,9.33h7 M3,14.67h7 M16,4h3a2,2 0 0 1 2,2v12a2,2 0 0 1 -2,2h-3a2,2 0 0 1 -2,-2v-12a2,2 0 0 1 2,-2z M14,9.33h7 M14,14.67h7"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.5"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:fillColor="#FF000000"
+        android:pathData="M1,6.098h9.659v11.805h-1.878v-0.805h-5.902v0.805h-1.878zM2.878,7.841v1.341h5.902v-1.341zM2.878,10.927v1.341h5.902v-1.341zM2.878,14.012v1.341h5.902v-1.341zM13.341,6.098h9.659v11.805h-1.878v-0.805h-5.902v0.805h-1.878zM15.22,7.841v1.341h5.902v-1.341zM15.22,10.927v1.341h5.902v-1.341zM15.22,14.012v1.341h5.902v-1.341z" />
 </vector>

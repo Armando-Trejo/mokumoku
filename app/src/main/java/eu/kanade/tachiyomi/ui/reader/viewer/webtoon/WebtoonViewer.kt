@@ -213,6 +213,7 @@ class WebtoonViewer(
 
         config.navigationModeChangedListener = {
             val showOnStart = config.navigationOverlayOnStart || config.forceNavigationOverlay
+            activity.binding.navigationOverlay.isRightToLeft = false // MOKU
             activity.binding.navigationOverlay.setNavigation(config.navigator, showOnStart)
         }
 

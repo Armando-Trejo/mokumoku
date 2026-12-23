@@ -7,10 +7,11 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +67,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,10 +91,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -111,6 +117,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -120,6 +127,7 @@ import app.mokumoku.core.MokuMode
 import coil3.compose.AsyncImage
 import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.random.Random
@@ -190,6 +198,11 @@ fun Seal(text: String, modifier: Modifier = Modifier, size: Dp = 34.dp, filled: 
             .border(moku.line, if (filled) colors.onBackground else moku.lineColor, shape),
         contentAlignment = Alignment.Center,
     ) {
+        val ink = if (filled) colors.background else colors.onBackground
+        if (text == "目") {
+            MokuEye(size * .5f, color = ink)
+            return@Box
+        }
         Text(
             text,
             style = TextStyle(
@@ -197,7 +210,7 @@ fun Seal(text: String, modifier: Modifier = Modifier, size: Dp = 34.dp, filled: 
                 fontWeight = FontWeight.Medium,
                 fontFamily = FontFamily.Default,
             ),
-            color = if (filled) colors.background else colors.onBackground,
+            color = ink,
             maxLines = 1,
         )
     }
@@ -410,13 +423,13 @@ fun MokuChip(
 }
 
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = colors.onSurfaceVariant) {
     Box(
         modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }
 
@@ -531,7 +544,12 @@ fun EmptyState(
 }
 
 @Composable
-fun MokuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun MokuCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    padding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier
@@ -539,7 +557,7 @@ fun MokuCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, conte
             .background(colors.surfaceContainerLow)
             .border(moku.line, colors.outlineVariant, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(18.dp),
+            .padding(padding),
         content = content,
     )
 }
@@ -579,7 +597,7 @@ fun MokuRow(
 fun MokuSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val position by animateFloatAsState(if (checked) 1f else 0f, tween(180), label = "switch")
     val track by animateColorAsState(if (checked) colors.primary else Color.Transparent, label = "track")
-    val thumb = if (checked) colors.onPrimary else colors.onBackground
+    val thumb = if (checked) colors.onPrimary else colors.onSurfaceVariant.copy(alpha = .6f)
     Box(
         modifier.size(56.dp, 46.dp).clip(CircleShape)
             .clickable(role = Role.Switch) { onChange(!checked) }
@@ -663,6 +681,10 @@ fun MokuTextField(
     }
 }
 
+/** How fast a swipe down has to end, per second, to mean "close" and not "go up a little". */
+private val QuickSwipe = 900.dp
+
+/** A sheet that a quick swipe down always closes: from the title, or from its content when the swipe would reach the top. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MokuSheet(
@@ -671,16 +693,37 @@ fun MokuSheet(
     scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    val decay = rememberSplineBasedDecay<Float>()
+    val density = LocalDensity.current
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val gap = with(density) { (LocalWindowInfo.current.containerSize.height * .14f).toDp() }
+    val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) latestDismiss() } }
+    val swipe = remember(sheet, scroll, density) {
+        object : NestedScrollConnection {
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val isQuick = available.y > with(density) { QuickSwipe.toPx() }
+                // Not scrolled, the sheet itself follows the finger and closes.
+                if (!isQuick || scroll.value == 0 || decay.calculateTargetValue(0f, available.y) < scroll.value) {
+                    return Velocity.Zero
+                }
+                close()
+                return available
+            }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheet,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = if (moku.isDark) colors.surfaceContainerLow else colors.background,
         contentColor = colors.onBackground,
         tonalElevation = 0.dp,
         scrimColor = Color.Black.copy(alpha = if (moku.isDark) .7f else .45f),
-        // A tall sheet stops below the clock.
-        modifier = Modifier.statusBarsPadding(),
+        // A tall sheet leaves some of the screen behind in sight: touching there closes it too.
+        modifier = Modifier.statusBarsPadding().padding(top = gap),
         contentWindowInsets = { WindowInsets(0) },
         // White clock and icons: the area behind is dimmed in every mode.
         properties = ModalBottomSheetProperties(
@@ -688,27 +731,40 @@ fun MokuSheet(
             isAppearanceLightNavigationBars = !moku.isDark,
         ),
         dragHandle = {
-            Box(Modifier.padding(top = 12.dp, bottom = 8.dp).size(38.dp, 4.dp).clip(CircleShape).background(colors.outline))
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).padding(top = 12.dp, bottom = 8.dp).size(38.dp, 4.dp).clip(CircleShape)
+                        .background(colors.outline),
+                )
+                if (title == null) SheetClose(close, Modifier.align(Alignment.TopEnd).padding(top = 6.dp))
+            }
         },
     ) {
-        Column(
-            Modifier.fillMaxWidth()
-                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                .navigationBarsPadding().imePadding().padding(bottom = 18.dp),
-        ) {
-            if (title != null) {
+        // Outside of the scroll, so there is always somewhere to drag from.
+        if (title != null) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    Modifier.padding(horizontal = MokuGutter, vertical = 10.dp).semantics { heading() },
+                    Modifier.weight(1f).padding(start = MokuGutter, top = 8.dp, bottom = 8.dp).semantics { heading() },
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                SheetClose(close)
             }
-            content()
         }
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (scrollable) Modifier.nestedScroll(swipe).verticalScroll(scroll) else Modifier)
+                .navigationBarsPadding().imePadding().padding(bottom = 18.dp),
+            content = content,
+        )
     }
 }
+
+@Composable
+private fun SheetClose(onClick: () -> Unit, modifier: Modifier = Modifier) =
+    MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_close), onClick, modifier.padding(horizontal = 10.dp))
 
 /** Question with a clear answer. */
 @Composable

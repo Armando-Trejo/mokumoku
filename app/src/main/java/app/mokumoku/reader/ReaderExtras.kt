@@ -6,18 +6,13 @@ import android.os.Looper
 import android.view.PixelCopy
 import android.view.Window
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,8 +29,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.mokumoku.data.WorkRef
 import app.mokumoku.source.SourceSwitcher
-import app.mokumoku.theme.IconStyle
-import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuSheet
@@ -103,12 +96,6 @@ suspend fun Window.capture(): Bitmap? {
 @Composable
 fun ReaderExtrasOverlay(
     extras: ReaderExtras,
-    menuVisible: Boolean,
-    canCrop: Boolean,
-    isStrip: Boolean,
-    onToggleStrip: () -> Unit,
-    onCrop: () -> Unit,
-    onComments: () -> Unit,
     onSwitched: (SourceSwitcher.Target) -> Unit,
     onRetry: (mangaId: Long, chapterId: Long) -> Unit,
     onLeave: () -> Unit,
@@ -116,39 +103,6 @@ fun ReaderExtrasOverlay(
     MokuTheme {
         val panel by extras.panel.collectAsStateFlow()
         Box(Modifier.fillMaxSize()) {
-            AnimatedVisibility(
-                visible = menuVisible && canCrop && panel == null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Without it they are lost over a page of the same color.
-                    val ring = Modifier.border(1.5.dp, MaterialTheme.colorScheme.onPrimary, CircleShape)
-                    // Shows what it changes to.
-                    MokuIconButton(
-                        icon = if (isStrip) MokuIcons.Pages else MokuIcons.Strip,
-                        description = stringResource(if (isStrip) R.string.moku_read_pages else R.string.moku_read_strip),
-                        onClick = onToggleStrip,
-                        modifier = ring,
-                        style = IconStyle.Filled,
-                    )
-                    MokuIconButton(
-                        icon = MokuIcons.Crop,
-                        description = stringResource(R.string.moku_crop_panel),
-                        onClick = onCrop,
-                        modifier = ring,
-                        style = IconStyle.Filled,
-                    )
-                    MokuIconButton(
-                        icon = MokuIcons.Comment,
-                        description = stringResource(R.string.moku_comments),
-                        onClick = onComments,
-                        modifier = ring,
-                        style = IconStyle.Filled,
-                    )
-                }
-            }
             when (val current = panel) {
                 is ReaderPanel.Crop -> CropScreen(current, extras::close)
                 is ReaderPanel.Review -> EntrySheet(

@@ -29,7 +29,7 @@ import uy.kohesive.injekt.api.get
 class MokuModule(private val app: Application) : InjektModule {
     override fun InjektRegistrar.registerInjectables() {
         addSingletonFactory { MokuPreferences(get(), get(), get()) }
-        addSingletonFactory { NewChapters(get(), get()) }
+        addSingletonFactory { NewChapters(get(), get(), get(), get()) }
         addSingletonFactory { MokuStore(app, get()) }
         addSingletonFactory { Cloud(app) }
         addSingletonFactory { Avatars(app, get()) }
@@ -42,7 +42,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { ReadingLog(get(), get(), get()) }
         addSingletonFactory { Traces(get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { Groups(get(), get(), get(), get(), get(), get()) }
-        addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
         addSingletonFactory { SourceSetup(get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get(), get()) }

@@ -92,7 +92,7 @@ service cloud.firestore {
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
           'name', 'nameKey', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl', 'avatarAt',
-          'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt', 'isPrivate'
+          'bannerAt', 'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt', 'isPrivate'
         ])
         && request.resource.data.get('isPrivate', false) is bool
         // Versions that do not know about private profiles cannot open one by accident.
@@ -105,6 +105,7 @@ service cloud.firestore {
         && optionalText(request.resource.data, 'bannerUrl', 1000)
         && optionalText(request.resource.data, 'avatarUrl', 1000)
         && request.resource.data.get('avatarAt', 0) is int
+        && request.resource.data.get('bannerAt', 0) is int
         && (!('favorites' in request.resource.data) || request.resource.data.favorites.size() <= 4);
       allow delete: if isOwner(uid);
 
@@ -162,12 +163,12 @@ service cloud.firestore {
       allow delete: if isOwner(uid) || isModerator();
     }
 
-    // Covers people chose for their favourites. One place for each favourite, so what an account stores has a ceiling.
+    // Covers people chose for their favourites, and the banner. One place for each, so what an account stores has a ceiling.
     match /covers/{uid}/images/{slot} {
       allow get: if isOwner(uid)
         || !get(/databases/$(database)/documents/users/$(uid)).data.get('isPrivate', false);
       allow create, update: if isOwner(uid) && notBanned()
-        && slot in ['0', '1', '2', '3']
+        && slot in ['0', '1', '2', '3', 'banner']
         && request.resource.data.keys().hasOnly(['image', 'at'])
         && request.resource.data.image is bytes
         && request.resource.data.image.size() <= 70000

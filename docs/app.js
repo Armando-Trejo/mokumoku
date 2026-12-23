@@ -26,16 +26,17 @@
         }, 1);
       }
       // Caja de los dos ojos
-      var eh = end ? h * .8 : narrow ? words[0][1] - 92 - 30 : Math.min(words[0][1], words[1][1]) - 92 - 36, ew = Math.min(eh * (narrow ? .62 : 1.02), (w - 40) / 2.24), gap = ew * .2;
+      var eh = end ? h * .8 : narrow ? words[0][1] - 92 - 30 : Math.min(words[0][1], words[1][1]) - 92 - 36, ew = Math.min(eh * .82, (w - 40) / 2.28), gap = ew * .28;
       var top = end ? h * .1 : 92, left = end ? (w - ew * 2 - gap) / 2 : narrow ? 20 : Math.max(20, (w - 1240) / 2);
       if (!end && !narrow) { ew = Math.min(ew, (Math.min(1240, w - 40) - gap) / 2); }
-      var bar = Math.max(step * 2, Math.min(ew, eh) * .15);
+      eh = Math.min(eh, ew / .82);
+      var bar = Math.max(step * 2, ew * .19), hole = (eh * .932 - bar * 4) / 3;
       function ink(x, y) {
         for (var i = 0; i < 2; i++) {
           var px = x - left - i * (ew + gap), py = y - top;
           if (px < 0 || py < 0 || px > ew || py > eh) continue;
-          if (px < bar || px > ew - bar || py < bar || py > eh - bar) return true;
-          if (Math.abs(py - (eh * .35)) < bar / 2 || Math.abs(py - (eh * .65)) < bar / 2) return true;
+          if (px < bar || px > ew - bar) return true;
+          if (py < eh * .932 && py % (bar + hole) < bar) return true;
         }
         return false;
       }

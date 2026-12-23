@@ -105,6 +105,8 @@ fun extensionsTab(
                 onUninstallExtension = { extensionsScreenModel.uninstallExtension(it) },
                 onUpdateExtension = extensionsScreenModel::updateExtension,
                 onRefresh = extensionsScreenModel::findAvailableExtensions,
+                // MOKU:
+                onOnlyInstalled = extensionsScreenModel::showOnlyInstalled,
             )
 
             privateExtensionToUninstall?.let { extension ->

@@ -93,6 +93,8 @@ fun ExtensionScreen(
     onOpenExtension: (Extension.Installed) -> Unit,
     onClickUpdateAll: () -> Unit,
     onRefresh: () -> Unit,
+    // MOKU:
+    onOnlyInstalled: (Boolean) -> Unit,
 ) {
     val navigator = LocalNavigator.currentOrThrow
 
@@ -134,6 +136,8 @@ fun ExtensionScreen(
                     onTrustExtension = onTrustExtension,
                     onOpenExtension = onOpenExtension,
                     onClickUpdateAll = onClickUpdateAll,
+                    // MOKU:
+                    onOnlyInstalled = onOnlyInstalled,
                 )
             }
         }
@@ -153,6 +157,8 @@ private fun ExtensionContent(
     onTrustExtension: (Extension.Untrusted) -> Unit,
     onOpenExtension: (Extension.Installed) -> Unit,
     onClickUpdateAll: () -> Unit,
+    // MOKU:
+    onOnlyInstalled: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var trustState by remember { mutableStateOf<Extension.Untrusted?>(null) }
@@ -190,7 +196,23 @@ private fun ExtensionContent(
             }
         }
 
-        state.items.forEach { (header, items) ->
+        // MOKU -->
+        item(key = "only-installed") {
+            app.mokumoku.theme.MokuRow(
+                title = androidx.compose.ui.res.stringResource(eu.kanade.tachiyomi.R.string.moku_only_installed),
+                summary = app.mokumoku.theme.plural(
+                    eu.kanade.tachiyomi.R.string.moku_one_installed,
+                    eu.kanade.tachiyomi.R.string.moku_many_installed,
+                    state.installedCount,
+                ),
+                onClick = { onOnlyInstalled(!state.isOnlyInstalled) },
+                trailing = { app.mokumoku.theme.MokuSwitch(state.isOnlyInstalled, onOnlyInstalled) },
+            )
+        }
+        // MOKU <--
+
+        // MOKU: the switch chooses what is shown
+        state.shownItems.forEach { (header, items) ->
             item(
                 contentType = "header",
                 key = "extensionHeader-${header.hashCode()}",
@@ -457,12 +479,7 @@ private fun ExtensionItemContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (extension is Extension.Installed && !extension.isShared) {
-                    if (hasAlreadyShownAnElement) DotSeparatorNoSpaceText()
-                    Text(
-                        text = stringResource(MR.strings.ext_installer_private),
-                    )
-                }
+                // MOKU: how it was installed says nothing to the reader
 
                 if (!installStep.isCompleted()) {
                     DotSeparatorNoSpaceText()

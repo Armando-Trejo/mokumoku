@@ -16,6 +16,9 @@ data class Coverage(val count: Int, val first: Int, val last: Int, val isWhole: 
         else -> .3f
     }
 
+    /** How many chapters are not here, from the first one to the last one that is known. None when it can be followed. */
+    val missing get() = if (isWhole || count == 0) 0 else (last - count + if (first == 0) 1 else 0).coerceAtLeast(1)
+
     companion object {
         val NONE = Coverage(0, 0, 0, false)
 

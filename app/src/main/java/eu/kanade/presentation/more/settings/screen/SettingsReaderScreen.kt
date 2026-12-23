@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import eu.kanade.presentation.more.settings.Preference
-import eu.kanade.tachiyomi.ui.reader.setting.ReaderBottomButton
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.zoomWideImagesAllowedList
@@ -39,7 +38,6 @@ object SettingsReaderScreen : SearchableSettings {
     override fun getPreferences(): List<Preference> {
         val readerPref = remember { Injekt.get<ReaderPreferences>() }
         // SY -->
-        val forceHorizontalSeekbar by readerPref.forceHorizontalSeekbar.collectAsState()
         // SY <--
 
         return listOf(
@@ -75,25 +73,6 @@ object SettingsReaderScreen : SearchableSettings {
                 title = stringResource(KMR.strings.pref_viewer_nav_smaller_tap_zone),
             ),
             // KMK <--
-            // SY -->
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.forceHorizontalSeekbar,
-                title = stringResource(SYMR.strings.pref_force_horz_seekbar),
-                subtitle = stringResource(SYMR.strings.pref_force_horz_seekbar_summary),
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.landscapeVerticalSeekbar,
-                title = stringResource(SYMR.strings.pref_show_vert_seekbar_landscape),
-                subtitle = stringResource(SYMR.strings.pref_show_vert_seekbar_landscape_summary),
-                enabled = !forceHorizontalSeekbar,
-            ),
-            Preference.PreferenceItem.SwitchPreference(
-                preference = readerPref.leftVerticalSeekbar,
-                title = stringResource(SYMR.strings.pref_left_handed_vertical_seekbar),
-                subtitle = stringResource(SYMR.strings.pref_left_handed_vertical_seekbar_summary),
-                enabled = !forceHorizontalSeekbar,
-            ),
-            // SY <--
             /* SY -->
             Preference.PreferenceItem.SwitchPreference(
                 preference = readerPref.pageTransitions,
@@ -630,14 +609,6 @@ object SettingsReaderScreen : SearchableSettings {
                     preference = readerPreferences.useAutoWebtoon,
                     title = stringResource(SYMR.strings.auto_webtoon_mode),
                     subtitle = stringResource(SYMR.strings.auto_webtoon_mode_summary),
-                ),
-                Preference.PreferenceItem.MultiSelectListPreference(
-                    preference = readerPreferences.readerBottomButtons,
-                    entries = ReaderBottomButton.entries
-                        .associate { it.value to stringResource(it.stringRes) }
-                        .toImmutableMap(),
-                    title = stringResource(SYMR.strings.reader_bottom_buttons),
-                    subtitle = stringResource(SYMR.strings.reader_bottom_buttons_summary),
                 ),
                 Preference.PreferenceItem.ListPreference(
                     preference = readerPreferences.pageLayout,

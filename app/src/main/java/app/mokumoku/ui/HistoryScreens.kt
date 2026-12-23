@@ -32,7 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.ChapterNotices
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.Traces
 import app.mokumoku.data.chapterLabel
@@ -207,7 +209,27 @@ fun TracesSheet(mangaId: Long, title: String, onDismiss: () -> Unit) {
     fun change(isOn: Boolean) {
         scope.launch { withContext(NonCancellable) { traces.setTraceless(mangaId, isOn) } }
     }
+    val newChapters = remember { Injekt.get<NewChapters>() }
+    var notices by remember { mutableStateOf(newChapters.notices) }
+    val muted by newChapters.mutedFlow.collectAsState(emptySet())
+    val askNotices = rememberNoticePermission()
+    fun announce(isOn: Boolean) {
+        newChapters.setMuted(mangaId, !isOn)
+        if (!isOn) return
+        // With all the notices off, this switch alone would promise something that never comes.
+        if (notices == ChapterNotices.OFF) newChapters.setNotices(context, ChapterNotices.WIFI)
+        notices = newChapters.notices
+        askNotices()
+    }
     MokuSheet(onDismiss, title) {
+        val isAnnounced = notices != ChapterNotices.OFF && mangaId !in muted
+        MokuRow(
+            stringResource(R.string.moku_announce),
+            icon = MokuIcons.Bell,
+            summary = stringResource(R.string.moku_announce_summary),
+            onClick = { announce(!isAnnounced) },
+            trailing = { MokuSwitch(isAnnounced, ::announce) },
+        )
         if (works.any { it.mangaId == mangaId }) {
             MokuRow(
                 stringResource(R.string.moku_history_remove),

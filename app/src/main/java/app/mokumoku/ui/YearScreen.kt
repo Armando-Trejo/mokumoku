@@ -67,6 +67,7 @@ import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIcons
+import app.mokumoku.theme.MokuMark
 import app.mokumoku.theme.MokuPage
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.NightTheme
@@ -215,7 +216,7 @@ private fun YearPage(year: YearInManga) {
     Column(Modifier.fillMaxSize().padding(26.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Line("MokuMoku", 17, FontWeight.Bold)
-            Line("目目", 17, FontWeight.Bold)
+            MokuMark(15.dp, color = paper)
         }
         Spacer(Modifier.height(16.dp))
         Line(stringResource(R.string.moku_year_mine), 22, FontWeight.SemiBold)

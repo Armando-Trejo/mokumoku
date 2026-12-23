@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.mokumoku.data.Avatars
+import app.mokumoku.data.CoverChoice
+import app.mokumoku.data.Covers
+import app.mokumoku.data.MokuProfile
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.theme.IconStyle
@@ -121,6 +124,16 @@ fun rememberAvatar(uid: String, since: Long = 0): File? {
     val files by avatars.files.collectAsState()
     LaunchedEffect(uid, since) { avatars.load(uid, since) }
     return files[uid]?.takeIf { it.length() > 0 }
+}
+
+/** The image behind the header of a profile. [uid] is null for one's own. */
+@Composable
+fun rememberBanner(uid: String?, profile: MokuProfile): Any? {
+    val covers = remember { Injekt.get<Covers>() }
+    val arrived by covers.arrived.collectAsState()
+    val choice = CoverChoice.banner(profile.bannerAt) ?: return profile.bannerUrl
+    LaunchedEffect(uid, choice) { covers.load(uid, choice) }
+    return remember(uid, choice, arrived) { covers.file(uid, choice) } ?: profile.bannerUrl
 }
 
 /** The photo of a person, or the first letter of the name. */

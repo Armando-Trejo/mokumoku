@@ -2,6 +2,8 @@ package app.mokumoku.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.core.graphics.scale
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import com.google.firebase.firestore.Blob
@@ -82,6 +84,7 @@ class SocialRepository(
         get() = store.profile.value.name.ifBlank { cloud.user.value?.name.orEmpty() }.take(60)
 
     init {
+        runCatching { adoptBanner() }
         cloud.user.map { it?.uid }.distinctUntilChanged().onEach { id ->
             seen.clear()
             _notices.value = emptyList()
@@ -115,7 +118,9 @@ class SocialRepository(
                 name = pick(remote?.name, local.name, remoteWins).ifBlank { cloud.user.value?.name.orEmpty() },
                 handle = pick(remote?.handle, local.handle, remoteWins),
                 bio = pick(remote?.bio, local.bio, remoteWins),
-                favorites = (if (remoteWins) remote.favorites.ifEmpty { local.favorites } else local.favorites),
+                favorites = (if (remoteWins) remote.favorites.keeping(local.favorites) else local.favorites),
+                // The last change wins, also when it was to remove it.
+                bannerAt = listOfNotNull(local.bannerAt, remote?.bannerAt).maxBy { abs(it) },
                 bannerUrl = if (local.bannerPath == null) remote?.bannerUrl ?: local.bannerUrl else local.bannerUrl,
                 // The account keeps the streak but not its day: it was still alive when it was last sent.
                 streak = if (goesOn) remote.streak else local.streak,
@@ -137,7 +142,8 @@ class SocialRepository(
         }
         preferences.countLowered.set(false)
         attempt("photo") { syncAvatar(uid, remote, isFirstTime = firstTime, isFull = isFull) }
-        attempt("covers") { syncCovers(uid, remote, isFull = isFull) }
+        attempt("covers") { syncCovers(uid, remote) }
+        attempt("banner") { syncBanner(uid, remote) }
         // With a margin for clocks that do not agree.
         val since = if (isFull) 0 else lastSync - HOUR
         val diary = cloud.query("diary/$uid/logs", Source.SERVER) {
@@ -167,6 +173,9 @@ class SocialRepository(
     }
 
     /** While the profile is private the account only has hidden copies: which ones were public is known here. */
+    private fun List<WorkRef>.keeping(local: List<WorkRef>) =
+        CoverChoice.keepChosen(this, local) { store.coverFile(it).length() > 0 }.ifEmpty { local }
+
     private fun List<MokuList>.keepingVisibility() = map { list ->
         list.copy(isPublic = store.lists.value.firstOrNull { it.id == list.id }?.isPublic ?: list.isPublic)
     }
@@ -242,6 +251,7 @@ class SocialRepository(
             "bio" to profile.bio.take(300),
             "favorites" to profile.favorites.take(4).map { it.toMap() + ("customCover" to it.customCover) },
             "bannerUrl" to profile.bannerUrl,
+            "bannerAt" to profile.bannerAt,
             "avatarAt" to profile.avatarAt,
             "languages" to preferences.languages.map { it.code },
             "streak" to profile.currentStreak(),
@@ -1063,10 +1073,11 @@ class SocialRepository(
         saveAvatar(bitmap.toJpeg(MAX_AVATAR))
     }
 
-    private fun Bitmap.toJpeg(most: Int): ByteArray = listOf(88, 75, 60, 40, 20).firstNotNullOf { quality ->
+    /** The account refuses a larger one, so when a lower quality is not enough it is made smaller. */
+    private fun Bitmap.toJpeg(most: Int): ByteArray = listOf(88, 75, 60, 40).firstNotNullOfOrNull { quality ->
         ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
-            .takeIf { it.size <= most || quality == 20 }
-    }
+            .takeIf { it.size <= most || width < 64 || height < 64 }
+    } ?: scale(width * 7 / 10, height * 7 / 10).toJpeg(most)
 
     fun removeAvatar() = saveAvatar(null)
 
@@ -1090,15 +1101,29 @@ class SocialRepository(
         val there = remote?.avatarAt ?: 0
         val file = local.avatarPath?.let(::File)?.takeIf { it.exists() }
         when {
-            there > local.avatarAt || (isFirstTime && there > 0) -> receiveAvatar(id, there)
+            there > local.avatarAt || (isFirstTime && there > 0) -> {
+                val image = cloud.read("avatars/$id")?.getBlob("image")?.toBytes()
+                // Without one in the account, the one that was chosen before signing in is not lost.
+                if (image == null && isFirstTime && file != null) saveAvatar(file.readBytes()) else store.setAvatar(image, there)
+            }
             local.avatarAt > there -> pushAvatar(id, file?.readBytes())
-            // Once a week: a moderator may have removed it.
-            isFull && file != null -> receiveAvatar(id, there)
+            file != null -> confirmImage("avatars/$id", "avatar-$there") { pushAvatar(id, file.readBytes()) }
+            isFull && there > 0 -> cloud.read("avatars/$id")?.getBlob("image")?.let { store.setAvatar(it.toBytes(), there) }
         }
     }
 
-    private suspend fun receiveAvatar(id: String, at: Long) {
-        store.setAvatar(cloud.read("avatars/$id")?.getBlob("image")?.toBytes(), at)
+    /**
+     * Sends again an image that never reached the account. One that was there and is not was removed by a moderator:
+     * nobody else sees it, but whoever chose it does not lose it.
+     */
+    private suspend fun confirmImage(path: String, name: String, send: () -> Unit) {
+        val confirmed = preferences.confirmedImages.get()
+        if (name in confirmed) return
+        val there = cloud.read(path)
+        when {
+            there == null -> send()
+            !there.metadata.hasPendingWrites() -> preferences.confirmedImages.set(confirmed + name)
+        }
     }
 
     /** An image of one's own as the cover of a favourite. */
@@ -1121,9 +1146,17 @@ class SocialRepository(
     private fun pushCover(id: String, choice: String) {
         val file = store.coverFile(choice).takeIf { it.length() > 0 } ?: return
         cloud.write(
-            "covers/$id/images/${CoverChoice.slot(choice)}",
-            mapOf("image" to Blob.fromBytes(file.readBytes()), "at" to CoverChoice.date(choice)),
+            "covers/$id/images/${CoverChoice.place(choice)}",
+            mapOf("image" to Blob.fromBytes(file.forAccount() ?: return), "at" to CoverChoice.date(choice)),
         )
+    }
+
+    /** The banner is kept whole on the device, and the account gets a lighter copy. */
+    private fun File.forAccount(): ByteArray? {
+        if (length() <= MAX_COVER) return readBytes()
+        val bitmap = BitmapFactory.decodeFile(path) ?: return null
+        val width = minOf(bitmap.width, BANNER_WIDTH)
+        return bitmap.scale(width, (bitmap.height * width / bitmap.width).coerceAtLeast(1)).toJpeg(MAX_COVER)
     }
 
     private fun freeSlots(id: String, before: List<WorkRef>, after: List<WorkRef>) {
@@ -1132,10 +1165,12 @@ class SocialRepository(
             .forEach { cloud.delete("covers/$id/images/$it") }
     }
 
-    private fun coverPaths(id: String) = (0 until CoverChoice.SLOTS).map { "covers/$id/images/$it" }
+    private fun coverPaths(id: String) = (0 until CoverChoice.SLOTS).map { "covers/$id/images/$it" } + bannerPlace(id)
+
+    private fun bannerPlace(id: String) = "covers/$id/images/banner"
 
     /** Sends the images the account does not have. Those that came from another device arrive when they are shown. */
-    private suspend fun syncCovers(id: String, remote: MokuProfile?, isFull: Boolean) {
+    private suspend fun syncCovers(id: String, remote: MokuProfile?) {
         val there = remote?.favorites.orEmpty()
         val known = there.map { it.customCover }
         store.pruneCovers()
@@ -1145,14 +1180,53 @@ class SocialRepository(
             val slot = CoverChoice.slot(choice) ?: return@forEach
             if (choice !in known) {
                 pushCover(id, choice)
-            } else if (isFull && cloud.read("covers/$id/images/$slot") == null) {
-                // Once a week: a moderator may have removed it.
-                setFavoriteCover(work.canonicalId, null)
+            } else if (store.coverFile(choice).length() > 0) {
+                confirmImage("covers/$id/images/$slot", choice) { pushCover(id, choice) }
             }
         }
     }
 
-    fun setBanner(panel: PanelCrop?) = saveProfile { it.copy(bannerPath = panel?.path, bannerUrl = panel?.url) }
+    /** The image is copied, so that deleting the panel does not take the banner with it. */
+    fun setBanner(panel: PanelCrop?) {
+        scope.launch {
+            val now = System.currentTimeMillis()
+            if (panel == null) {
+                saveProfile { it.copy(bannerAt = -now, bannerPath = null, bannerUrl = null) }
+                uid?.let { cloud.delete(bannerPlace(it)) }
+            } else {
+                attempt("banner") {
+                    val choice = CoverChoice.banner(now)!!
+                    File(panel.path).copyTo(store.coverFile(choice), overwrite = true)
+                    saveProfile { it.copy(bannerAt = now, bannerPath = panel.path, bannerUrl = panel.url) }
+                    uid?.let { pushCover(it, choice) }
+                }
+            }
+            store.pruneCovers()
+        }
+    }
+
+    /** Until 1.9.0 the banner was the file of the panel itself. */
+    private fun adoptBanner() {
+        val profile = store.profile.value
+        val file = profile.bannerPath?.let(::File)?.takeIf { profile.bannerAt == 0L && it.length() > 0 } ?: return
+        val now = System.currentTimeMillis()
+        file.copyTo(store.coverFile(CoverChoice.banner(now)!!), overwrite = true)
+        store.receiveProfile { it.copy(bannerAt = now) }
+    }
+
+    private suspend fun syncBanner(id: String, remote: MokuProfile?) {
+        val at = store.profile.value.bannerAt
+        val isKnown = remote?.bannerAt == at
+        val choice = CoverChoice.banner(at)
+        when {
+            choice == null -> if (at != 0L && !isKnown) cloud.delete(bannerPlace(id))
+            store.coverFile(choice).length() == 0L -> Unit
+            isKnown -> confirmImage(bannerPlace(id), choice) { pushCover(id, choice) }
+            else -> pushCover(id, choice)
+        }
+        // A banner from an older version is not in the profile that the account has.
+        if (at != 0L && !isKnown) pushProfile()
+    }
 
     // endregion
 
@@ -1237,6 +1311,7 @@ class SocialRepository(
             work.toWorkRef()?.copy(customCover = CoverChoice.valid(work["customCover"] as? String))
         },
         bannerUrl = getString("bannerUrl"),
+        bannerAt = getLong("bannerAt") ?: 0,
         avatarAt = getLong("avatarAt") ?: 0,
         languages = (get("languages") as? List<*>).orEmpty().filterIsInstance<String>(),
         streak = getLong("streak")?.toInt() ?: 0,
@@ -1266,6 +1341,7 @@ class SocialRepository(
         /** The rules accept a little more. */
         private const val MAX_AVATAR = 30_000
         private const val MAX_COVER = 60_000
+        private const val BANNER_WIDTH = 900
         private const val FEED_PAGE = 30L
         private const val NOTICES_SHOWN = 60L
         private const val FRIENDS = "friends"

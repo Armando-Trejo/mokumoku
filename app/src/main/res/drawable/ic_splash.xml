@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="108dp"
-        android:height="108dp"
-        android:drawable="@drawable/ic_komikku_dark"
-        android:gravity="center" />
-</layer-list>
+<!-- 目目 at a size that the circle of the system's start screen does not cut -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="41"
+    android:viewportHeight="41">
+    <group
+        android:translateX="8.5"
+        android:translateY="8.5">
+        <path
+            android:fillColor="#FFFAF9F6"
+            android:pathData="M1,6.098h9.659v11.805h-1.878v-0.805h-5.902v0.805h-1.878zM2.878,7.841v1.341h5.902v-1.341zM2.878,10.927v1.341h5.902v-1.341zM2.878,14.012v1.341h5.902v-1.341zM13.341,6.098h9.659v11.805h-1.878v-0.805h-5.902v0.805h-1.878zM15.22,7.841v1.341h5.902v-1.341zM15.22,10.927v1.341h5.902v-1.341zM15.22,14.012v1.341h5.902v-1.341z" />
+    </group>
+</vector>

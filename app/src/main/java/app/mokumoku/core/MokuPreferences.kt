@@ -71,6 +71,9 @@ class MokuPreferences(
 
     val saverImages: Preference<SaverImages> = preferenceStore.getEnum("moku_saver_images", SaverImages.MOBILE)
 
+    /** The permission to announce chapters was already asked to who was reading. */
+    val askedNotices: Preference<Boolean> = preferenceStore.getBoolean("moku_asked_notices", false)
+
     /** Also gets the next chapters ready with mobile data. */
     val preloadOnMobile: Preference<Boolean> = preferenceStore.getBoolean("moku_preload_mobile", false)
 
@@ -181,7 +184,17 @@ class MokuPreferences(
     /** Account whose deletion started and has not finished: nothing of it may be uploaded again. */
     val deletingAccount: Preference<String> = preferenceStore.getString("moku_deleting_account", "")
 
-    fun forgetSync() = listOf(syncedAt, fullSyncAt, activityAt, activityFullAt).forEach { it.set(0) }
+    /** Images of one's own that were seen in the account: one that is missing later was removed by a moderator. */
+    val confirmedImages: Preference<Set<String>> = preferenceStore.getStringSet("moku_confirmed_images", emptySet())
+
+    /** Account whose whole library was already compared with the one on this device. */
+    val libraryCompared: Preference<String> = preferenceStore.getString("moku_library_compared", "")
+
+    fun forgetSync() {
+        listOf(syncedAt, fullSyncAt, activityAt, activityFullAt).forEach { it.set(0) }
+        confirmedImages.set(emptySet())
+        libraryCompared.set("")
+    }
 
     /** Time of the latest notice already seen. */
     val noticesSeen: Preference<Long> = preferenceStore.getLong("moku_notices_seen", 0)

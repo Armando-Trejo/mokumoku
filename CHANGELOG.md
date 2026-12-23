@@ -1,5 +1,21 @@
 # Cambios
 
+## 1.10.0
+
+- Corregido: tu portada, tu foto y los títulos que estabas leyendo ya no desaparecen. Si te falta alguno, ábrelo otra vez.
+- Corregido: MangaDex no cargaba en algunos teléfonos con la cuenta iniciada.
+- Los paneles se cierran con un deslizamiento rápido hacia abajo o con la X.
+- Biblioteca más rápida y con más espacio para tus mangas.
+- Avisos cuando sale un capítulo nuevo de lo que lees. Se apagan en Ajustes.
+- Inicio con «Lo que estás leyendo» y los capítulos nuevos de tus títulos recientes.
+- Si a un título le faltan capítulos, la app busca la fuente más completa y te la ofrece.
+- Agregar fuentes ya no requiere saber nada técnico: pídeselas a un amigo, toca su enlace y actívalas. Si ya las tienes, compártelas con un botón.
+- Un interruptor para ver solo las fuentes instaladas.
+- Lector con todo en la barra de abajo y cada botón con su nombre.
+- «Quitar márgenes blancos» ahora está en los ajustes del lector.
+- Bienvenida nueva con animaciones cortas.
+- Textos más cortos y claros en toda la app.
+
 ## 1.9.0
 
 - Historial de lectura: está en tu perfil y en Ajustes. Mira qué has leído por día, quita una obra o bórralo todo. Tu biblioteca, los capítulos marcados como leídos y tu diario se quedan.

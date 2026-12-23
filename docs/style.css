@@ -34,7 +34,7 @@ a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; 
 .top.dark { --paper: #0a0a0a; --ink: #faf9f6; }
 .top .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .top a { min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; font-weight: 600; font-size: 16px; }
-.brand svg { width: 38px; height: 26px; margin-right: 10px; }
+.brand svg { width: 41px; height: 22px; margin-right: 10px; }
 .brand { font-weight: 700 !important; }
 .nav { display: none; gap: 32px; }
 .nav a:hover, footer a:hover { text-decoration: underline; }
@@ -161,6 +161,7 @@ html:not(.js) .look { display: none; }
 .ways h3 { font-size: 24px; margin-bottom: 8px; letter-spacing: -.02em; }
 .sources .warn { margin-top: 36px; padding-top: 24px; border-top: 1px solid #0a0a0a; max-width: 34em; font-size: 17px; }
 .sources .shot { width: min(420px, 100%); height: auto; margin-inline: auto; border-radius: 28px; box-shadow: 0 26px 60px -24px rgb(0 0 0 / .55); }
+@media (max-width: 959px) { .sources .shot { display: none; } }
 @media (min-width: 960px) { .sources .wrap { grid-template-columns: 1fr 420px; } }
 
 /* Privacidad */
@@ -172,9 +173,10 @@ html:not(.js) .look { display: none; }
 @media (min-width: 860px) { .care .cols { grid-template-columns: 1fr 1fr; } }
 
 /* Cierre */
-.end { --paper: #0a0a0a; --ink: #faf9f6; position: relative; background: var(--paper); color: var(--ink); min-height: 92svh; display: grid; place-items: center; text-align: center; overflow: hidden; }
+.end { --paper: #0a0a0a; --ink: #faf9f6; position: relative; background: var(--paper); color: var(--ink); min-height: 78svh; display: grid; place-items: center; text-align: center; overflow: hidden; }
 .end canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .2; }
-.end .wrap { position: relative; padding: 120px 0; }
+.end .wrap { position: relative; padding: 96px 0; }
+@media (max-width: 959px) { .end { min-height: 62svh; } }
 .end h2 { font-size: clamp(38px, 8vw, 116px); margin-bottom: 40px; }
 
 footer { --paper: #0a0a0a; --ink: #faf9f6; background: var(--paper); color: var(--soft); font-size: 15px; padding: 40px 0 56px; border-top: 1px solid var(--line); }

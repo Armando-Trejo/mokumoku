@@ -16,6 +16,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -25,6 +26,9 @@ import logcat.LogPriority
 import mihon.domain.extension.interactor.AddExtensionStore
 import mihon.domain.extension.interactor.GetExtensionStores
 import tachiyomi.core.common.util.system.logcat
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * From the address of a repository to everything in the reader's languages ready to use, in one step.
@@ -57,6 +61,9 @@ class SourceSetup(
         if (job?.isActive != true) mutableState.value = State.Idle
     }
 
+    /** What a friend needs to get the same sources by touching a link, or null while there is nothing to share. */
+    val shareLink = stores.subscribe().map { list -> linkFor(list.map { it.indexUrl }) }
+
     /** Goes on although the page is left. */
     fun activate(address: String, languages: Set<MangaLanguage>) {
         if (job?.isActive == true) return
@@ -75,7 +82,7 @@ class SourceSetup(
 
     private suspend fun run(address: String, languages: Set<MangaLanguage>): State {
         val before = stores.get().map { it.indexUrl }.toSet()
-        if (addStore(address).isFailure) return State.WrongAddress
+        if (addressesIn(address).map { addStore(it) }.none { it.isSuccess }) return State.WrongAddress
         val new = stores.get().map { it.indexUrl }.filter { it !in before }.toSet()
         extensions.findAvailableExtensions()
         val installed = extensions.loadedExtensionsFlow.first().map { it.pkgName }.toSet()
@@ -114,15 +121,48 @@ class SourceSetup(
     companion object {
         private const val LIST_WAIT = 10_000L
         private const val INSTALL_WAIT = 90_000L
+        private const val MAX_SHARED = 5
+        private const val SHARE_PAGE = "https://armando-trejo.github.io/mokumoku/f/#"
         private val ADDRESS = Regex("""https://[^\s"'<>]+""")
 
         fun isWanted(extension: Extension.Available, languages: Set<MangaLanguage>): Boolean =
             !extension.isNsfw &&
                 (listOf(extension.lang) + extension.sources.map { it.lang }).any { code -> languages.any { it.matches(code) } }
 
-        /** Understands the address alone, inside a message, or the page of the file instead of the file. */
+        private fun plain(text: String) =
+            if (text.contains("%3A%2F%2F", ignoreCase = true)) runCatching { URLDecoder.decode(text, "UTF-8") }.getOrDefault(text) else text
+
+        private fun links(text: String) =
+            ADDRESS.findAll(plain(text).replace(SHARE_PAGE, " ")).map { it.value.trimEnd('.', ',', ')', ']') }.distinct().take(MAX_SHARED)
+
+        private fun isIndex(link: String) = link.substringBefore('?').let { it.endsWith(".json") || it.endsWith(".pb") }
+
+        /** What was copied is a repository without doubt, and not any other link: it can be filled in without asking. */
+        fun isRepository(text: String): Boolean = links(text).any(::isIndex)
+
+        /** All of them when a friend shares several; from any other text, only the first link. */
+        fun addressesIn(text: String): List<String> {
+            val all = links(text).filter(::isIndex).toList().ifEmpty { links(text).take(1).toList() }
+            return all.mapNotNull(::addressIn).distinct()
+        }
+
+        /** After the #, so what is shared never reaches the server of the page. Links with a key inside stay private. */
+        fun linkFor(addresses: List<String>): String? = addresses
+            .filter { it.startsWith("https://") && isIndex(it) && '?' !in it && '@' !in it }
+            .take(MAX_SHARED)
+            .takeIf { it.isNotEmpty() }
+            ?.let { SHARE_PAGE + URLEncoder.encode(it.joinToString(" "), "UTF-8").replace("+", "%20") }
+
+        /** Who is behind each address, in the words a person can check: the site, and on GitHub also the account. */
+        fun ownersOf(text: String): String = addressesIn(text).mapNotNull { address ->
+            val uri = runCatching { URI(address) }.getOrNull() ?: return@mapNotNull null
+            val isGitHub = uri.host == "github.com" || uri.host == "raw.githubusercontent.com"
+            if (isGitHub) "github.com/" + uri.path.trim('/').substringBefore('/') else uri.host
+        }.distinct().joinToString(", ")
+
+        /** Understands the address alone, inside a message, in an "add" link, or the page of the file instead of the file. */
         fun addressIn(text: String): String? {
-            val found = ADDRESS.find(text)?.value?.trimEnd('.', ',', ')', ']', '/') ?: return null
+            val found = links(text).firstOrNull()?.trimEnd('/') ?: return null
             val file = found.replace(Regex("""^(https://github\.com/[^/]+/[^/]+)/blob/"""), "$1/raw/")
             val name = file.substringBefore('?').substringAfterLast('/')
             return if (name.endsWith(".json") || name.endsWith(".pb")) file else "$file/index.min.json"

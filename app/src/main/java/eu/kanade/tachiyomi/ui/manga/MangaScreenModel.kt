@@ -168,6 +168,10 @@ import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 import kotlin.math.floor
 import androidx.compose.runtime.State as RuntimeState
 
@@ -607,6 +611,9 @@ class MangaScreenModel(
         fetchChapters: Boolean,
     ) {
         val state = successState ?: return
+        // MOKU -->
+        updateSuccessState { it.copy(hasFailed = false) }
+        // MOKU <--
         try {
             withIOContext {
                 val update = updateMangaFromRemote(
@@ -633,17 +640,23 @@ class MangaScreenModel(
             // the app), which would crash the app instead of showing in the snackbar
         } catch (e: Throwable) {
             // KMK <--
+            // MOKU: a failed connection comes with a technical text that only says it in English
+            val isOffline = e is UnknownHostException || e is ConnectException || e is SocketTimeoutException || e is SSLException
             val message = if (e is NoChaptersException) {
                 context.stringResource(MR.strings.no_chapters_error)
             } else {
                 logcat(LogPriority.ERROR, e)
-                with(context) { e.formattedMessage }
+                if (isOffline) context.getString(R.string.moku_refresh_failed) else with(context) { e.formattedMessage }
             }
 
             // MOKU: the page already explains that there are no chapters
             if (e !is NoChaptersException) {
-                screenModelScope.launch {
-                    snackbarHostState.showSnackbar(message = message)
+                updateSuccessState { it.copy(hasFailed = true) }
+                val isExplained = isOffline && successState?.chapters?.isEmpty() == true
+                if (!isExplained) {
+                    screenModelScope.launch {
+                        snackbarHostState.showSnackbar(message = message)
+                    }
                 }
             }
             // KMK -->
@@ -1993,6 +2006,9 @@ class MangaScreenModel(
             val trackingCount: Int = 0,
             val hasLoggedInTrackers: Boolean = false,
             val isRefreshingData: Boolean = false,
+            // MOKU --> the source could not be asked, which is not the same as having no chapters
+            val hasFailed: Boolean = false,
+            // MOKU <--
             val dialog: Dialog? = null,
             val hasPromptedToAddBefore: Boolean = false,
             val hideMissingChapters: Boolean = false,

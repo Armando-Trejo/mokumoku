@@ -79,7 +79,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import logcat.LogPriority
-import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.storage.UniFileTempFileManager
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -700,6 +699,7 @@ class ReaderViewModel @JvmOverloads constructor(
         // Save last page read and mark as read if needed
         viewModelScope.launchNonCancellable {
             updateChapterProgress(selectedChapter, page/* SY --> */, hasExtraPage/* SY <-- */)
+            recordOpened(selectedChapter) // MOKU
         }
 
         if (selectedChapter != getCurrentChapter()) {
@@ -720,6 +720,7 @@ class ReaderViewModel @JvmOverloads constructor(
     private val social: SocialRepository = Injekt.get()
     private val groups: Groups = Injekt.get()
     private val countedChapters = mutableSetOf<Long>()
+    private val openedChapters = mutableSetOf<Long>()
     private var preloadedFrom: Long? = null
 
     /** The person does not want this work in their history or their numbers. Where they left off is still kept. */
@@ -755,6 +756,15 @@ class ReaderViewModel @JvmOverloads constructor(
                 downloadManager.downloadChapters(mangas.getValue(mangaId), chapters)
             }
         }
+    }
+
+    /**
+     * The history was only written on leaving the reader: a phone that closes the app before that would leave a title
+     * out of it. The time spent is still added on the way out.
+     */
+    private suspend fun recordOpened(readerChapter: ReaderChapter) {
+        val id = readerChapter.chapter.id ?: return
+        if (!leavesNoTrace && openedChapters.add(id)) upsertHistory.await(HistoryUpdate(id, Date(), 0))
     }
 
     private fun onChapterFinished(readerChapter: ReaderChapter) {
@@ -1181,18 +1191,6 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     // SY -->
-    fun toggleCropBorders(): Boolean {
-        val readingMode = getMangaReadingMode()
-        val isPagerType = ReadingMode.isPagerType(readingMode)
-        val isWebtoon = ReadingMode.WEBTOON.flagValue == readingMode
-        return if (isPagerType) {
-            readerPreferences.cropBorders.toggle()
-        } else if (isWebtoon) {
-            readerPreferences.cropBordersWebtoon.toggle()
-        } else {
-            readerPreferences.cropBordersContinuousVertical.toggle()
-        }
-    }
     // SY <--
 
     /**
@@ -1215,10 +1213,6 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     // SY -->
-    fun showEhUtils(visible: Boolean) {
-        mutableState.update { it.copy(ehUtilsVisible = visible) }
-    }
-
     fun setIndexChapterToShift(index: Long?) {
         mutableState.update { it.copy(indexChapterToShift = index) }
     }
@@ -1235,37 +1229,16 @@ class ReaderViewModel @JvmOverloads constructor(
         mutableState.update { it.copy(doublePages = doublePages) }
     }
 
-    fun openAutoScrollHelpDialog() {
-        mutableState.update { it.copy(dialog = Dialog.AutoScrollHelp) }
+    // MOKU -->
+    /** Seconds between moves of the strip. Null stops it. */
+    fun autoAdvance(seconds: String?) {
+        mutableState.update { it.copy(autoScroll = seconds != null, ehAutoscrollFreq = seconds ?: it.ehAutoscrollFreq) }
     }
-
-    fun openBoostPageHelp() {
-        mutableState.update { it.copy(dialog = Dialog.BoostPageHelp) }
-    }
-
-    fun openRetryAllHelp() {
-        mutableState.update { it.copy(dialog = Dialog.RetryAllHelp) }
-    }
-
-    fun toggleAutoScroll(enabled: Boolean) {
-        mutableState.update { it.copy(autoScroll = enabled) }
-    }
-
-    fun setAutoScrollFrequency(frequency: String) {
-        mutableState.update { it.copy(ehAutoscrollFreq = frequency) }
-    }
+    // MOKU <--
     // SY <--
 
     fun showLoadingDialog() {
         mutableState.update { it.copy(dialog = Dialog.Loading) }
-    }
-
-    fun openReadingModeSelectDialog() {
-        mutableState.update { it.copy(dialog = Dialog.ReadingModeSelect) }
-    }
-
-    fun openOrientationModeSelectDialog() {
-        mutableState.update { it.copy(dialog = Dialog.OrientationModeSelect) }
     }
 
     fun openPageDialog(page: ReaderPage/* SY --> */, extraPage: ReaderPage? = null/* SY <-- */) {
@@ -1275,6 +1248,12 @@ class ReaderViewModel @JvmOverloads constructor(
     fun openSettingsDialog() {
         mutableState.update { it.copy(dialog = Dialog.Settings) }
     }
+
+    // MOKU -->
+    fun openAllSettings() {
+        mutableState.update { it.copy(dialog = Dialog.AllSettings) }
+    }
+    // MOKU <--
 
     fun closeDialog() {
         mutableState.update { it.copy(dialog = null) }
@@ -1591,7 +1570,6 @@ class ReaderViewModel @JvmOverloads constructor(
         val currentPageText: String = "",
         val meta: RaisedSearchMetadata? = null,
         val mergedManga: Map<Long, Manga>? = null,
-        val ehUtilsVisible: Boolean = false,
         val lastShiftDoubleState: Boolean? = null,
         val indexPageToShift: Int? = null,
         val indexChapterToShift: Long? = null,
@@ -1612,8 +1590,7 @@ class ReaderViewModel @JvmOverloads constructor(
     sealed interface Dialog {
         data object Loading : Dialog
         data object Settings : Dialog
-        data object ReadingModeSelect : Dialog
-        data object OrientationModeSelect : Dialog
+        data object AllSettings : Dialog
 
         // SY -->
         data object ChapterList : Dialog
@@ -1625,12 +1602,6 @@ class ReaderViewModel @JvmOverloads constructor(
             val extraPage: ReaderPage? = null,
             // SY <--
         ) : Dialog
-
-        // SY -->
-        data object AutoScrollHelp : Dialog
-        data object RetryAllHelp : Dialog
-        data object BoostPageHelp : Dialog
-        // SY <--
     }
 
     sealed interface Event {

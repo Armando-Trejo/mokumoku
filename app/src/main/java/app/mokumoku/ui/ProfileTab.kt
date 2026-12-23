@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mokumoku.data.CoverChoice
 import app.mokumoku.data.DiaryEntry
 import app.mokumoku.data.MokuList
 import app.mokumoku.data.MokuProfile
@@ -151,7 +152,7 @@ data object PerfilTab : Tab {
                     ProfileHeader(
                         profile,
                         name = profile.name.ifBlank { user?.name.orEmpty() }.ifBlank { stringResource(R.string.moku_reader) },
-                        banner = profile.bannerPath?.let(::File) ?: profile.bannerUrl,
+                        banner = rememberBanner(null, profile),
                         photo = profile.avatarPath?.let(::File),
                         onBanner = { isPickingBanner = true },
                         onPhoto = { isPickingPhoto = true },
@@ -272,9 +273,7 @@ data object PerfilTab : Tab {
                 onOpen = { current?.let(open) },
                 onPick = { work ->
                     social.saveProfile { old ->
-                        val favorites = old.favorites.filterNot { it.canonicalId == work.canonicalId }.toMutableList()
-                        if (slot < favorites.size && current != null) favorites[slot] = work else favorites.add(work)
-                        old.copy(favorites = favorites.take(4))
+                        old.copy(favorites = CoverChoice.withFavorite(old.favorites, work, slot))
                     }
                 },
                 onRemove = {
@@ -286,7 +285,7 @@ data object PerfilTab : Tab {
             )
         }
         if (isPickingPhoto) PhotoSheet { isPickingPhoto = false }
-        if (isPickingBanner) BannerSheet(panels, profile.bannerPath) { isPickingBanner = false }
+        if (isPickingBanner) BannerSheet(panels, profile.bannerPath, hasBanner = profile.bannerAt > 0 || profile.bannerUrl != null) { isPickingBanner = false }
     }
 }
 
@@ -645,7 +644,7 @@ private fun FavoriteSheet(
 }
 
 @Composable
-private fun BannerSheet(panels: List<PanelCrop>, current: String?, onDismiss: () -> Unit) {
+private fun BannerSheet(panels: List<PanelCrop>, current: String?, hasBanner: Boolean, onDismiss: () -> Unit) {
     val social = remember { Injekt.get<SocialRepository>() }
     MokuSheet(onDismiss, stringResource(R.string.moku_change_banner)) {
         if (panels.isEmpty()) {
@@ -690,17 +689,17 @@ private fun BannerSheet(panels: List<PanelCrop>, current: String?, onDismiss: ()
                     )
                 }
             }
-            if (current != null) {
-                MokuPill(
-                    stringResource(R.string.moku_remove_banner),
-                    {
-                        social.setBanner(null)
-                        onDismiss()
-                    },
-                    Modifier.fillMaxWidth().padding(horizontal = MokuGutter),
-                    filled = false,
-                )
-            }
+        }
+        if (hasBanner) {
+            MokuPill(
+                stringResource(R.string.moku_remove_banner),
+                {
+                    social.setBanner(null)
+                    onDismiss()
+                },
+                Modifier.fillMaxWidth().padding(horizontal = MokuGutter),
+                filled = false,
+            )
         }
     }
 }
