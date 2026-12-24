@@ -10,6 +10,7 @@ import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FamousWorks.Shelf
 import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.WorkKinds
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.Category
@@ -90,6 +91,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         val isFamousLoading: Boolean = true,
         /** The reader has sources in their languages, where those can be read. */
         val hasSources: Boolean = false,
+        /** No source has been added yet: there is more to read than what is shown. */
+        val isSetupPending: Boolean = false,
         val saved: Set<Long> = emptySet(),
         /** Saved works with chapters that arrived since they were last opened. */
         val arrived: List<Manga> = emptyList(),
@@ -141,6 +144,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     private val preferences: MokuPreferences = Injekt.get()
     private val data: DataUse = Injekt.get()
     private val kindOf: WorkKinds = Injekt.get()
+    private val setup: SourceSetup = Injekt.get()
     private var opening: Job? = null
     private var loading: Job? = null
 
@@ -182,6 +186,9 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
             val comics = sourceManager.get(FreeComics.ID) as? FreeComics ?: return@launch
             val works = opener.save(comics.works(), FreeComics.ID)
             mutableState.update { it.copy(free = works) }
+        }
+        screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
+            setup.isPending.distinctUntilChanged().collectLatest { isPending -> mutableState.update { it.copy(isSetupPending = isPending) } }
         }
         screenModelScope.launch {
             preferences.languagesFlow.distinctUntilChanged().drop(1).collectLatest { refresh() }
@@ -330,6 +337,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         preferences.askedNotices.set(true)
         return true
     }
+
+    fun remindSetupLater() = setup.remindLater()
 
     fun openedNews(mangaId: Long) = newChapters.forget(mangaId)
 

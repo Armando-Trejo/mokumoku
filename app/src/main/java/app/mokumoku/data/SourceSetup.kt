@@ -1,6 +1,7 @@
 package app.mokumoku.data
 
 import app.mokumoku.core.MangaLanguage
+import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.source.service.SourcePreferences
@@ -18,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -46,6 +48,7 @@ class SourceSetup(
     private val sourcePreferences: SourcePreferences,
     private val basePreferences: BasePreferences,
     private val network: NetworkHelper,
+    private val preferences: MokuPreferences,
 ) {
     sealed interface State {
         data object Idle : State
@@ -76,6 +79,13 @@ class SourceSetup(
 
     fun activate(address: String, languages: Set<MangaLanguage>) = start(State.WrongAddress) { run(address, languages) }
 
+    /** Nobody has added a source yet, and the reminder has not been put away. */
+    val isPending = combine(extensions.loadedExtensionsFlow, preferences.setupHiddenAt.changes()) { installed, hiddenAt ->
+        shouldRemind(installed.size, hiddenAt, System.currentTimeMillis())
+    }
+
+    fun remindLater() = preferences.setupHiddenAt.set(System.currentTimeMillis())
+
     /** «Ampliar catálogo»: nobody has to know what a source is, the project says where they are. */
     fun expand(languages: Set<MangaLanguage>) = start(State.Unavailable) {
         val readme = try {
@@ -86,8 +96,14 @@ class SourceSetup(
             logcat(LogPriority.INFO, e) { "The README did not arrive" }
             null
         } ?: return@start State.Offline
-        val address = catalogIn(readme) ?: return@start State.Unavailable
-        run(address, languages).let { if (it is State.WrongAddress) State.Unavailable else it }
+        val result = catalogIn(readme)?.let { run(it, languages) } ?: State.Unavailable
+        if (result is State.Unavailable || result is State.WrongAddress) {
+            // The reminder would only lead to a closed door.
+            remindLater()
+            State.Unavailable
+        } else {
+            result
+        }
     }
 
     /** Goes on although the page is left. */
@@ -150,6 +166,7 @@ class SourceSetup(
         private const val README_WAIT = 15_000L
         private const val README = "https://raw.githubusercontent.com/Armando-Trejo/mokumoku/main/README.md"
         private const val MAX_SHARED = 5
+        private const val REMIND_AGAIN = 14 * 24 * 60 * 60 * 1000L
         private const val SHARE_PAGE = "https://armando-trejo.github.io/mokumoku/f/#"
         private val ADDRESS = Regex("""https://[^\s"'<>\[\]()`|]+""")
         private val COMMENT = Regex("""<!--.*?-->""", RegexOption.DOT_MATCHES_ALL)
@@ -157,6 +174,9 @@ class SourceSetup(
             """^#{1,6}[ \t]*Ampliar cat[aá]logo[ \t]*$(.*?)(?=^#{1,6}[ \t]|\z)""",
             setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
         )
+
+        fun shouldRemind(installed: Int, hiddenAt: Long, now: Long): Boolean =
+            installed == 0 && (hiddenAt == 0L || now - hiddenAt >= REMIND_AGAIN)
 
         /** What is written under the heading «Ampliar catálogo» of the README, if there is a link there. */
         fun catalogIn(readme: String): String? =

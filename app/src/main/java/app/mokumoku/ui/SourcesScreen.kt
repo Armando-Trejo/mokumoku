@@ -89,7 +89,7 @@ class SourcesScreen(
             state is State.WrongAddress -> R.string.moku_sources_not_done
             address != null -> R.string.moku_sources_found
             hasLink -> R.string.moku_have_link
-            else -> R.string.moku_welcome_sources
+            else -> R.string.moku_expand
         }
         MokuPage(stringResource(R.string.moku_sources_list), navigator::pop) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()) {
@@ -100,7 +100,7 @@ class SourcesScreen(
                 )
                 // Once there is a result, only the result is said.
                 val text = when (heading) {
-                    R.string.moku_welcome_sources -> R.string.moku_expand_text
+                    R.string.moku_expand -> R.string.moku_expand_text
                     R.string.moku_sources_found -> R.string.moku_sources_found_text
                     else -> null
                 }

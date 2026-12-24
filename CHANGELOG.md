@@ -1,5 +1,10 @@
 # Cambios
 
+## 1.12.0
+
+- El paso para agregar más fuentes ahora se llama «Termina de configurar», y su botón, «Accede a todo el catálogo».
+- Si todavía no lo has hecho, Inicio te lo recuerda con un aviso pequeño. Se quita con la X y desaparece solo cuando ya tienes fuentes.
+
 ## 1.11.0
 
 - «Ampliar catálogo»: un solo botón agrega más fuentes en tu idioma, sin pegar enlaces. Está en la bienvenida y en Ajustes. Si por el momento no hay más fuentes disponibles, la app te lo dice.

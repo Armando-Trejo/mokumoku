@@ -358,7 +358,7 @@
     <string name="moku_privacy_visible">What others see</string>
     <string name="moku_privacy_visible_text">Anybody can see your profile, comments, reviews, public lists and what you share in Community. Your whole diary and your followers are seen by people with an account. Nobody sees your email or your library. You choose what is seen in Profile → What my profile shows, and any entry can be only for you. With the private diary on, only your name, photo, username and comments are shown.</string>
     <string name="moku_privacy_services">Other services</string>
-    <string name="moku_privacy_services_text">Works and covers come from MangaDex, peppercarrot.com and the sources you turn on. Updates and the “Expand catalogue” link come from GitHub. As with any website, they receive your IP address.</string>
+    <string name="moku_privacy_services_text">Works and covers come from MangaDex, peppercarrot.com and the sources you turn on. Updates and the “Get the full catalogue” link come from GitHub. As with any website, they receive your IP address.</string>
     <string name="moku_privacy_delete">Deleting your data</string>
     <string name="moku_privacy_delete_text">Settings → Account → Delete account. Your likes remain without your name, and so do the reports you sent. Whoever blocked you keeps your name in their private list.</string>
     <string name="moku_rules">Community rules</string>
@@ -537,7 +537,7 @@
     <string name="moku_public_name_text">This is the name others see. It can be a nickname, and you can change it in your profile.</string>
     <string name="moku_error_google">Google sign-in did not open. Check that this phone has a Google account, or use your email.</string>
     <string name="moku_free_comics">Free comics with an open licence</string>
-    <string name="moku_welcome_sources">Expand your catalogue</string>
+    <string name="moku_welcome_sources">Finish setting up</string>
     <string name="moku_expand_text">With one touch, the app adds more sites to take manga from.</string>
     <string name="moku_welcome_sources_text">You can already read. With one touch, the app adds more sites to take manga from.</string>
     <string name="moku_repository_address">Link</string>
@@ -711,7 +711,7 @@
     <string name="moku_change_languages">Change languages</string>
     <string name="moku_better_yours">Available in your languages in %1$s</string>
     <string name="moku_nothing_yours_title">This source does not have the title in your languages</string>
-    <string name="moku_nothing_yours_text">Another source may have it. Expand your catalogue, or add another reading language.</string>
+    <string name="moku_nothing_yours_text">Another source may have it. Get the full catalogue, or add another reading language.</string>
     <string name="moku_history">Reading history</string>
     <string name="moku_history_summary">What you have read, and how to remove it</string>
     <string name="moku_history_note">Only you see it. Tap ⋮ beside a work to remove it from here and from Home.</string>
@@ -871,7 +871,8 @@
     <string name="moku_share_sources_summary">A friend turns them on by touching your link</string>
     <string name="moku_share_sources_message">These are my MokuMoku sources. Touch the link and then “Turn on”: %1$s</string>
     <string name="moku_have_link">I already have a link to sources</string>
-    <string name="moku_expand">Expand catalogue</string>
+    <string name="moku_expand">Get the full catalogue</string>
+    <string name="moku_setup_reminder">You can have more manga: add more sources with one touch.</string>
     <string name="moku_expand_also">Also in %1$s</string>
     <string name="moku_expand_notice">Other people make these sources, not MokuMoku.</string>
     <string name="moku_expand_unavailable">It is not available for now. You can try another day from Settings.</string>

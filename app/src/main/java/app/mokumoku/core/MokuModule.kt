@@ -44,7 +44,7 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { Groups(get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }
-        addSingletonFactory { SourceSetup(get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { SourceSetup(get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { Discovery(get(), get(), get(), get(), get()) }
         addSingletonFactory { FamousWorks(get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { EditionFinder(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }

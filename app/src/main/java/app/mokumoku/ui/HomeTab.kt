@@ -172,6 +172,9 @@ data object InicioTab : Tab {
                         }
                     }
                     item("kinds", "kinds") { KindChips(state.kind, model::show, Modifier.padding(top = 14.dp)) }
+                    if (state.isSetupPending && !state.isOffline && !state.isEmpty) {
+                        item("setup", "setup") { SetupReminder({ navigator.push(SourcesScreen()) }, model::remindSetupLater) }
+                    }
                     if (state.isOffline && !state.isEmpty) {
                         item("offline", "card") {
                             MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp), model::refresh) {
@@ -237,6 +240,28 @@ data object InicioTab : Tab {
             }
         }
         if (showModes) ModeSheet { showModes = false }
+    }
+
+    /** For who skipped that step of the welcome. It can be put away, and it goes alone once there are sources. */
+    @Composable
+    private fun SetupReminder(onOpen: () -> Unit, onHide: () -> Unit) {
+        MokuCard(
+            Modifier.fillMaxWidth().padding(horizontal = MokuGutter).padding(top = 20.dp, bottom = 4.dp),
+            onOpen,
+            PaddingValues(start = 18.dp, top = 12.dp, end = 6.dp, bottom = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.moku_welcome_sources), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.moku_setup_reminder),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_close), onHide)
+            }
+        }
     }
 
     @Composable

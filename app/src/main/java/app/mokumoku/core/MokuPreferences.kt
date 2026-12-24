@@ -74,6 +74,9 @@ class MokuPreferences(
     /** The permission to announce chapters was already asked to who was reading. */
     val askedNotices: Preference<Boolean> = preferenceStore.getBoolean("moku_asked_notices", false)
 
+    /** When the reminder to finish setting up was put away, 0 if never. */
+    val setupHiddenAt: Preference<Long> = preferenceStore.getLong("moku_setup_hidden_at", 0L)
+
     /** Also gets the next chapters ready with mobile data. */
     val preloadOnMobile: Preference<Boolean> = preferenceStore.getBoolean("moku_preload_mobile", false)
 

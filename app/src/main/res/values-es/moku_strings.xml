@@ -358,7 +358,7 @@
     <string name="moku_privacy_visible">Qué ven los demás</string>
     <string name="moku_privacy_visible_text">Cualquiera puede ver tu perfil, comentarios, reseñas, listas públicas y lo que compartes en Comunidad. Tu diario completo y tus seguidores los ve quien tenga cuenta. Nadie ve tu correo ni tu biblioteca. Tú eliges qué se ve en Perfil → Qué se ve en mi perfil, y cualquier entrada puede ser solo para ti. Con el diario privado solo se ven tu nombre, tu foto, tu usuario y tus comentarios.</string>
     <string name="moku_privacy_services">Otros servicios</string>
-    <string name="moku_privacy_services_text">Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives. Las actualizaciones y el enlace de «Ampliar catálogo», de GitHub. Como cualquier página, reciben tu dirección IP.</string>
+    <string name="moku_privacy_services_text">Las obras y portadas llegan de MangaDex, de peppercarrot.com y de las fuentes que actives. Las actualizaciones y el enlace de «Accede a todo el catálogo», de GitHub. Como cualquier página, reciben tu dirección IP.</string>
     <string name="moku_privacy_delete">Borrar tus datos</string>
     <string name="moku_privacy_delete_text">Ajustes → Cuenta → Borrar cuenta. Tus me gusta quedan sin tu nombre, igual que los reportes que enviaste. Quien te haya bloqueado conserva tu nombre en su lista privada.</string>
     <string name="moku_rules">Reglas de la comunidad</string>
@@ -537,7 +537,7 @@
     <string name="moku_public_name_text">Es el nombre que ven los demás. Puede ser un apodo y lo cambias cuando quieras en tu perfil.</string>
     <string name="moku_error_google">No se abrió el ingreso con Google. Revisa que el teléfono tenga una cuenta de Google o usa tu correo.</string>
     <string name="moku_free_comics">Cómics gratuitos con licencia libre</string>
-    <string name="moku_welcome_sources">Amplía tu catálogo</string>
+    <string name="moku_welcome_sources">Termina de configurar</string>
     <string name="moku_expand_text">Con un toque, la app agrega más sitios de donde tomar mangas.</string>
     <string name="moku_welcome_sources_text">Ya puedes leer. Con un toque, la app agrega más sitios de donde tomar mangas.</string>
     <string name="moku_repository_address">Enlace</string>
@@ -711,7 +711,7 @@
     <string name="moku_change_languages">Cambiar idiomas</string>
     <string name="moku_better_yours">Disponible en tus idiomas en %1$s</string>
     <string name="moku_nothing_yours_title">Esta fuente no tiene el título en tus idiomas</string>
-    <string name="moku_nothing_yours_text">Otra fuente puede tenerlo. Amplía tu catálogo, o agrega otro idioma de lectura.</string>
+    <string name="moku_nothing_yours_text">Otra fuente puede tenerlo. Accede a todo el catálogo, o agrega otro idioma de lectura.</string>
     <string name="moku_history">Historial de lectura</string>
     <string name="moku_history_summary">Lo que has leído y cómo quitarlo</string>
     <string name="moku_history_note">Solo lo ves tú. Toca ⋮ junto a una obra para quitarla de aquí y del inicio.</string>
@@ -871,7 +871,8 @@
     <string name="moku_share_sources_summary">Un amigo las activa al tocar tu enlace</string>
     <string name="moku_share_sources_message">Estas son mis fuentes de MokuMoku. Toca el enlace y luego «Activar»: %1$s</string>
     <string name="moku_have_link">Ya tengo un enlace de fuentes</string>
-    <string name="moku_expand">Ampliar catálogo</string>
+    <string name="moku_expand">Accede a todo el catálogo</string>
+    <string name="moku_setup_reminder">Puedes tener más mangas: agrega más fuentes con un toque.</string>
     <string name="moku_expand_also">También en %1$s</string>
     <string name="moku_expand_notice">Estas fuentes las hacen otras personas, no MokuMoku.</string>
     <string name="moku_expand_unavailable">Por el momento no está disponible. Puedes intentarlo otro día desde Ajustes.</string>

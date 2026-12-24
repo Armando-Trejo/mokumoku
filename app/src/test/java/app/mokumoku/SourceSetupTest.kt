@@ -70,6 +70,17 @@ class SourceSetupTest {
     }
 
     @Test
+    fun `the reminder waits two weeks after being put away and ends with the first source`() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 1_000 * day
+        SourceSetup.shouldRemind(installed = 0, hiddenAt = 0, now = now) shouldBe true
+        SourceSetup.shouldRemind(installed = 0, hiddenAt = now, now = now) shouldBe false
+        SourceSetup.shouldRemind(installed = 0, hiddenAt = now - 13 * day, now = now) shouldBe false
+        SourceSetup.shouldRemind(installed = 0, hiddenAt = now - 14 * day, now = now) shouldBe true
+        SourceSetup.shouldRemind(installed = 1, hiddenAt = 0, now = now) shouldBe false
+    }
+
+    @Test
     fun `a private address is never shared`() {
         SourceSetup.linkFor(emptyList()) shouldBe null
         SourceSetup.linkFor(listOf("https://example.org/index.pb?token=abc", "https://me:key@example.org/index.pb")) shouldBe null

@@ -82,7 +82,7 @@ También:
 
 <img src="docs/assets/readme/catalogo.webp" alt="Una persona lee entre estantes llenos hasta el techo" width="100%">
 
-¿No encuentras el título que buscas? Toca **«Ampliar catálogo»** y la app agrega más fuentes en tu idioma: los sitios de donde toma los mangas. El botón está en la bienvenida, en Ajustes y en la búsqueda, cuando un título no aparece.
+¿No encuentras el título que buscas? Toca **«Accede a todo el catálogo»** y la app agrega más fuentes en tu idioma: los sitios de donde toma los mangas. El botón está en la bienvenida, en Ajustes y en la búsqueda, cuando un título no aparece.
 
 <!--
   PARA QUIEN ADMINISTRA EL PROYECTO
