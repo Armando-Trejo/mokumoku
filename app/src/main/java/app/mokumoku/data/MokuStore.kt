@@ -2,6 +2,7 @@ package app.mokumoku.data
 
 import android.app.Application
 import app.mokumoku.core.StartGuard
+import app.mokumoku.source.Loan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -48,8 +49,12 @@ class MokuStore(context: Application, private val json: Json) {
         persisted("canonical", MapSerializer(String.serializer(), String.serializer()), emptyMap())
     private val _pushedLibrary =
         persisted("library-pushed", MapSerializer(String.serializer(), String.serializer()), emptyMap())
+    private val _loans = persisted("lenders", MapSerializer(String.serializer(), Loan.serializer()), emptyMap())
     private val languagesByWork =
         persisted("chapter-languages", MapSerializer(String.serializer(), String.serializer()), emptyMap())
+
+    /** Which sources complete the chapters of each work, by its source and address. */
+    val loans: StateFlow<Map<String, Loan>> = _loans.asStateFlow()
 
     val profile: StateFlow<MokuProfile> = _profile.asStateFlow()
     val diary: StateFlow<List<DiaryEntry>> = _diary.asStateFlow()
@@ -148,6 +153,12 @@ class MokuStore(context: Application, private val json: Json) {
     }
 
     fun rememberCanonical(key: String, id: String) = _canonical.update { it + (key to id) }
+
+    fun setLoan(key: String, loan: Loan) = _loans.update { all ->
+        // That a work needs nobody is only worth knowing for some days.
+        val old = System.currentTimeMillis() - 15 * 86_400_000L
+        all.filterValues { it.lenders.isNotEmpty() || it.lookedAt > old } + (key to loan)
+    }
 
     /** Remembers with which languages the chapters of a work were listed; true when they changed since. */
     fun chapterLanguagesChanged(mangaId: Long, signature: String): Boolean {

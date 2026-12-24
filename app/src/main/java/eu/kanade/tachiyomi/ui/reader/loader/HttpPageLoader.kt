@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
+import app.mokumoku.source.Borrowed
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
@@ -125,7 +126,7 @@ internal class HttpPageLoader(
             if (e is CancellationException) {
                 throw e
             }
-            source.getPageList(chapter.chapter)
+            source.getPageList(/* MOKU --> */ Borrowed.asGiven(chapter.chapter) /* MOKU <-- */)
         }
         // SY -->
         val rp = pages.mapIndexed { index, page ->

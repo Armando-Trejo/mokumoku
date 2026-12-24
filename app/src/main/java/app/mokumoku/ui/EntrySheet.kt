@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.DiaryEntry
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.SameWorks
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkRef
 import app.mokumoku.data.toWorkRef
@@ -256,7 +257,8 @@ fun WorkPickerSheet(title: String, onPick: (WorkRef) -> Unit, onDismiss: () -> U
         val saved = Injekt.get<GetLibraryManga>().await().sortedByDescending { it.lastRead }.map { it.manga }
         val read = Injekt.get<GetHistory>().subscribe("", null, null, null).first()
             .map { it.mangaId }.distinct().take(RECENT).mapNotNull { getManga.await(it) }
-        library = (saved + read).map { it.toWorkRef(canonical.peek(it)) } + store.diary.value.map { it.work }
+        library = Injekt.get<SameWorks>().together(saved + read) { it.id }
+            .map { copies -> copies.first().let { it.toWorkRef(canonical.peek(it)) } } + store.diary.value.map { it.work }
     }
     LaunchedEffect(query) {
         found = emptyList()

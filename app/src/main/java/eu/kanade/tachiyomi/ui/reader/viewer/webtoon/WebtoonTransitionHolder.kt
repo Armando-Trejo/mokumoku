@@ -5,14 +5,15 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import androidx.annotation.ColorInt
-import androidx.appcompat.widget.AppCompatButton
 import androidx.appcompat.widget.AppCompatTextView
 import androidx.core.view.isNotEmpty
 import androidx.core.view.isVisible
+import com.google.android.material.button.MaterialButton
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderTransitionView
+import eu.kanade.tachiyomi.ui.reader.viewer.wearPlain
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -136,7 +137,8 @@ class WebtoonTransitionHolder(
             text = context.getString(eu.kanade.tachiyomi.R.string.moku_failed_title)
         }
 
-        val retryBtn = AppCompatButton(context).apply {
+        val retryBtn = MaterialButton(context).apply {
+            wearPlain()
             wrapContent()
             text = context.stringResource(MR.strings.action_retry)
             setOnClickListener {
@@ -151,7 +153,8 @@ class WebtoonTransitionHolder(
         // MOKU -->
         transition.to?.let { chapter ->
             pagesContainer.addView(
-                AppCompatButton(context).apply {
+                MaterialButton(context).apply {
+                    wearPlain()
                     wrapContent()
                     setText(eu.kanade.tachiyomi.R.string.moku_change_source)
                     setOnClickListener { viewer.activity.changeSource(chapter) }

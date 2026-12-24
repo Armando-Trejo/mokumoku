@@ -73,6 +73,7 @@ import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkReview
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
+import app.mokumoku.source.Borrowed
 import app.mokumoku.source.Category
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexChapters
@@ -117,6 +118,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.service.SourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -210,7 +212,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
     val isMissingStart = first != null && first.chapterNumber >= 2
     val coverage = remember(state.chapters) { Coverage.of(state.chapters.map { it.chapter.chapterNumber.toFloat() }) }
-    val better = rememberBetterEdition(state, hasStarted)
+    val better = rememberBetterEdition(state, hasStarted, actions.refresh)
+    // Without chapters, nothing is said until the other sources were asked.
+    val isStuck = first == null && !state.isRefreshingData && !better.isBusy && better.hasLooked
     // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
     val isWaiting = isMissingStart && !hasStarted && !manga.favorite && !better.hasLooked
     val onRead: () -> Unit = { if (isWaiting) better.willRead = true else (next ?: first)?.let(actions.open) }
@@ -250,14 +254,14 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (first == null && !state.isRefreshingData && !better.isBusy && !state.hasFailed && onChangeSource != null) {
+                        if (isStuck && !state.hasFailed && onChangeSource != null) {
                             MokuPill(
                                 stringResource(R.string.moku_change_source),
                                 onChangeSource,
                                 Modifier.weight(1f),
                                 icon = MokuIcons.Swap,
                             )
-                        } else if (first == null && !state.isRefreshingData && !better.isBusy) {
+                        } else if (isStuck) {
                             MokuPill(
                                 stringResource(R.string.moku_try_again),
                                 actions.refresh,
@@ -298,9 +302,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 } else if (coverage.missing > 0 && better.hasLooked && !hasStarted && !isLocal && !state.isRefreshingData) {
                     item("missing") { MissingChapters(manga.title, state.source.name.substringBefore(" · "), coverage, better, onChangeSource) }
                 }
-                if (first == null && !state.isRefreshingData && state.hasFailed) {
+                if (isStuck && state.hasFailed) {
                     item("failed") { CouldNotLoad(onChangeSource) }
-                } else if (first == null && !state.isRefreshingData && !better.isBusy && better.found?.isEnglishOnly != false && !isLocal) {
+                } else if (isStuck && better.found?.isEnglishOnly != false && !isLocal) {
                     item("nolanguage") { NothingInLanguages(manga.title) }
                 }
                 item("about") { About(manga) }
@@ -323,6 +327,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         actions,
                         onChangeSource,
                         !isLocal,
+                        better,
                         { showDownloads = true },
                     ) { chapter ->
                         navigator.push(
@@ -637,29 +642,33 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     onChangeSource: (() -> Unit)?,
     /** The files of the phone are in the language they are in. */
     hasLanguages: Boolean,
+    better: BetterEdition,
     onDownload: () -> Unit,
     onComments: (Chapter) -> Unit,
 ) {
     item("chapters") {
-        Row(
-            Modifier.fillMaxWidth().padding(start = MokuGutter, end = 10.dp, top = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Seal("話", size = 30.dp)
-            Text(
-                plural(R.string.moku_one_chapter, R.string.moku_many_chapters, chapters.size),
-                Modifier.weight(1f),
-                // Next to three buttons, on a narrow phone it does not fit at its size.
-                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
-                maxLines = 1,
-                style = MaterialTheme.typography.titleLarge,
-            )
-            if (hasLanguages) LanguageButton(size = 40.dp)
-            if (actions.downloadMany != null && chapters.isNotEmpty()) {
-                MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), onDownload)
+        Column(Modifier.fillMaxWidth().animateContentSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = MokuGutter, end = 10.dp, top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Seal("話", size = 30.dp)
+                Text(
+                    plural(R.string.moku_one_chapter, R.string.moku_many_chapters, chapters.size),
+                    Modifier.weight(1f),
+                    // Next to three buttons, on a narrow phone it does not fit at its size.
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
+                    maxLines = 1,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                if (hasLanguages) LanguageButton(size = 40.dp)
+                if (actions.downloadMany != null && chapters.isNotEmpty()) {
+                    MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), onDownload)
+                }
+                MokuIconButton(MokuIcons.ListIcon, stringResource(R.string.moku_sort_filter), actions.sortAndFilter)
             }
-            MokuIconButton(MokuIcons.ListIcon, stringResource(R.string.moku_sort_filter), actions.sortAndFilter)
+            AddedChapters(better, Modifier.padding(horizontal = MokuGutter, vertical = 4.dp))
         }
     }
     if (chapters.isEmpty()) {
@@ -749,6 +758,9 @@ private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting:
                 },
                 // The longest one goes last: it is what gets cut.
                 chapter.scanlator?.ifBlank { null },
+                // Another source has it.
+                remember(chapter.url) { Borrowed.lender(chapter.url)?.let { Injekt.get<SourceManager>().getOrStub(it).name } }
+                    ?.let { stringResource(R.string.moku_from_source, it) },
             )
             if (facts.isNotEmpty()) Tag(facts.joinToString("  ·  "))
         }
@@ -813,24 +825,26 @@ private fun SelectionBar(selected: List<ChapterList.Item>, actions: WorkActions)
                 if (allRead) MokuIcons.Reread else MokuIcons.Check,
                 stringResource(if (allRead) R.string.moku_mark_unread else R.string.moku_mark_read),
                 { actions.markRead(chapters, !allRead) },
+                ink = colors.background,
             )
             if (chapters.size == 1) {
                 MokuIconButton(
                     MokuIcons.Down,
                     stringResource(R.string.moku_mark_previous),
                     { actions.markPrevious(chapters.first()) },
+                    ink = colors.background,
                 )
             }
             actions.download?.let { download ->
                 MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), {
                     download(selected, ChapterDownloadAction.START)
                     actions.selectAll(false)
-                })
+                }, ink = colors.background)
             }
             if (selected.any { it.isDownloaded }) {
-                MokuIconButton(MokuIcons.Trash, stringResource(R.string.moku_delete_download), { actions.delete(chapters) })
+                MokuIconButton(MokuIcons.Trash, stringResource(R.string.moku_delete_download), { actions.delete(chapters) }, ink = colors.background)
             }
-            MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_cancel), { actions.selectAll(false) })
+            MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_cancel), { actions.selectAll(false) }, ink = colors.background)
         }
     }
 }

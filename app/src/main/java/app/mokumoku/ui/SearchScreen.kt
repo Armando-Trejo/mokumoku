@@ -33,9 +33,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,6 +164,10 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
     private val opener: WorkOpener = Injekt.get()
     private val titles: TitleIndex = Injekt.get()
     private val finder: EditionFinder = Injekt.get()
+
+    /** What the sources were asked, and the work that was surely meant. */
+    @Volatile
+    private var asked: Pair<List<String>, KnownWork?>? = null
     private val preferences: MokuPreferences = Injekt.get()
     val history = preferences.searches.stateIn(screenModelScope, SharingStarted.Eagerly, emptyList())
     private var search: Job? = null
@@ -250,6 +258,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             }
             val places = finder.places(withForeign = true)
             val queries = finder.queries(meant, sure)
+            this@SearchModel.asked = queries to sure
             val asked = AtomicInteger()
             val permits = Semaphore(EditionFinder.AT_ONCE)
             places.map { place ->
@@ -481,8 +490,13 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
     fun open(work: FoundWork, onReady: (Long) -> Unit) {
         screenModelScope.launch(StartGuard.quiet) {
             val canonicalId = MokuMemo.from(work.face.memo).canonicalId
-            val id = withContext(Dispatchers.IO) { finder.save(work.best, canonicalId).id }
-            onReady(id)
+            asked?.let { (queries, sure) ->
+                val titles = work.editions.map { it.manga.ogTitle } + work.known?.names.orEmpty()
+                finder.noteHeard(work.best.manga, queries, titles, isKnown = sure != null && sure == work.known)
+            }
+            val manga = withContext(Dispatchers.IO) { finder.save(work.best, canonicalId) }
+            onReady(manga.id)
+            finder.prepare(manga)
         }
     }
 
@@ -569,8 +583,12 @@ class SearchScreen(private val initial: String = "") : Screen() {
                     LanguageButton(size = 50.dp)
                 }
                 val list = rememberLazyListState()
-                // What was just searched is added on top, and another search is another list.
-                LaunchedEffect(state.query, history.firstOrNull()) { list.scrollToItem(0) }
+                // What was just searched is added on top.
+                LaunchedEffect(history.firstOrNull()) { list.scrollToItem(0) }
+                var hasMoved by remember(state.query) { mutableStateOf(false) }
+                LaunchedEffect(state.query) { snapshotFlow { list.isScrollInProgress }.collect { if (it) hasMoved = true } }
+                // The best ones may arrive last, above the others: the list stays at the top until the reader moves it.
+                SideEffect { if (!hasMoved) list.requestScrollToItem(0) }
                 LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (state.query.trim().length < 2) {
                         if (history.isNotEmpty()) {

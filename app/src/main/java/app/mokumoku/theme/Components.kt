@@ -351,12 +351,13 @@ fun MokuIconButton(
     style: IconStyle = IconStyle.Plain,
     enabled: Boolean = true,
     size: Dp = 46.dp,
+    ink: Color = colors.onBackground,
 ) {
     val source = remember { MutableInteractionSource() }
     val tint = when (style) {
         IconStyle.Filled -> colors.onPrimary
         IconStyle.OnImage -> Color.White
-        else -> colors.onBackground
+        else -> ink
     }
     Box(
         modifier
@@ -970,6 +971,6 @@ fun ratingLabel(rating: Double): String =
 
 @Composable
 fun plural(@StringRes one: Int, @StringRes many: Int, count: Int): String =
-    if (count == 1) stringResource(one) else stringResource(many, count)
+    stringResource(if (count == 1) one else many, count)
 
 val GutterPadding = PaddingValues(horizontal = MokuGutter)

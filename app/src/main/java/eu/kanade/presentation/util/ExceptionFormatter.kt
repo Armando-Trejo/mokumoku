@@ -12,6 +12,10 @@ import java.net.UnknownHostException
 context(context: Context)
 val Throwable.formattedMessage: String
     get() {
+        // MOKU: some sources wrap the failure and leave only the system's words, in English
+        if (message.orEmpty().startsWith("Unable to resolve host") && !context.isOnline()) {
+            return context.stringResource(MR.strings.exception_offline)
+        }
         when (this) {
             is HttpException -> return context.stringResource(MR.strings.exception_http, code)
             is UnknownHostException -> {

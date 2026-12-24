@@ -1,8 +1,10 @@
 package app.mokumoku.data
 
+import app.mokumoku.source.Borrowed
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.model.History
 import java.util.Date
+import kotlin.math.floor
 
 /**
  * A source can stop listing a chapter: it changed its address, a group took it down, or the reader chose other
@@ -33,7 +35,10 @@ object OwnChapters {
      * @param history of the title, by chapter.
      */
     fun plan(missing: List<Chapter>, listed: List<Chapter>, history: Map<Long, History>): Plan {
-        val byNumber = listed.filter { it.isRecognizedNumber }.groupBy { it.chapterNumber }
+        val numbered = listed.filter { it.isRecognizedNumber }
+        val byNumber = numbered.groupBy { it.chapterNumber }
+        val byWhole = numbered.groupBy { floor(it.chapterNumber) }
+        val lent = missing.filter { it.isRecognizedNumber && Borrowed.isBorrowed(it.url) }.groupBy { floor(it.chapterNumber) }
         val kept = mutableListOf<Chapter>()
         val moves = mutableListOf<Move>()
 
@@ -44,7 +49,27 @@ object OwnChapters {
             val same = if (chapter.isRecognizedNumber) byNumber[chapter.chapterNumber].orEmpty() else emptyList()
             val heir = same.firstOrNull { it.scanlator == chapter.scanlator } ?: same.firstOrNull()
             if (heir == null) {
-                kept += chapter
+                // One that was lent in parts can arrive whole, or the other way round.
+                val parts = lent[floor(chapter.chapterNumber)].orEmpty()
+                val heirs = byWhole[floor(chapter.chapterNumber)].orEmpty().distinctBy { it.chapterNumber }
+                if (chapter !in parts || heirs.isEmpty()) {
+                    kept += chapter
+                    return@forEach
+                }
+                val isRead = parts.all { it.read }
+                val last = if (isRead) heirs.maxBy { it.chapterNumber } else heirs.minBy { it.chapterNumber }
+                heirs.forEach { to ->
+                    moves += Move(
+                        from = chapter.id,
+                        to = to,
+                        read = isRead || to.read,
+                        bookmark = to.bookmark || (chapter.bookmark && to == last),
+                        // Its pages are not the same.
+                        lastPageRead = to.lastPageRead,
+                        readAt = trace?.takeIf { it.wasRead() && to == last }?.readAt,
+                        readDuration = if (to == last) trace?.readDuration ?: 0L else 0L,
+                    )
+                }
                 return@forEach
             }
             moves += Move(

@@ -107,7 +107,7 @@ class YearScreen : Screen() {
         var year by rememberSaveable { mutableStateOf(LocalDate.now().year) }
         var summary by remember { mutableStateOf<YearInManga?>(null) }
         var isBusy by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { chapters = log.chapters() }
+        LaunchedEffect(Unit) { chapters = log.byWork() }
         LaunchedEffect(year, chapters, diary) { summary = chapters?.let { log.year(year, it, diary) } }
         val picture = rememberGraphicsLayer()
 

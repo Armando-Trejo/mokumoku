@@ -79,7 +79,7 @@ import java.util.Locale
 @Composable
 fun rememberReadChapters(profile: MokuProfile): List<ReadChapter>? {
     val chapters by produceState<List<ReadChapter>?>(null, profile.chaptersRead) {
-        value = Injekt.get<ReadingLog>().chapters().also { Injekt.get<MokuStore>().catchUp(it) }
+        value = Injekt.get<ReadingLog>().byWork().also { Injekt.get<MokuStore>().catchUp(it) }
     }
     return chapters
 }

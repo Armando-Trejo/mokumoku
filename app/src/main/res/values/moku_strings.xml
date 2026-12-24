@@ -169,6 +169,7 @@
     <string name="moku_sources_permission">To add sources, allow MokuMoku to install them.</string>
     <string name="moku_just_now">Just now</string>
     <string name="moku_sources_allow">Allow</string>
+    <string name="moku_from_source">Source: %1$s</string>
     <string name="moku_page_n">Page %1$s</string>
     <string name="moku_page_number">Page number</string>
     <string name="moku_page_number_summary">Small, at the foot of the page</string>
@@ -878,4 +879,7 @@
     <string name="moku_expand_unavailable">It is not available for now. You can try another day from Settings.</string>
     <string name="moku_expand_offline">There is no connection. Check your internet and try again.</string>
     <string name="moku_search_again">Search again</string>
+    <string name="moku_added_looking">Looking for newer chapters…</string>
+    <string name="moku_added_one">1 chapter added from %1$s</string>
+    <string name="moku_added_many">%1$d chapters added from %2$s</string>
 </resources>

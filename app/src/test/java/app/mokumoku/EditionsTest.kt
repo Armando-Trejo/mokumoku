@@ -10,6 +10,7 @@ import app.mokumoku.data.TitleIndex
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.MokuMemo
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.runBlocking
@@ -165,6 +166,27 @@ class EditionsTest {
     }
 
     @Test
+    fun `among those that are nearly as complete, the one that is up to date`() {
+        val behind = edition("One Piece", 1, language = 0, coverage = Coverage.of((1..1100).map { it.toFloat() }))
+        val current = edition("One Piece", 2, language = 0, coverage = Coverage.of((1..1165).map { it.toFloat() }))
+        Editions.best(listOf(behind, current))?.manga?.source shouldBe 2
+    }
+
+    @Test
+    fun `one chapter behind is still up to date`() {
+        val first = edition("One Piece", 1, coverage = Coverage.of((1..1164).map { it.toFloat() }))
+        val second = edition("One Piece", 2, coverage = Coverage.of((1..1165).map { it.toFloat() }))
+        Editions.best(listOf(first, second))?.manga?.source shouldBe 1
+    }
+
+    @Test
+    fun `a chapter with a wrong number does not make a source the newest`() {
+        val wrong = edition("One Piece", 1, coverage = Coverage.of(((1..1150) + 9999).map { it.toFloat() }))
+        val good = edition("One Piece", 2, language = 0, coverage = Coverage.of((1..1165).map { it.toFloat() }))
+        Editions.best(listOf(wrong, good))?.manga?.source shouldBe 2
+    }
+
+    @Test
     fun `nearly the same chapters is decided by the language of the reader`() {
         val spain = edition("Naruto", 1, language = 1, coverage = Coverage.of((1..700).map { it.toFloat() }))
         val latin = edition("Naruto", 2, language = 0, coverage = Coverage.of((1..680).map { it.toFloat() }))
@@ -233,6 +255,56 @@ class EditionsTest {
         val own = edition("Naruto", 2, coverage = Coverage.of((1..300).map { it.toFloat() }))
         Editions.best(listOf(other, own)) shouldBe own
         other.isEnglishOnly shouldBe false
+    }
+
+    @Test
+    fun `a glued name and the one with a sign are the same`() {
+        listOf("SpyXFamily", "SPY×FAMILY", "Spy x Family", "SPY X FAMILY", "Spy Family").map(Editions::fold).distinct().size shouldBe 1
+        Editions.fold("DanDaDan") shouldBe Editions.fold("Dan Da Dan")
+        Editions.fold("ReLIFE") shouldBe Editions.fold("Re LIFE")
+        // Without capitals inside there is nothing to set apart.
+        Editions.spaced("Kingdom") shouldBe "Kingdom"
+        Editions.spaced("One Piece") shouldBe "One Piece"
+        Editions.spaced("MAPPA") shouldBe "MAPPA"
+    }
+
+    @Test
+    fun `what goes before the colon is also its name when only it has it`() = runBlocking {
+        val names = index.names()
+        fun known(title: String) = Editions.foldedNames(title).firstNotNullOfOrNull(names.byName)
+        val frieren = known("Sousou no Frieren")!!
+        listOf("Frieren", "FRIEREN", "Sousou no Frieren ES", "Frieren: Beyond Journey's End").forEach { known(it) shouldBe frieren }
+        known("SPY x FAMILY ES") shouldBe known("Spy x Family")
+        // Anything can be called like this.
+        listOf("Mapping", "Daybreak", "Templo", "Sincerely", "Security").forEach { known(it) shouldBe null }
+    }
+
+    @Test
+    fun `the short name goes with the long one and its other stories do not`() {
+        search(
+            "Frieren",
+            edition("Frieren: Beyond Journey's End", 1),
+            edition("Frieren", 2),
+            edition("Sousou no Frieren ES", 3),
+            edition("Sousou no Frieren", 4),
+            edition("Sousou no Frieren (Color)", 5),
+            edition("Sousou no Frieren: Betsu-tan", 6),
+            edition("Frieren Anthology", 7),
+        ).map { work -> work.editions.map { it.manga.source }.sorted() } shouldContainExactlyInAnyOrder
+            listOf(listOf(1L, 2L, 3L, 4L), listOf(5L), listOf(6L), listOf(7L))
+    }
+
+    @Test
+    fun `the sources are asked for the name with its words apart`() {
+        Editions.queries("SpyXFamily", emptyList(), 3) shouldContainExactly listOf("Spy X Family", "SpyXFamily")
+        Editions.queries("SPY×FAMILY", listOf("Spy x Family", "スパイファミリー"), 3) shouldContainExactly
+            listOf("SPY x FAMILY", "SPY×FAMILY")
+        Editions.queries("ReLIFE", emptyList(), 3) shouldContainExactly listOf("ReLIFE", "Re LIFE")
+        Editions.queries("One Piece (Todos los capitulos)", listOf("One Piece"), 3) shouldContainExactly listOf("One Piece")
+        Editions.queries("One Piece (Color)", emptyList(), 3) shouldContainExactly listOf("One Piece (Color)")
+        Editions.queries("[Oshi no Ko]", emptyList(), 3) shouldContainExactly listOf("[Oshi no Ko]")
+        Editions.queries("Shingeki no Kyojin", listOf("Attack on Titan", "進撃の巨人", "Ataque a los Titanes"), 2) shouldContainExactly
+            listOf("Shingeki no Kyojin", "Attack on Titan")
     }
 
     @ParameterizedTest

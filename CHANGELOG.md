@@ -1,5 +1,13 @@
 # Cambios
 
+## 1.13.0
+
+- Los títulos en emisión llegan hasta el capítulo más reciente. Si a la fuente donde lees le faltan capítulos, la app los toma de tus otras fuentes y los pone en la misma lista, en orden. En cada uno se ve de qué fuente viene.
+- Un título que leíste en dos fuentes aparece una sola vez en Inicio y en tu historial, y sigue desde el capítulo donde te quedaste.
+- «Cambiar fuente» encuentra el título en más fuentes.
+- Al seleccionar capítulos ya se ven los botones para marcarlos o descargarlos.
+- Los botones del lector se leen bien cuando una página no carga.
+
 ## 1.12.0
 
 - El paso para agregar más fuentes ahora se llama «Termina de configurar», y su botón, «Accede a todo el catálogo».

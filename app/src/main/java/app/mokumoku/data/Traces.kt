@@ -23,23 +23,30 @@ class Traces(
     private val preferences: MokuPreferences,
     private val social: SocialRepository,
     private val log: ReadingLog,
+    private val same: SameWorks,
 ) {
-    /** One line for each work, the last one read first. */
-    val works: Flow<List<HistoryWithRelations>> = getHistory.subscribe("", null, null, null)
+    /** A work that was read: the last chapter, and its copies in every source. */
+    data class Work(val last: HistoryWithRelations, val ids: List<Long>)
+
+    /** One for each work, the last one read first. */
+    val works: Flow<List<Work>> = getHistory.subscribe("", null, null, null)
         .map { history -> history.distinctBy { it.mangaId } }
         .distinctUntilChanged()
+        .map { read -> same.together(read) { it.mangaId }.map { copies -> Work(copies.first(), copies.map { it.mangaId }) } }
 
     /** Those that are read without leaving any. */
-    val traceless: Flow<List<Manga>> = preferences.traceless.changes().map { keys ->
-        keys.mapNotNull { key ->
-            val source = key.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
-            getByUrl.await(key.substringAfter(':'), source)
-        }.sortedBy { it.title }
+    val traceless: Flow<List<Manga>> = preferences.traceless.changes()
+        .map { keys -> same.together(copies(keys)) { it.id }.map { it.first() }.sortedBy { it.title } }
+
+    private suspend fun copies(keys: Set<String>): List<Manga> = keys.mapNotNull { key ->
+        val source = key.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+        getByUrl.await(key.substringAfter(':'), source)
     }
 
     suspend fun forget(mangaId: Long) {
-        val finished = log.chapters().count { it.mangaId == mangaId }
-        removeHistory.awaitManga(listOf(mangaId))
+        val copies = same.of(mangaId)
+        val finished = log.chapters().count { it.mangaId in copies }
+        removeHistory.awaitManga(copies.toList())
         if (finished > 0) social.forgetChapters(finished)
     }
 
@@ -49,8 +56,9 @@ class Traces(
 
     /** From now on, and also what it had left until today. */
     suspend fun setTraceless(mangaId: Long, isTraceless: Boolean) {
-        val manga = getManga.await(mangaId) ?: return
-        preferences.setTraceless(manga, isTraceless)
+        val hidden = copies(preferences.traceless.get()).map { it.id }
+        val copies = same.of(mangaId) + same.together(listOf(mangaId) + (hidden - mangaId)) { it }.first()
+        copies.mapNotNull { getManga.await(it) }.forEach { preferences.setTraceless(it, isTraceless) }
         if (isTraceless) forget(mangaId)
     }
 }

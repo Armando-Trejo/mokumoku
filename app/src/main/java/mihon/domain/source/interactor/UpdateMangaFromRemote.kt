@@ -2,7 +2,10 @@ package mihon.domain.source.interactor
 
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.OwnChapters
+import app.mokumoku.source.Borrowed
 import app.mokumoku.source.ChapterLanguages
+import app.mokumoku.source.ChapterLending
+import app.mokumoku.source.OneAtATime
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.model.hasCustomCover
@@ -11,6 +14,7 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.all.EHentai
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import logcat.LogPriority
@@ -39,7 +43,21 @@ class UpdateMangaFromRemote(
     // MOKU
     private val mokuPreferences: MokuPreferences,
     private val historyRepository: HistoryRepository,
+    private val lending: ChapterLending,
 ) {
+    // MOKU -->
+    /** Adds to [manga] what its lenders have, without asking its own source again. Returns the chapters that were added. */
+    suspend fun addLent(manga: Manga): List<Chapter> = withIOContext {
+        val source = sourceManager.get(manga.source) ?: return@withIOContext emptyList()
+        val (borrowed, own) = chapterRepository.getChapterByMangaId(manga.id).sortedBy { it.sourceOrder }
+            .partition { Borrowed.isBorrowed(it.url) }
+        if (own.isEmpty()) return@withIOContext emptyList()
+        val (_, answers) = lending.alongside(manga) {}
+        val joined = lending.join(manga, own.map(Chapter::toSChapter), borrowed.map(Chapter::toSChapter), answers)
+        syncChaptersWithSource.await(rawSourceChapters = joined, manga = manga, source = source)
+    }
+    // MOKU <--
+
     /**
      * @param manualFetch Default: `false`. If `true`, it will update cover's last modified date & fetchInterval.
      * It will also mean `downloadChapters = true` if source is [MergedSource].
@@ -104,16 +122,43 @@ class UpdateMangaFromRemote(
         // SY <--
     ): Result<RemoteMangaUpdate> {
         return try {
-            val chapters = chapterRepository.getChapterByMangaId(manga.id)
+            // MOKU --> a source knows nothing of what others lend, and those are asked at the same time
+            val (borrowed, chapters) = chapterRepository.getChapterByMangaId(manga.id)
                 .sortedBy { it.sourceOrder }
-            val update = withIOContext {
+                .partition { Borrowed.isBorrowed(it.url) }
+            val lastNumber = (chapters + borrowed).maxOfOrNull { it.chapterNumber }
+            // What is opened from the search was counted there a moment ago, or is being counted: its chapters are shown
+            // at once, and only the details are left to ask.
+            val counted = if (fetchChapters && !manualFetch && chapters.isEmpty()) {
+                OneAtATime.ask(manga.source, manga.url) { lending.counted(manga) }
+            } else {
+                null
+            }
+            val ready = counted?.let {
+                withIOContext {
+                    syncChaptersWithSource.await(
+                        rawSourceChapters = lending.join(manga, it, borrowed.map(Chapter::toSChapter), null),
+                        manga = manga,
+                        source = source,
+                        manualFetch = false,
+                        fetchWindow = fetchWindow,
+                    )
+                }
+            }
+            if (ready != null && !fetchDetails) {
+                lending.noteAsked(manga)
+                return Result.success(RemoteMangaUpdate(mangaRepository.getMangaById(manga.id), ready))
+            }
+            val asksChapters = fetchChapters && ready == null
+            val request: suspend () -> SMangaUpdate = {
+                // MOKU <--
                 // SY -->
                 if (source is EHentai) {
                     source.getMangaUpdate(
                         manga = manga.toSManga(),
                         chapters = chapters.map(Chapter::toSChapter),
                         fetchDetails = fetchDetails,
-                        fetchChapters = fetchChapters,
+                        fetchChapters = asksChapters,
                         throttleFunc = throttleFunc,
                     )
                 } else {
@@ -122,16 +167,26 @@ class UpdateMangaFromRemote(
                         manga = manga.toSManga(),
                         chapters = chapters.map(Chapter::toSChapter),
                         fetchDetails = fetchDetails,
-                        fetchChapters = fetchChapters,
+                        fetchChapters = asksChapters,
                     )
                 }
             }
+            // MOKU -->
+            val (update, answers) = withIOContext {
+                // The search may be counting the chapters of this same title, and many sources refuse a second request.
+                val inTurn: suspend () -> SMangaUpdate = { OneAtATime.ask(manga.source, manga.url, request) }
+                if (asksChapters) lending.alongside(manga, inTurn) else inTurn() to null
+            }
+            if (fetchChapters) lending.noteAsked(manga)
+            // MOKU <--
             // KMK -->
             val updateResult = withIOContext {
                 // KMK <--
                 awaitUpdateFromSource(manga, update.manga, manualFetch)
                 // SY -->
-                val newChapters = if (source is MergedSource) {
+                val newChapters = if (ready != null) {
+                    ready
+                } else if (source is MergedSource) {
                     source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
                     // KMK -->
                 } else if (!fetchChapters && update.chapters.isEmpty()) {
@@ -169,14 +224,17 @@ class UpdateMangaFromRemote(
                         chapterRepository.removeChaptersWithIds(leftovers.map { it.id })
                         return@withIOContext RemoteMangaUpdate(mangaRepository.getMangaById(manga.id), emptyList())
                     }
-                    // MOKU <--
+                    if (answers != null) lending.lookAtNews(manga, wanted, borrowed.map(Chapter::toSChapter), answers)
                     syncChaptersWithSource.await(
-                        rawSourceChapters = wanted,
+                        rawSourceChapters = lending.join(manga, wanted, borrowed.map(Chapter::toSChapter), answers),
                         manga = manga,
                         source = source,
                         manualFetch = manualFetch,
                         fetchWindow = fetchWindow,
                     )
+                        // A hole that is filled is not a new chapter.
+                        .filterNot { Borrowed.isBorrowed(it.url) && lastNumber != null && it.chapterNumber <= lastNumber }
+                    // MOKU <--
                 }
                 val updatedManga = mangaRepository.getMangaById(manga.id)
                 // KMK -->

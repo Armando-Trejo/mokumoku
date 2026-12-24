@@ -27,6 +27,12 @@ class KnownWork(
     internal val tags: IntArray,
     val titles: List<String>,
 ) {
+    /** What many sources write instead of the whole name: "Frieren" for "Frieren: Beyond Journey's End". */
+    var shorts: List<String> = emptyList()
+        internal set
+
+    val names: List<String> get() = titles + shorts
+
     val title get() = titles.first()
 
     /** For adults, like Berserk or Vagabond: it is found by its name, but nobody is offered it. */
@@ -68,8 +74,37 @@ class TitleIndex(private val lines: () -> BufferedReader) {
         val byName by lazy {
             HashMap<String, KnownWork>(compact.sumOf { it.size } * 2).also { names ->
                 compact.forEachIndexed { rank, titles -> titles.forEach { if (it.isNotEmpty()) names.putIfAbsent(it, works[rank]) } }
+                shorten(names)
             }
         }
+
+        /**
+         * Adds to [names] what goes before the colon, when it has a word that no other work has. Not of the least read:
+         * there is surely something else called like that, more so when it is a single word.
+         */
+        private fun shorten(names: HashMap<String, KnownWork>) {
+            val uses = IntArray(vocabulary.size)
+            val last = IntArray(vocabulary.size) { -1 }
+            words.forEachIndexed { rank, titles ->
+                for (title in titles) {
+                    for (word in title) {
+                        if (last[word] != rank) uses[word]++
+                        last[word] = rank
+                    }
+                }
+            }
+            works.take(WELL_READ).forEach { work ->
+                work.shorts = work.titles.filterIndexed { at, title ->
+                    val start = TitleMatch.words(head(title) ?: return@filterIndexed false)
+                    val key = start.joinToString("")
+                    val isItsOwn = words[work.rank][at].take(start.size).any { uses[it] == 1 && vocabulary[it].length > 3 }
+                    isItsOwn && key.length > 4 && (start.size > 1 || work.rank < MOST_READ) && names.putIfAbsent(key, work) == null
+                }.mapNotNull(::head)
+            }
+        }
+
+        private fun head(title: String): String? =
+            HEAD_ENDS.map(title::indexOf).filter { it > 0 }.minOrNull()?.let { title.take(it).trim() }
     }
 
     private val mutex = Mutex()
@@ -249,6 +284,11 @@ class TitleIndex(private val lines: () -> BufferedReader) {
     }
 
     internal companion object {
+        /** How many of the works, which come in order, are known enough to be called by their short name. */
+        private const val WELL_READ = 3000
+        private const val MOST_READ = 550
+        private val HEAD_ENDS = listOf(": ", " - ", " – ", " — ", " ~")
+
         private const val POPULARITY = .3f
         private const val POPULARITY_ONE_WORD = .6f
         private const val PREFIX = .9f

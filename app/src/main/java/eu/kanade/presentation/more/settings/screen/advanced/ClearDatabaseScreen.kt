@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastMap
+import app.mokumoku.core.MokuPreferences
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
@@ -45,6 +46,7 @@ import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.core.common.util.lang.toLong
 import tachiyomi.core.common.util.lang.withNonCancellableContext
 import tachiyomi.data.Database
+import tachiyomi.domain.manga.repository.CustomMangaRepository
 import tachiyomi.domain.source.interactor.GetSourcesWithNonLibraryManga
 import tachiyomi.domain.source.model.Source
 import tachiyomi.domain.source.model.SourceWithCount
@@ -244,6 +246,11 @@ private class ClearDatabaseScreenModel : StateScreenModel<ClearDatabaseScreenMod
         val state = state.value as? State.Ready ?: return@withNonCancellableContext
         database.mangasQueries.deleteNonLibraryManga(state.selection, keepReadManga.toLong())
         database.historyQueries.removeResettedHistory()
+        // MOKU -->
+        val kept = database.mangasQueries.getAllManga().executeAsList().mapTo(HashSet()) { it._id }
+        Injekt.get<CustomMangaRepository>().keepOnly(kept)
+        Injekt.get<MokuPreferences>().keepOnly(kept)
+        // MOKU <--
     }
 
     fun toggleSelection(source: Source) = mutableState.update { state ->

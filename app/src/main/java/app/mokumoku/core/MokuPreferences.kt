@@ -154,6 +154,24 @@ class MokuPreferences(
         lookedFor.set((listOf("$mangaId:$signature:${System.currentTimeMillis() / DAY}") + others).take(300).joinToString("\n"))
     }
 
+    /** When each work last took what was read of it in other sources, the latest first. */
+    private val followed: Preference<String> = preferenceStore.getString(Preference.appStateKey("moku_followed"), "")
+
+    fun followedAt(mangaId: Long): Long =
+        followed.get().lines().firstOrNull { it.startsWith("$mangaId:") }?.substringAfter(':')?.toLongOrNull() ?: 0
+
+    fun rememberFollowed(mangaId: Long) = synchronized(followed) {
+        val others = followed.get().lines().filter { it.isNotBlank() && !it.startsWith("$mangaId:") }
+        followed.set((listOf("$mangaId:${System.currentTimeMillis()}") + others).take(300).joinToString("\n"))
+    }
+
+    /** The numbers of the works that were deleted go to others, which are not to inherit anything. */
+    fun keepOnly(mangaIds: Set<Long>) = listOf(lookedFor, followed).forEach { saved ->
+        synchronized(saved) {
+            saved.set(saved.get().lines().filter { it.substringBefore(':').toLongOrNull() in mangaIds }.joinToString("\n"))
+        }
+    }
+
     fun forgetSearches() = searchHistory.set("")
 
     private fun searchesExcept(query: String) =

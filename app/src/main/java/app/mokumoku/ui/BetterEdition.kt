@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.Edition
+import app.mokumoku.data.SameWorks
+import app.mokumoku.source.Borrowed
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuGutter
@@ -66,6 +69,12 @@ class BetterEdition {
     var cameFrom by mutableStateOf<String?>(null)
     val isBusy get() = progress != null || isMoving
 
+    /** The other sources are being asked for the chapters that are missing here. */
+    var isCompleting by mutableStateOf(false)
+
+    /** The chapters that they added. */
+    var added by mutableStateOf<EditionFinder.Added?>(null)
+
     /** The other sources were already asked, and this is the one that stays. */
     var hasLooked by mutableStateOf(false)
 
@@ -78,6 +87,9 @@ class BetterEdition {
     /** "Read" was touched while the beginning of the story was still being looked for. */
     var willRead by mutableStateOf(false)
 
+    /** The source that failed was already asked a second time. */
+    var hasRetried = false
+
     /** What is open is in a language that the reader did not choose. */
     var isOtherLanguage by mutableStateOf(false)
 }
@@ -87,7 +99,7 @@ class BetterEdition {
  * goes there by itself; otherwise it only offers it, because what is saved belongs to the reader.
  */
 @Composable
-fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boolean): BetterEdition {
+fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boolean, onRetry: () -> Unit): BetterEdition {
     val manga = state.manga
     val finder = remember { Injekt.get<EditionFinder>() }
     val navigator = LocalNavigator.currentOrThrow
@@ -98,28 +110,57 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
         finder.arrival(manga.id)?.let { better.cameFrom = it }
         if (finder.wasAwaited(manga.id)) better.willRead = true
     }
-    LaunchedEffect(manga.id, languages, state.isRefreshingData, state.chapters.size) {
+    val latest by rememberUpdatedState(state)
+    // What others lend is added by this same search, and is no reason to start it again.
+    val own = remember(state.chapters) { state.chapters.count { !Borrowed.isBorrowed(it.chapter.url) } }
+    LaunchedEffect(manga.id, languages, state.isRefreshingData, own) {
         // The list of chapters may still be arriving.
         delay(600)
         if (state.isRefreshingData || better.found != null || better.isMoving) return@LaunchedEffect
+        if (own == 0 && better.hasRetried) {
+            better.hasRetried = false
+            better.hasLooked = true
+            return@LaunchedEffect
+        }
+        fun numbers() = latest.chapters.map { it.chapter.chapterNumber.toFloat() }
+        suspend fun look(): Edition? = withContext(Dispatchers.IO) {
+            if (!better.hasOthers || !finder.isPoor(manga, numbers())) return@withContext null
+            finder.better(manga, numbers()) {
+                better.progress = it
+                better.isUnheard = it.isUnheard
+            }
+        }
         try {
-            val numbers = state.chapters.map { it.chapter.chapterNumber.toFloat() }
             better.hasOthers = withContext(Dispatchers.IO) { finder.hasOthers() }
-            val edition = withContext(Dispatchers.IO) {
-                if (!better.hasOthers || !finder.isPoor(manga, numbers)) return@withContext null
-                finder.better(manga, numbers) {
-                    better.progress = it
+            if (own > 0) withContext(Dispatchers.IO) { finder.refresh(manga) }
+            // Read before from another source, it goes on from there.
+            val isFollowed = own > 0 && Injekt.get<SameWorks>().follow(manga)
+            // Who already reads it here stays here: what is missing comes from the others.
+            val isSettled = manga.favorite || hasStarted || isFollowed
+            val canComplete = better.hasOthers && own > 0 && !finder.isInOtherLanguage(manga)
+            var edition = if (isSettled && canComplete) null else look()
+            if (edition == null && canComplete) {
+                better.progress = null
+                val added = finder.complete(manga, latest.chapters.map { it.chapter }) {
+                    better.isCompleting = true
                     better.isUnheard = it.isUnheard
                 }
+                better.isCompleting = false
+                if (added != null && added.count > 0) better.added = added
+                if (isSettled) edition = look()
             }
             if (edition == null) {
-                better.hasLooked = true
+                // A source that failed may answer the second time, and there is no other one to go to.
+                if (own == 0 && latest.hasFailed) {
+                    better.hasRetried = true
+                    onRetry()
+                } else {
+                    better.hasLooked = true
+                }
                 return@LaunchedEffect
             }
             better.isOtherLanguage = finder.isInOtherLanguage(manga)
-            // Opened in another language on purpose: the way to one's own is offered, not taken. Nor is one that the
-            // reader did not choose opened without asking.
-            if (manga.favorite || hasStarted || better.isOtherLanguage || edition.isEnglishOnly) {
+            if (isSettled || better.isOtherLanguage || edition.isEnglishOnly) {
                 better.found = edition
                 better.hasLooked = true
             } else {
@@ -135,9 +176,29 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
             better.hasLooked = true
         } finally {
             better.progress = null
+            better.isCompleting = false
         }
     }
     return better
+}
+
+/** What the other sources add to the chapters, said next to them. */
+@Composable
+fun AddedChapters(better: BetterEdition, modifier: Modifier = Modifier) {
+    val added = better.added
+    if (!better.isCompleting && added == null) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (added == null) Spinner(modifier = Modifier.size(16.dp))
+        Text(
+            when {
+                added == null -> stringResource(R.string.moku_added_looking)
+                added.count == 1 -> stringResource(R.string.moku_added_one, added.sources.joinToString())
+                else -> stringResource(R.string.moku_added_many, added.count, added.sources.joinToString())
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+    }
 }
 
 /** Says what is being done, or what was found, in the same place. */

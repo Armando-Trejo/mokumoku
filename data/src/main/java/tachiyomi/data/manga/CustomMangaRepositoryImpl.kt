@@ -54,6 +54,14 @@ class CustomMangaRepositoryImpl(context: Context) : CustomMangaRepository {
         saveCustomInfo()
     }
 
+    // MOKU -->
+    @Synchronized
+    override fun keepOnly(mangaIds: Set<Long>) {
+        if (!customMangaMap.keys.retainAll(mangaIds)) return
+        if (customMangaMap.isEmpty()) editJson.delete() else saveCustomInfo()
+    }
+    // MOKU <--
+
     private fun saveCustomInfo() {
         val jsonElements = customMangaMap.values.map { it.toJson() }
         if (jsonElements.isNotEmpty()) {

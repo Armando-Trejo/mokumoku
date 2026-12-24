@@ -9,6 +9,7 @@ import app.mokumoku.data.Discovery
 import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FamousWorks.Shelf
 import app.mokumoku.data.NewChapters
+import app.mokumoku.data.SameWorks
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.WorkKinds
@@ -40,6 +41,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -136,6 +138,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     private val getNextChapters: GetNextChapters = Injekt.get()
     private val getChapters: GetChaptersByMangaId = Injekt.get()
     private val newChapters: NewChapters = Injekt.get()
+    private val same: SameWorks = Injekt.get()
     private val updateManga: UpdateManga = Injekt.get()
     private val social: SocialRepository = Injekt.get()
     private val discovery: Discovery = Injekt.get()
@@ -151,19 +154,34 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     init {
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             Injekt.get<GetHistory>().subscribe("", null, null, null)
-                .map { history -> history.distinctBy { it.mangaId }.take(MAX_READING).map { Triple(it.mangaId, it.chapterId, it.readAt) } }
+                .map { history -> history.distinctBy { it.mangaId }.take(MAX_READING * 3).map { Triple(it.mangaId, it.chapterId, it.readAt) } }
                 .distinctUntilChanged()
+                // The same work may have been read from several sources.
+                .map { read -> same.together(read) { it.first }.take(MAX_READING) }
                 .combine(newChapters.worksFlow.distinctUntilChanged()) { recent, news -> recent to news }
                 .collectLatest { (recent, news) ->
-                    val items = recent.mapNotNull { (mangaId, chapterId) ->
-                        val manga = getManga.await(mangaId) ?: return@mapNotNull null
-                        val next = getNextChapters.await(mangaId, chapterId, onlyUnread = true).firstOrNull()
+                    val items = recent.mapNotNull { copies ->
+                        val (mangaId, chapterId) = copies.first()
+                        val chapters = copies.flatMap { getChapters.await(it.first) }
                         // The same chapter may be there in several versions.
-                        val numbers = getChapters.await(mangaId).groupBy { it.chapterNumber }.values
-                        ReadingItem(manga, next?.id, next?.chapterNumber, numbers.count { all -> all.any { it.read } }, numbers.size, mangaId in news)
+                        val numbers = chapters.groupBy(::number)
+                        val next = getNextChapters.await(mangaId, chapterId, onlyUnread = true)
+                            .firstOrNull { chapter -> numbers[number(chapter)].orEmpty().none { it.read } }
+                            // The last source may be behind the one that was read before.
+                            ?: chapters.filter { it.mangaId != mangaId && it.chapterNumber > (chapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0) }
+                                .minByOrNull { it.chapterNumber }
+                        val manga = getManga.await(next?.mangaId ?: mangaId) ?: return@mapNotNull null
+                        ReadingItem(
+                            manga,
+                            next?.id,
+                            next?.chapterNumber,
+                            numbers.values.count { all -> all.any { it.read } },
+                            numbers.size,
+                            copies.any { it.first in news },
+                        )
                     }
                     mutableState.update { it.copy(reading = items) }
-                    val last = recent.firstOrNull()?.let { getManga.await(it.first) }
+                    val last = recent.firstOrNull()?.let { getManga.await(it.first().first) }
                     // It names the last work: once that one leaves the history, nothing here may still say it.
                     if (state.value.because?.first != last?.title) mutableState.update { it.copy(because = null) }
                     if (last == null) return@collectLatest
@@ -177,7 +195,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             newChapters.worksFlow.distinctUntilChanged().collectLatest { ids ->
-                val works = ids.mapNotNull { getManga.await(it) }
+                val works = same.together(ids.toList()) { it }.mapNotNull { getManga.await(it.first()) }
                 mutableState.update { it.copy(arrived = works) }
             }
         }
@@ -347,6 +365,9 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
             updateManga.awaitUpdateFavorite(mangaId, mangaId !in state.value.saved)
         }
     }
+
+    /** What tells a chapter apart: its number and, for the extras that have none, itself. */
+    private fun number(chapter: Chapter): Double = chapter.chapterNumber.takeIf { it >= 0 } ?: (-1.0 - chapter.id)
 
     companion object {
         /** The page already has what was there last time, or knows that there was nothing. */

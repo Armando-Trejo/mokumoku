@@ -1,6 +1,7 @@
 package eu.kanade.domain.chapter.interactor
 
 import app.mokumoku.data.OwnChapters
+import app.mokumoku.source.Borrowed
 import eu.kanade.domain.chapter.model.copyFromSChapter
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.interactor.GetExcludedScanlators
@@ -95,7 +96,7 @@ class SyncChaptersWithSource(
             var chapter = sourceChapter
 
             // Update metadata from source if necessary.
-            if (source is HttpSource) {
+            if (source is HttpSource && /* MOKU */ !Borrowed.isBorrowed(chapter.url)) {
                 val sChapter = chapter.toSChapter()
                 @Suppress("DEPRECATION")
                 source.prepareNewChapter(sChapter, manga.toSManga())
@@ -166,6 +167,13 @@ class SyncChaptersWithSource(
             val plan = OwnChapters.plan(removedChapters, stillListed + newChapters, history)
             val keptIds = plan.kept.map { it.id }.toSet()
             removedChapters = removedChapters.filterNot { it.id in keptIds }
+            // What was downloaded from who lent it serves for the one that takes its place.
+            removedChapters.filter { it.isRecognizedNumber && Borrowed.isBorrowed(it.url) }.forEach { lent ->
+                val heir = newChapters.firstOrNull { it.chapterNumber == lent.chapterNumber } ?: return@forEach
+                if (downloadManager.isChapterDownloaded(lent.name, lent.scanlator, lent.url, manga.ogTitle, manga.source)) {
+                    downloadManager.renameChapter(source, manga, lent, heir)
+                }
+            }
             plan.moves
         }
         // MOKU <--
@@ -209,8 +217,19 @@ class SyncChaptersWithSource(
         // Date fetch is set in such a way that the upper ones will have bigger value than the lower ones
         // Sources MUST return the chapters from most to less recent, which is common.
         var itemCount = newChapters.size
+        // MOKU -->
+        val before = dbChapters.filter { it.isRecognizedNumber }.sortedBy { it.chapterNumber }
+        // MOKU <--
         var updatedToAdd = newChapters.map { toAddItem ->
             var chapter = toAddItem.copy(dateFetch = nowMillis + itemCount--)
+
+            // MOKU --> a hole that another source fills is no news, and does not send back who is already past it
+            if (Borrowed.isBorrowed(chapter.url)) {
+                val next = before.firstOrNull { it.chapterNumber > chapter.chapterNumber }
+                val previous = before.lastOrNull { it.chapterNumber < chapter.chapterNumber }
+                if (next != null) chapter = chapter.copy(dateFetch = 0, read = next.read && previous?.read != false)
+            }
+            // MOKU <--
 
             if (chapter.chapterNumber in readChapterNumbers && markDuplicateAsRead) {
                 changedOrDuplicateReadUrls.add(chapter.url)

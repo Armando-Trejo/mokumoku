@@ -85,6 +85,34 @@ class OwnChaptersTest {
         OwnChapters.plan(listOf(special), listOf(chapter(2, -1.0)), emptyMap()).kept shouldBe listOf(special)
     }
 
+    @Test
+    fun `one that was lent in parts and arrives whole is read when all of them were`() {
+        val parts = listOf(chapter(1, 181.1, "mokumoku://5/a").copy(read = true), chapter(2, 181.2, "mokumoku://5/b"))
+        val listed = listOf(chapter(-1, 181.0, "/181"), chapter(7, 180.0))
+
+        OwnChapters.plan(parts, listed, history(1L to 50L)).run {
+            kept.shouldBeEmpty()
+            moves.single().run {
+                to.url shouldBe "/181"
+                read shouldBe false
+                readAt shouldBe Date(50)
+            }
+        }
+        OwnChapters.plan(parts.map { it.copy(read = true) }, listed, emptyMap()).moves.single().read shouldBe true
+    }
+
+    @Test
+    fun `one that was lent whole and arrives in parts leaves its mark in all of them`() {
+        val whole = chapter(1, 181.0, "mokumoku://5/a").copy(read = true)
+        val listed = listOf(chapter(-1, 181.2, "/b"), chapter(-1, 181.1, "/a"))
+
+        val plan = OwnChapters.plan(listOf(whole), listed, history(1L to 50L))
+        plan.moves.map { it.to.url to it.read } shouldBe listOf("/b" to true, "/a" to true)
+        plan.moves.map { it.readAt } shouldBe listOf(Date(50), null)
+        // One of the source itself is not taken for another.
+        OwnChapters.plan(listOf(whole.copy(url = "/x")), listed, emptyMap()).kept.map { it.id } shouldBe listOf(1L)
+    }
+
     private fun chapter(id: Long, number: Double, url: String = "/$id") =
         Chapter.create().copy(id = id, chapterNumber = number, url = url)
 

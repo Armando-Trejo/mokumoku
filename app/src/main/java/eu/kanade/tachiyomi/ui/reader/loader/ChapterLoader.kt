@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
+import app.mokumoku.source.Borrowed
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.DownloadProvider
 import eu.kanade.tachiyomi.source.Source
@@ -127,6 +128,9 @@ class ChapterLoader(
                         downloadManager = downloadManager,
                         downloadProvider = downloadProvider,
                     )
+                    // MOKU -->
+                    Borrowed.isBorrowed(chapter.chapter.url) -> lentPages(chapter)
+                    // MOKU <--
                     source is HttpSource -> HttpPageLoader(chapter, source)
                     source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
                         when (format) {
@@ -153,9 +157,20 @@ class ChapterLoader(
                     is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
                 }
             }
+            // MOKU --> the pages of a lent chapter are where it came from
+            Borrowed.isBorrowed(dbChapter.url) -> lentPages(chapter)
+            // MOKU <--
             source is HttpSource -> HttpPageLoader(chapter, source)
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }
     }
+
+    // MOKU -->
+    private fun lentPages(chapter: ReaderChapter): PageLoader {
+        val lender = sourceManager.getOrStub(Borrowed.lender(chapter.chapter.url) ?: 0)
+        if (lender !is HttpSource) error(context.stringResource(MR.strings.source_not_installed, lender.toString()))
+        return HttpPageLoader(chapter, lender)
+    }
+    // MOKU <--
 }

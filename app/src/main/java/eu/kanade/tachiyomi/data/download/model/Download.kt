@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download.model
 
+import app.mokumoku.source.Borrowed
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.delay
@@ -24,6 +25,15 @@ data class Download(
     val chapter: Chapter,
 ) {
     var pages: List<Page>? = null
+
+    // MOKU -->
+    /** Where the pages are asked for: a lent chapter comes from its lender, and is kept with those of the work. */
+    val pageSource: HttpSource
+        get() {
+            val lender = Borrowed.lender(chapter.url) ?: return source
+            return Injekt.get<SourceManager>().getOrStub(lender) as? HttpSource ?: error("Source $lender is not installed")
+        }
+    // MOKU <--
 
     val totalProgress: Int
         get() = pages?.sumOf(Page::progress) ?: 0

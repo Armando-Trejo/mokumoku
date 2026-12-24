@@ -22,6 +22,7 @@ class MangaRestorerTest {
                     object : CustomMangaRepository {
                         override fun get(mangaId: Long) = null
                         override fun set(mangaInfo: CustomMangaInfo) = Unit
+                        override fun keepOnly(mangaIds: Set<Long>) = Unit
                     },
                 )
             }

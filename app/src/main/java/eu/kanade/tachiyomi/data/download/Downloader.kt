@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
+import app.mokumoku.source.Borrowed
 import com.hippo.unifile.UniFile
 import eu.kanade.domain.chapter.model.toSChapter
 import eu.kanade.domain.manga.model.getComicInfo
@@ -377,7 +378,7 @@ class Downloader(
             // If the page list already exists, start from the file
             val pageList = download.pages ?: run {
                 // Otherwise, pull page list from network and add them to download object
-                val pages = download.source.getPageList(download.chapter.toSChapter())
+                val pages = download.pageSource.getPageList(Borrowed.asGiven(download.chapter.toSChapter()))
 
                 if (pages.isEmpty()) {
                     throw Exception(context.stringResource(MR.strings.page_list_empty_error))
@@ -389,7 +390,7 @@ class Downloader(
             }
 
             val dataSaver = if (sourcePreferences.dataSaverDownloader.get()) {
-                DataSaver(download.source, sourcePreferences)
+                DataSaver(download.pageSource, sourcePreferences)
             } else {
                 DataSaver.NoOp
             }
@@ -408,7 +409,7 @@ class Downloader(
                     if (page.imageUrl.isNullOrEmpty()) {
                         page.status = Page.State.LoadPage
                         try {
-                            page.imageUrl = download.source.getImageUrl(page)
+                            page.imageUrl = download.pageSource.getImageUrl(page)
                         } catch (e: Throwable) {
                             page.status = Page.State.Error(e)
                         }
@@ -435,7 +436,7 @@ class Downloader(
                 tmpDir,
                 download.manga,
                 download.chapter,
-                download.source,
+                download.pageSource,
             )
 
             // Only rename the directory if it's downloaded
@@ -489,7 +490,7 @@ class Downloader(
                 imageFile != null -> imageFile
                 chapterCache.isImageInCache(page.imageUrl!!) ->
                     copyImageFromCache(chapterCache.getImageFile(page.imageUrl!!), tmpDir, filename)
-                else -> downloadImage(page, download.source, tmpDir, filename, dataSaver)
+                else -> downloadImage(page, download.pageSource, tmpDir, filename, dataSaver)
             }
 
             // When the page is ready, set page path, progress (just in case) and status
@@ -675,7 +676,7 @@ class Downloader(
             .mapNotNull { track ->
                 track.remoteUrl.takeUnless { url -> url.isBlank() }?.trim()
             }
-            .plus(source.getChapterUrl(chapter.toSChapter()).trim())
+            .plus(source.getChapterUrl(Borrowed.asGiven(chapter.toSChapter())).trim())
             .distinct()
 
         val comicInfo = getComicInfo(

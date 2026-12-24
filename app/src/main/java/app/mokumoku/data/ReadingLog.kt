@@ -20,6 +20,7 @@ class ReadingLog(
     private val handler: DatabaseHandler,
     private val getManga: GetManga,
     private val canonical: CanonicalResolver,
+    private val same: SameWorks,
 ) {
     suspend fun chapters(): List<ReadChapter> {
         val zone = ZoneId.systemDefault()
@@ -28,6 +29,13 @@ class ReadingLog(
                 ReadChapter(mangaId, lastRead?.time?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() } ?: 0, millis)
             }
         }
+    }
+
+    /** The same, with one id for each work even if it was read from several sources. */
+    suspend fun byWork(): List<ReadChapter> {
+        val read = chapters()
+        val one = same.together(read.map { it.mangaId }.distinct()) { it }.flatMap { ids -> ids.map { it to ids.first() } }.toMap()
+        return read.map { it.copy(mangaId = one[it.mangaId] ?: it.mangaId) }
     }
 
     suspend fun year(year: Int, chapters: List<ReadChapter>, diary: List<DiaryEntry>): YearInManga {

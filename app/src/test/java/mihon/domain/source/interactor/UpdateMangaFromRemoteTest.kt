@@ -2,6 +2,7 @@ package mihon.domain.source.interactor
 
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.source.ChapterLending
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.tachiyomi.data.cache.CoverCache
@@ -52,6 +53,15 @@ class UpdateMangaFromRemoteTest {
         coEvery { getHistoryByMangaId(any()) } returns emptyList()
     }
 
+    // MOKU: nobody lends anything, what the source lists is what stays
+    private val lending = mockk<ChapterLending>(relaxed = true) {
+        coEvery { alongside(any(), any<suspend () -> SMangaUpdate>()) } coAnswers {
+            secondArg<suspend () -> SMangaUpdate>()() to emptyList()
+        }
+        every { join(any(), any(), any(), any()) } answers { secondArg() }
+        every { counted(any()) } returns null
+    }
+
     private val updateMangaFromRemote = UpdateMangaFromRemote(
         sourceManager = mockk(),
         chapterRepository = chapterRepository,
@@ -62,6 +72,7 @@ class UpdateMangaFromRemoteTest {
         downloadManager = mockk<DownloadManager>(relaxed = true),
         mokuPreferences = mockk<MokuPreferences> { every { languages } returns listOf(MangaLanguage.SPANISH_LATAM) },
         historyRepository = historyRepository,
+        lending = lending,
     )
 
     @Test
@@ -121,6 +132,37 @@ class UpdateMangaFromRemoteTest {
         name = address
         chapter_number = address.filter(Char::isDigit).toFloat()
         scanlator = by
+    }
+
+    private val counted = listOf(chapter("/es1", "A"), chapter("/es2", "A"))
+
+    @Test
+    fun `what the search has just counted is shown, and only the details are asked`() = runBlocking<Unit> {
+        every { lending.counted(any()) } returns counted
+        val source = mockk<Source> {
+            every { lang } returns "es"
+            coEvery { getMangaUpdate(any(), any(), true, false) } answers { SMangaUpdate(firstArg(), secondArg()) }
+        }
+
+        updateMangaFromRemote(source, manga, fetchDetails = true, fetchChapters = true).isSuccess shouldBe true
+
+        coVerify(exactly = 1) { syncChaptersWithSource.await(counted, any(), any(), any(), any()) }
+        coVerify(exactly = 1) { source.getMangaUpdate(any(), any(), true, false) }
+    }
+
+    @Test
+    fun `refreshing by hand asks the source again`() = runBlocking<Unit> {
+        every { lending.counted(any()) } returns counted
+        val source = mockk<Source> {
+            every { lang } returns "es"
+            coEvery { getMangaUpdate(any(), any(), true, true) } answers { SMangaUpdate(firstArg(), listOf(chapter("/es3", "A"))) }
+        }
+
+        updateMangaFromRemote(source, manga, fetchDetails = true, fetchChapters = true, manualFetch = true).isSuccess shouldBe true
+
+        coVerify(exactly = 1) {
+            syncChaptersWithSource.await(match { list -> list.map { it.url } == listOf("/es3") }, any(), any(), any(), any())
+        }
     }
 
     @Test

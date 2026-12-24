@@ -12,6 +12,7 @@ import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.Groups
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.source.Borrowed
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.model.toDbChapter
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
@@ -1025,7 +1026,12 @@ class ReaderViewModel @JvmOverloads constructor(
 
     fun getChapterUrl(): String? {
         val sChapter = getCurrentChapter()?.chapter ?: return null
-        val source = if (manga?.source == MERGED_SOURCE_ID) {
+        // MOKU -->
+        val lender = Borrowed.lender(sChapter.url)
+        // MOKU <--
+        val source = if (lender != null) {
+            sourceManager.getOrStub(lender) as? HttpSource ?: return null
+        } else if (manga?.source == MERGED_SOURCE_ID) {
             state.value.mergedManga?.get(sChapter.manga_id)?.source?.let { sourceId ->
                 sourceManager.getOrStub(sourceId) as? HttpSource
             }
@@ -1034,7 +1040,7 @@ class ReaderViewModel @JvmOverloads constructor(
         } ?: return null
 
         return try {
-            source.getChapterUrl(sChapter)
+            source.getChapterUrl(/* MOKU --> */ Borrowed.asGiven(sChapter) /* MOKU <-- */)
             // KMK -->
             // Throwable, not Exception: an Error from the extension (TODO(), a class missing from the app) would crash
             // the reader when sharing the chapter or opening it in WebView

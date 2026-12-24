@@ -113,11 +113,11 @@ class HistoryScreen : Screen() {
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    current.groupBy { it.day() }.forEach { (day, read) ->
+                    current.groupBy { it.last.day() }.forEach { (day, read) ->
                         item("day$day", "day") {
                             Tag(dayLabel(day), Modifier.padding(start = MokuGutter, top = 18.dp, bottom = 4.dp))
                         }
-                        items(read, { it.mangaId }, { "work" }) { work ->
+                        items(read.map { it.last }, { it.mangaId }, { "work" }) { work ->
                             WorkLine(
                                 work.coverData,
                                 work.title,
@@ -230,7 +230,7 @@ fun TracesSheet(mangaId: Long, title: String, onDismiss: () -> Unit) {
             onClick = { announce(!isAnnounced) },
             trailing = { MokuSwitch(isAnnounced, ::announce) },
         )
-        if (works.any { it.mangaId == mangaId }) {
+        if (works.any { mangaId in it.ids }) {
             MokuRow(
                 stringResource(R.string.moku_history_remove),
                 icon = MokuIcons.Trash,

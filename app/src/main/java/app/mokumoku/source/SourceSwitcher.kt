@@ -48,7 +48,9 @@ class SourceSwitcher(
             val found = withTimeoutOrNull(SOURCE_TIMEOUT) { attempt(source, manga, chapter, names) } ?: continue
             val (target, targetChapter) = found
             preferences.carryTraceless(manga, target)
+            finder.inherit(manga, target)
             if (manga.favorite) {
+                updateFromRemote.addLent(target)
                 migrateManga(manga, target, replace = true, presetFlags = FLAGS)
             }
             return Target(target.id, targetChapter.id, source.name)
@@ -66,7 +68,7 @@ class SourceSwitcher(
         val wantedId = canonical.peek(manga)
         val work = manga.mangaDexId()?.let { names.byId(it) }
             ?: Editions.foldedNames(manga.ogTitle).firstNotNullOfOrNull(names.byName)
-        val known = listOf(manga.ogTitle) + work?.titles.orEmpty()
+        val known = listOf(manga.ogTitle) + work?.names.orEmpty()
         // Each source lists it by one of its names, not always by this one.
         val match = finder.queries(manga.ogTitle, work).firstNotNullOfOrNull { query ->
             source.getSearchManga(1, query, source.getFilterList()).mangas.firstOrNull { result ->
@@ -77,7 +79,8 @@ class SourceSwitcher(
         match?.let {
             val target = networkToLocalManga(it.toDomainManga(source.id))
             updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()
-            getChapters.await(target.id).firstOrNull { option -> option.chapterNumber == chapter.chapterNumber }
+            getChapters.await(target.id)
+                .firstOrNull { option -> option.chapterNumber == chapter.chapterNumber && !Borrowed.isBorrowed(option.url) }
                 // Listing a chapter is not enough: it has to open.
                 ?.takeIf { option -> finder.opens(source, option.toSChapter()) }
                 ?.let { option -> target to option }

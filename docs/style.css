@@ -65,7 +65,7 @@ a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 1px; 
 .hero .lead { font-size: clamp(18px, 1.6vw, 21px); color: var(--soft); max-width: 25em; margin-bottom: 20px; }
 .hero .do { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
 .hero .mono { color: var(--soft); margin-top: 14px; }
-@media (min-width: 960px) { .hero h1 { font-size: min(5.5vw, 96px); } .hero .wrap { grid-template-columns: 1fr auto; align-items: end; padding-bottom: 56px; } }
+@media (min-width: 960px) { .hero h1 { font-size: min(5.3vw, 80px); } .hero .wrap { grid-template-columns: 1fr auto; align-items: end; padding-bottom: 56px; } }
 @media (max-width: 480px) { .hero .btn { width: 100%; } }
 @media (max-width: 959px) and (max-height: 700px) and (orientation: portrait) {
   .hero .wrap { padding-top: calc(var(--bar) + 34svh); padding-bottom: 28px; gap: 20px; }

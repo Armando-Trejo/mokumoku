@@ -116,7 +116,9 @@ object Editions {
             val words = CanonicalResolver.normalize(match.value).split(' ').filter(String::isNotEmpty)
             if (words.all { it in NOISE }) " " else match.value
         }
-        val words = bare.trim().split(Regex("\\s+"))
+        val written = bare.trim().split(Regex("\\s+"))
+        // "Sousou no Frieren ES" says in which language it is.
+        val words = if (written.size > 1 && written.last() == "ES") written.dropLast(1) else written
         val end = words.indexOfLast { CanonicalResolver.normalize(it).let { word -> word.isNotEmpty() && word !in NOISE_AT_END } }
         return (if (end < 0) words else words.take(end + 1)).joinToString(" ").trim(' ', '-', '–', '|', ':').ifEmpty { title }
     }
@@ -127,8 +129,33 @@ object Editions {
         return maxOf(TitleMatch.score(query, bare), TitleMatch.score(clean(query).ifBlank { query }, bare))
     }
 
+    private val GLUED = Regex("(?<=[\\p{Ll}])(?=[\\p{Lu}])|(?<=[\\p{Lu}])(?=[\\p{Lu}][\\p{Ll}])")
+
+    /** "SpyXFamily" and "SPY×FAMILY" with their words apart, as almost all the sources write them. */
+    fun spaced(title: String): String {
+        val name = title.replace("×", " x ").replace(Regex("\\s+"), " ").trim()
+        return if (' ' in name) name else name.replace(GLUED, " ")
+    }
+
+    /** What to ask the sources for: [first], and those of its other [names] that are not one more spelling of it. */
+    fun queries(first: String, names: List<String>, most: Int): List<String> {
+        // What a site adds in brackets is not found in any other: "One Piece (Todos los capítulos)".
+        val outside = BRACKETS.replace(first, " ").trim()
+        val bare = clean(if (variant(first).isEmpty() && outside.count(Char::isLetter) > 2) outside else first)
+        val apart = spaced(bare)
+        // "ReLIFE" is a name of its own; with three pieces or more, somebody took the spaces out.
+        val chosen = if (apart.count { it == ' ' } > 1) mutableListOf(apart, bare) else mutableListOf(bare, apart)
+        for (name in names) {
+            // In letters every source can look for.
+            if (name.any { it.isLetter() && it > 'ɏ' } || name.length !in 3..70) continue
+            if (variant(name).isNotEmpty()) continue
+            if (chosen.none { TitleMatch.score(it, name) > .7f || TitleMatch.score(name, it) > .7f }) chosen += spaced(name)
+        }
+        return chosen.distinctBy(CanonicalResolver::normalize).take(most)
+    }
+
     /** Written so that the ways of spelling the same name give the same. */
-    fun fold(title: String): String = TitleMatch.words(clean(title)).joinToString("")
+    fun fold(title: String): String = TitleMatch.words(spaced(clean(title))).joinToString("")
 
     /** Every name written in one title: "Shingeki no Kyojin (Attack on Titan)" or "Name / Other name" have two. */
     fun foldedNames(title: String): List<String> {
@@ -222,7 +249,7 @@ object Editions {
         val wantedVariant = variant(query) + CanonicalResolver.normalize(query).split(' ')
         return joinByCover(groups.values.toList(), prints).mapNotNull { group ->
             val hit = group.known?.let { hits[it.mangaDexId] }
-            val titles = group.known?.titles.orEmpty() + group.editions.map { clean(it.manga.ogTitle) }
+            val titles = group.known?.names.orEmpty() + group.editions.map { clean(it.manga.ogTitle) }
             val quality = maxOf(hit?.quality ?: 0f, titles.maxOf { score(query, it) })
             if (quality < atLeast) return@mapNotNull null
             val inOrder = group.editions.sortedWith(ORDER)
@@ -286,16 +313,32 @@ object Editions {
     private const val CLEARLY = .08f
 
     /**
-     * The one to read, once their chapters are known: the most complete, and among those that are nearly as complete the
-     * one that [ORDER] prefers.
+     * The one to read, once their chapters are known: the most complete, and among those that are nearly as complete one
+     * that is up to date, the first for [ORDER].
      */
     fun best(editions: List<Edition>): Edition? {
         val readable = editions.filter { it.coverage == null || it.coverage.count > 0 }
         val own = readable.filterNot { it.isForeign }.ifEmpty { readable }
         val most = own.maxOfOrNull { it.coverage?.value ?: 0f } ?: return null
         if (most == 0f) return own.minWithOrNull(ORDER)
-        return own.filter { (it.coverage?.value ?: 0f) >= most * .85f }
-            .minWithOrNull(compareBy<Edition> { it.coverage?.isWhole != true }.then(compareBy(ORDER) { it.copy(isPartial = false) }))
+        val complete = own.filter { (it.coverage?.value ?: 0f) >= most * .85f }
+        val newest = complete.groupBy { it.language }.mapValues { (_, all) -> newest(all.mapNotNull { it.coverage }) }
+        return complete.minWithOrNull(
+            compareBy<Edition> { it.coverage?.isWhole != true }
+                .thenBy { it.language }
+                .thenBy { (it.coverage?.last ?: 0) < newest.getValue(it.language) - 1 }
+                .then(compareBy(ORDER) { it.copy(isPartial = false) }),
+        )
+    }
+
+    /**
+     * The last chapter there is. Where nothing is missing the last number is right, however far ahead of the others it is;
+     * otherwise, one that nobody else comes near to is a mistake of its source.
+     */
+    private fun newest(all: List<Coverage>): Int {
+        all.filter { it.isWhole }.maxOfOrNull { it.last }?.let { return it }
+        val sorted = all.map { it.last }.sortedDescending()
+        return sorted.zipWithNext().firstOrNull { (one, other) -> one - other <= 10 }?.first ?: sorted.lastOrNull() ?: 0
     }
 
     /** Whether it is worth leaving what is open for [other]: more than a couple of new chapters. */
