@@ -45,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -133,8 +136,7 @@ data object InicioTab : Tab {
         val list = rememberLazyListState()
         val askNotices = rememberNoticePermission()
         var showModes by rememberSaveable { mutableStateOf(false) }
-        var traced by remember { mutableStateOf<Manga?>(null) }
-        traced?.let { TracesSheet(it.id, it.title) { traced = null } }
+        val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it, fromSource = true)) }
 
         androidx.compose.runtime.LaunchedEffect(Unit) {
             toTop.receiveAsFlow().collect { list.animateScrollToItem(0) }
@@ -143,7 +145,9 @@ data object InicioTab : Tab {
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().grain()) {
-                val heroHeight = (maxHeight * .62f).coerceIn(360.dp, 720.dp)
+                // With room beside the words, the whole cover goes there and does not need so much height.
+                val hasRoom = maxWidth >= 520.dp
+                val heroHeight = if (hasRoom) (maxHeight * .56f).coerceIn(300.dp, 440.dp) else (maxHeight * .62f).coerceIn(360.dp, 720.dp)
                 LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 32.dp)) {
                     item("hero", "hero") {
                         when {
@@ -151,13 +155,14 @@ data object InicioTab : Tab {
                                 state.hero,
                                 state.saved,
                                 heroHeight,
+                                hasRoom,
                                 parallax = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset * .35f else 0f },
                                 onOpen = { navigator.push(MangaScreen(it, fromSource = true)) },
                                 onSave = {
                                     if (it !in state.saved) askNotices()
                                     model.toggleSaved(it)
                                 },
-                                onMore = { traced = it },
+                                onMore = { showOptions(it.id, it.title) },
                             )
                             state.isLoading -> Box(Modifier.fillMaxWidth().height(heroHeight).skeleton(0.dp))
                             else -> Box(Modifier.fillMaxWidth().heightIn(min = maxHeight * .8f), Alignment.Center) {
@@ -189,7 +194,7 @@ data object InicioTab : Tab {
                     }
                     if (state.readingShown.isNotEmpty()) {
                         item("reading", "reading") {
-                            ReadingRail(state.readingShown, { model.openedNews(it) }, { navigator.push(HistoryScreen()) }, { traced = it })
+                            ReadingRail(state.readingShown, { model.openedNews(it) }, { navigator.push(HistoryScreen()) }, { showOptions(it.id, it.title) })
                         }
                     }
                     if (state.arrivedShown.isNotEmpty()) {
@@ -313,13 +318,13 @@ data object InicioTab : Tab {
         items: List<HeroItem>,
         saved: Set<Long>,
         height: Dp,
+        hasRoom: Boolean,
         parallax: () -> Float,
         onOpen: (Long) -> Unit,
         onSave: (Long) -> Unit,
         onMore: (Manga) -> Unit,
     ) {
         val pager = rememberPagerState { items.size }
-        val context = LocalContext.current
         Box(Modifier.fillMaxWidth().height(height)) {
             HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].manga.id }) { page ->
                 val item = items[page]
@@ -328,55 +333,25 @@ data object InicioTab : Tab {
                     Modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape)
                         .clickable(onClickLabel = manga.title) { onOpen(manga.id) },
                 ) {
-                    HeroArt(manga, Modifier.fillMaxSize().graphicsLayer { translationY = parallax() })
-                    Column(
-                        Modifier.align(Alignment.BottomStart).fillMaxWidth().widthIn(max = 640.dp)
-                            .padding(start = MokuGutter, end = MokuGutter, bottom = 34.dp).appear(),
-                    ) {
-                        val facts = heroFacts(item)
-                        if (facts.isNotEmpty()) Tag(facts, color = colors.onBackground)
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            manga.title,
-                            style = if (manga.title.length > 28) {
-                                MaterialTheme.typography.headlineLarge
-                            } else {
-                                MaterialTheme.typography.displaySmall
-                            },
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(18.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            MokuPill(
-                                if (item.chapterId != null) {
-                                    stringResource(R.string.moku_continue_chapter, chapterLabel(item.chapterNumber ?: 0.0))
-                                } else {
-                                    stringResource(R.string.moku_read)
-                                },
-                                { if (item.chapterId != null) context.read(manga.id, item.chapterId) else onOpen(manga.id) },
-                                icon = MokuIcons.Book,
-                            )
-                            val isSaved = manga.id in saved
-                            MokuIconButton(
-                                if (isSaved) MokuIcons.BookmarkFilled else MokuIcons.Bookmark,
-                                stringResource(if (isSaved) R.string.moku_remove_library else R.string.moku_save),
-                                { onSave(manga.id) },
-                                Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
-                                IconStyle.Outlined,
-                                size = 48.dp,
-                            )
-                            if (item.chapterId != null) {
-                                MokuIconButton(
-                                    MokuIcons.More,
-                                    stringResource(R.string.moku_history_of, manga.title),
-                                    { onMore(manga) },
-                                    Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
-                                    IconStyle.Outlined,
-                                    size = 48.dp,
-                                )
+                    if (hasRoom) {
+                        HeroBackdrop(manga, Modifier.fillMaxSize().graphicsLayer { translationY = parallax() })
+                        Row(
+                            Modifier.fillMaxSize().statusBarsPadding()
+                                .padding(start = MokuGutter, end = MokuGutter, top = 68.dp, bottom = 34.dp),
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            Column(Modifier.weight(1f).appear()) { HeroWords(item, manga.id in saved, true, onOpen, onSave, onMore) }
+                            Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxHeight(), onLongClick = { onMore(manga) }) {
+                                onOpen(manga.id)
                             }
                         }
+                    } else {
+                        HeroArt(manga, Modifier.fillMaxSize().graphicsLayer { translationY = parallax() })
+                        Column(
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                                .padding(start = MokuGutter, end = MokuGutter, bottom = 34.dp).appear(),
+                        ) { HeroWords(item, manga.id in saved, false, onOpen, onSave, onMore) }
                     }
                 }
             }
@@ -392,6 +367,62 @@ data object InicioTab : Tab {
                     )
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun HeroWords(
+        item: HeroItem,
+        isSaved: Boolean,
+        isLarge: Boolean,
+        onOpen: (Long) -> Unit,
+        onSave: (Long) -> Unit,
+        onMore: (Manga) -> Unit,
+    ) {
+        val context = LocalContext.current
+        val manga = item.manga
+        val facts = heroFacts(item)
+        if (facts.isNotEmpty()) Tag(facts, color = colors.onBackground)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            manga.title,
+            style = when {
+                manga.title.length > (if (isLarge) 48 else 28) -> MaterialTheme.typography.headlineLarge
+                isLarge && manga.title.length <= 28 -> MaterialTheme.typography.displayMedium
+                else -> MaterialTheme.typography.displaySmall
+            },
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            MokuPill(
+                if (item.chapterId != null) {
+                    stringResource(R.string.moku_continue_chapter, chapterLabel(item.chapterNumber ?: 0.0))
+                } else {
+                    stringResource(R.string.moku_read)
+                },
+                { if (item.chapterId != null) context.read(manga.id, item.chapterId) else onOpen(manga.id) },
+                Modifier.weight(1f, fill = false),
+                // Without it, the name and the two round buttons fit on the outer screen of a foldable.
+                icon = MokuIcons.Book.takeIf { LocalConfiguration.current.screenWidthDp >= 380 },
+            )
+            MokuIconButton(
+                if (isSaved) MokuIcons.BookmarkFilled else MokuIcons.Bookmark,
+                stringResource(if (isSaved) R.string.moku_remove_library else R.string.moku_save),
+                { onSave(manga.id) },
+                Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
+                IconStyle.Outlined,
+                size = 48.dp,
+            )
+            MokuIconButton(
+                MokuIcons.More,
+                stringResource(R.string.moku_options_of, manga.title),
+                { onMore(manga) },
+                Modifier.background(colors.background.copy(alpha = .6f), CircleShape),
+                IconStyle.Outlined,
+                size = 48.dp,
+            )
         }
     }
 
@@ -433,7 +464,7 @@ data object InicioTab : Tab {
                                     )
                                     MokuIconButton(
                                         MokuIcons.More,
-                                        stringResource(R.string.moku_history_of, manga.title),
+                                        stringResource(R.string.moku_options_of, manga.title),
                                         { onMore(manga) },
                                         size = 40.dp,
                                     )
@@ -539,10 +570,16 @@ data object InicioTab : Tab {
 /** Covers that slide sideways. */
 @Composable
 fun WorkRail(works: List<Manga>, width: Dp = 122.dp, onOpen: (Manga) -> Unit) {
+    val showOptions = rememberWorkMenu { id -> works.firstOrNull { it.id == id }?.let(onOpen) }
     LazyRow(contentPadding = PaddingValues(horizontal = MokuGutter), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(works, key = { _, item -> item.id }) { index, manga ->
             Column(Modifier.width(width).appear(index)) {
-                Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxWidth()) { onOpen(manga) }
+                Cover(
+                    manga.asMangaCover(),
+                    manga.title,
+                    Modifier.fillMaxWidth(),
+                    onLongClick = { showOptions(manga.id, manga.title) },
+                ) { onOpen(manga) }
                 Spacer(Modifier.height(9.dp))
                 Text(manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -584,6 +621,24 @@ private fun ExploreSection(kind: WorkFormat?) {
                 }
             }
         }
+    }
+}
+
+/** The colors of the cover behind the whole cover, out of focus. */
+@Composable
+private fun HeroBackdrop(manga: Manga, modifier: Modifier = Modifier) {
+    val page = colors.background
+    Box(modifier.background(colors.surfaceContainerHighest)) {
+        AsyncImage(
+            manga.asMangaCover(),
+            null,
+            Modifier.fillMaxSize().blur(26.dp, BlurredEdgeTreatment.Rectangle),
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+        )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page.copy(alpha = .94f), .5f to page.copy(alpha = .86f), 1f to page.copy(alpha = .5f))))
+        Box(Modifier.fillMaxSize().halftone(ToneFrom.BottomEnd, alpha = .8f, cell = 9.dp))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.6f to Color.Transparent, 1f to page)))
     }
 }
 

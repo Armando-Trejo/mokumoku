@@ -42,6 +42,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerConfig
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.presentation.core.util.collectAsState
 import kotlin.math.roundToInt
@@ -58,6 +59,12 @@ private val turns = listOf(
     R.string.moku_turn_upright to
         listOf(ReaderOrientation.PORTRAIT, ReaderOrientation.LOCKED_PORTRAIT, ReaderOrientation.REVERSE_PORTRAIT),
     R.string.moku_turn_lying to listOf(ReaderOrientation.LANDSCAPE, ReaderOrientation.LOCKED_LANDSCAPE),
+)
+
+private val pagesAtOnce = listOf(
+    R.string.moku_pages_auto to PagerConfig.PageLayout.AUTOMATIC,
+    R.string.moku_pages_one to PagerConfig.PageLayout.SINGLE_PAGE,
+    R.string.moku_pages_two to PagerConfig.PageLayout.DOUBLE_PAGES,
 )
 
 private val papers = listOf(
@@ -101,6 +108,12 @@ fun ReaderSettingsSheet(
             AutoAdvance(autoAdvance, onAutoAdvance, Modifier.padding(horizontal = MokuGutter).padding(top = 18.dp))
         }
         Heading(R.string.moku_page_look)
+        if (!isStrip) {
+            val layout by preferences.pageLayout.collectAsState()
+            Chips(R.string.moku_pages_at_once, pagesAtOnce.map { it.first }, pagesAtOnce.indexOfFirst { it.second == layout }) {
+                preferences.pageLayout.set(pagesAtOnce[it].second)
+            }
+        }
         SwitchRow(
             R.string.moku_crop_borders,
             when (way) {

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
@@ -234,9 +237,16 @@ private fun Bottom(place: ReaderPlace, actions: ReaderActions) {
 
 @Composable
 private fun PageText(place: ReaderPlace, modifier: Modifier = Modifier) {
+    // On the outer screen of a foldable two page numbers leave no room for words.
+    val isTight = place.hasTwoPages && LocalConfiguration.current.screenWidthDp < 380
     Text(
-        if (place.pages > 0) stringResource(R.string.moku_page_of, place.pageText, place.pages) else "",
-        modifier.padding(horizontal = 4.dp),
+        when {
+            place.pages <= 0 -> ""
+            isTight -> "${place.pageText}/${place.pages}"
+            else -> stringResource(R.string.moku_page_of, place.pageText, place.pages)
+        },
+        modifier.padding(horizontal = if (isTight) 0.dp else 4.dp),
+        autoSize = TextAutoSize.StepBased(9.sp, MaterialTheme.typography.labelLarge.fontSize, .5.sp),
         style = MaterialTheme.typography.labelLarge,
         color = colors.onBackground,
         textAlign = TextAlign.Center,
@@ -314,8 +324,10 @@ private fun Action(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, Modifier.size(24.dp), colors.onBackground)
+        // Shrinks instead of being cut on the outer screen of a foldable.
         Text(
             label,
+            autoSize = TextAutoSize.StepBased(8.sp, MaterialTheme.typography.labelSmall.fontSize, .5.sp),
             style = MaterialTheme.typography.labelSmall,
             color = colors.onBackground,
             maxLines = 1,

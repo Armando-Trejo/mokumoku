@@ -108,7 +108,10 @@ class WebtoonPageHolder(
                 bottomMargin = 15.dpToPx
             }
 
-            val margin = Resources.getSystem().displayMetrics.widthPixels * (viewer.config.sidePadding / 100f)
+            val width = Resources.getSystem().displayMetrics.widthPixels
+            // MOKU: any wider, an open foldable or a phone lying down would show half a panel at a time.
+            val spare = ((width - 640.dpToPx) / 2).coerceAtLeast(0)
+            val margin = maxOf(width * (viewer.config.sidePadding / 100f), spare.toFloat())
             marginEnd = margin.toInt()
             marginStart = margin.toInt()
         }

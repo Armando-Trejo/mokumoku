@@ -58,6 +58,7 @@
     <string name="moku_create_account">Create account</string>
     <string name="moku_credits">Based on Komikku and Mihon, open source under Apache 2.0. Catalogue by MangaDex. Pepper &amp; Carrot (CC BY 4.0) and MiniFantasyTheater (CC BY-SA 4.0) are by David Revoy. The manga pictures in the app are from Give My Regards to Black Jack, SHUHO SATO.</string>
     <string name="moku_day_after">Next day</string>
+    <string name="moku_entry_day">Date read</string>
     <string name="moku_day_before">Previous day</string>
     <string name="moku_delete">Delete</string>
     <string name="moku_delete_download">Delete download</string>
@@ -719,8 +720,6 @@
     <string name="moku_history_empty_title">Your history is empty</string>
     <string name="moku_history_empty_text">What you read will be listed here. Only you see it.</string>
     <string name="moku_history_chapter">Chapter %1$s</string>
-    <string name="moku_history_of">History options for %1$s</string>
-    <string name="moku_history_and_traces">History and privacy</string>
     <string name="moku_history_clear">Clear history</string>
     <string name="moku_history_clear_yes">Clear</string>
     <string name="moku_history_clear_title">Clear all your history?</string>
@@ -732,7 +731,6 @@
     <string name="moku_traceless">Works left out of your history</string>
     <string name="moku_traceless_on">Not kept in your history</string>
     <string name="moku_traceless_read">Read without saving it in my history</string>
-    <string name="moku_traceless_summary">It will not appear in your history, Home, numbers or groups. Where you left off is kept.</string>
     <string name="moku_visible">What my profile shows</string>
     <string name="moku_visible_summary">Favorites, diary and Community</string>
     <string name="moku_visible_private">Your diary is private: others only see your name, photo and username.</string>
@@ -746,7 +744,6 @@
     <string name="moku_new_chapter">New chapter</string>
     <string name="moku_up_to_date">Up to date</string>
     <string name="moku_announce">Tell me about new chapters</string>
-    <string name="moku_announce_summary">What you have saved, and what you have been reading for a while, is checked every 12 hours</string>
     <string name="moku_crop_borders">Remove white margins</string>
     <string name="moku_home_community">What other readers are saying</string>
     <string name="moku_mark_chapter">Mark this chapter</string>
@@ -773,7 +770,7 @@
     <string name="moku_way_strip">In a strip</string>
     <string name="moku_way_strip_text">Webtoon, manhwa, manhua</string>
     <string name="moku_way_down">Downwards</string>
-    <string name="moku_way_down_text">One page at a time</string>
+    <string name="moku_way_down_text">Page by page</string>
     <string name="moku_page_look">How the page looks</string>
     <string name="moku_crop_borders_summary">The drawing fills more of the screen</string>
     <string name="moku_brightness">Brightness while reading</string>
@@ -847,6 +844,8 @@
     <string name="moku_library_downloaded">With downloaded chapters</string>
     <string name="moku_library_see_all">See all titles</string>
     <string name="moku_library_kind">Type of work</string>
+    <string name="moku_library_chapter_short">%1$d ch.</string>
+    <string name="moku_library_chapters_short">%1$d ch.</string>
     <string name="moku_library_read">Read %1$d/%2$d</string>
     <string name="moku_library_new_chapter">New ch.</string>
     <string name="moku_load_failed_title">The chapters could not be loaded</string>
@@ -882,4 +881,25 @@
     <string name="moku_added_looking">Looking for newer chapters…</string>
     <string name="moku_added_one">1 chapter added from %1$s</string>
     <string name="moku_added_many">%1$d chapters added from %2$s</string>
+    <string name="moku_saved">Saved</string>
+    <string name="moku_rate">Rate</string>
+    <string name="moku_work_open">See chapters and reviews</string>
+    <string name="moku_list_add">Add to a list</string>
+    <string name="moku_all_read">Mark all as read</string>
+    <string name="moku_all_unread">Mark all as unread</string>
+    <string name="moku_all_read_title">Mark all as read?</string>
+    <string name="moku_all_unread_title">Mark all as unread?</string>
+    <string name="moku_all_read_text">Chapters to mark: %1$d of %2$s.</string>
+    <string name="moku_all_unread_text">The %1$d chapters of %2$s will be pending again.</string>
+    <string name="moku_traceless_short">Kept out of your history, home and groups</string>
+    <string name="moku_download_none">No unread chapters to download</string>
+    <string name="moku_downloading_one">Downloading 1 chapter</string>
+    <string name="moku_downloading_many">Downloading %1$d chapters</string>
+    <string name="moku_download_offline">Could not download. Check your connection.</string>
+    <string name="moku_options_of">Options for %1$s</string>
+    <string name="moku_options">Options</string>
+    <string name="moku_pages_at_once">Pages at once</string>
+    <string name="moku_pages_auto">Automatic</string>
+    <string name="moku_pages_one">One</string>
+    <string name="moku_pages_two">Two</string>
 </resources>

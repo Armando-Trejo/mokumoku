@@ -179,17 +179,18 @@ fun EntrySheet(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(Modifier.weight(1f)) {
+                Tag(stringResource(R.string.moku_entry_day))
+                Text(
+                    when (day) {
+                        today -> stringResource(R.string.moku_today)
+                        today - 1 -> stringResource(R.string.moku_yesterday)
+                        else -> epochDayLabel(day)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
             MokuIconButton(MokuIcons.Minus, stringResource(R.string.moku_day_before), { day-- }, style = IconStyle.Outlined)
-            Text(
-                when (day) {
-                    today -> stringResource(R.string.moku_today)
-                    today - 1 -> stringResource(R.string.moku_yesterday)
-                    else -> epochDayLabel(day)
-                },
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
             MokuIconButton(
                 MokuIcons.Plus,
                 stringResource(R.string.moku_day_after),

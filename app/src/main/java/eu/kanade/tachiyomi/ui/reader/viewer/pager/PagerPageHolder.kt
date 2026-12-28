@@ -215,8 +215,9 @@ class PagerPageHolder(
                         minimumScaleType = viewer.config.imageScaleType,
                         cropBorders = viewer.config.imageCropBorders,
                         zoomStartPosition = viewer.config.imageZoomType,
-                        // MOKU: their wide pages are titles and credits, read whole
+                        // MOKU: two joined pages are seen whole, and so are the wide titles and credits of FreeComics
                         landscapeZoom = viewer.config.landscapeZoom &&
+                            extraPage == null &&
                             viewer.activity.viewModel.manga?.source != app.mokumoku.source.FreeComics.ID,
                         // KMK -->
                         disableZoomIn = viewer.config.disableZoomIn,

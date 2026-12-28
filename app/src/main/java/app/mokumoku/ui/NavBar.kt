@@ -11,14 +11,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
@@ -55,10 +59,14 @@ fun MokuNavBar(tabs: List<Tab>) {
 @Composable
 fun MokuNavRail(tabs: List<Tab>) {
     Column(
-        Modifier.fillMaxHeight().width(88.dp).background(colors.background).statusBarsPadding().navigationBarsPadding()
-            .selectableGroup(),
+        Modifier.fillMaxHeight().background(colors.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+            .width(88.dp).selectableGroup(),
         verticalArrangement = Arrangement.Center,
-    ) { tabs.forEach { NavItem(it, Modifier.fillMaxWidth().height(80.dp)) } }
+    ) {
+        // Closer together in a phone lying down, where they would not fit.
+        tabs.forEach { NavItem(it, Modifier.fillMaxWidth().weight(1f, fill = false).height(80.dp)) }
+    }
 }
 
 @Composable

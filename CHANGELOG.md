@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.14.0
+
+- Los tres puntos de un título ya tienen lo básico: guardar, calificar, descargar, compartir, agregar a una lista y marcar todo como leído. Están en Inicio, la biblioteca, la búsqueda, el historial y la página del título. También salen al mantener presionada una portada.
+- En un plegable abierto, la información del título y sus capítulos van lado a lado, Inicio muestra la portada completa y el menú queda a la izquierda.
+- En un plegable abierto, el lector muestra dos páginas a la vez, y al plegarlo o desplegarlo sigues en la misma página. Se cambia en los ajustes del lector, en «Páginas a la vez».
+- Con la pantalla cerrada caben tres portadas por fila, y los webtoons ya no salen gigantes en pantallas anchas.
+
 ## 1.13.0
 
 - Los títulos en emisión llegan hasta el capítulo más reciente. Si a la fuente donde lees le faltan capítulos, la app los toma de tus otras fuentes y los pone en la misma lista, en orden. En cada uno se ve de qué fuente viene.

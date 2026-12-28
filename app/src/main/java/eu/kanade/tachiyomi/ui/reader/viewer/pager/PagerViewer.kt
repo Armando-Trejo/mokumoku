@@ -69,6 +69,9 @@ abstract class PagerViewer(
     /* [EXH] private */
     var currentPage: ReaderItem? = null
 
+    // MOKU: the page joined to the current one, if any
+    private var currentExtraPage: ReaderItem? = null
+
     /**
      * Viewer chapters to set when the pager enters idle mode. Otherwise, if the view was settling
      * or dragging, there'd be a noticeable and annoying jump.
@@ -220,7 +223,11 @@ abstract class PagerViewer(
                 is ReaderPage -> onReaderPageSelected(page, allowPreload, forward, pagePair.second != null)
                 is ChapterTransition -> onTransitionSelected(page)
             }
+        } else if (page is ReaderPage && currentExtraPage != pagePair.second) {
+            // MOKU: joining or splitting pages keeps the first one, and the counter has to follow
+            activity.onPageSelected(page, pagePair.second != null)
         }
+        currentExtraPage = pagePair?.second
     }
 
     private fun checkAllowPreload(page: ReaderPage?): Boolean {

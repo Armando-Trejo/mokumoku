@@ -47,6 +47,7 @@ import androidx.core.transition.doOnEnd
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isGone
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -67,6 +68,7 @@ import app.mokumoku.reader.ReaderSettingsSheet
 import app.mokumoku.reader.capture
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
+import app.mokumoku.theme.hasRoomForTwoPages
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.hippo.unifile.UniFile
@@ -785,24 +787,29 @@ class ReaderActivity : BaseActivity() {
             viewer.config.doublePages = doublePages
             viewModel.setDoublePages(viewer.config.doublePages)
         }
-        val currentChapter = viewModel.state.value.currentChapter
-        if (doublePages) {
-            // If we're moving from singe to double, we want the current page to be the first page
-            val currentPage = viewModel.state.value.currentPage
-            viewer.config.shiftDoublePage = (
-                currentPage + (currentChapter?.pages?.take(currentPage)?.count { it.fullPage || it.isolatedPage } ?: 0)
-                ) % 2 != 0
+        // MOKU: the state counts from one and the pages from zero. Mixing them moved the reader one page back.
+        if (viewer.config.doublePages) {
+            val state = viewModel.state.value
+            viewer.config.shiftDoublePage = shiftToLead(state.currentChapter?.pages, state.currentPage - 1)
         }
         viewModel.state.value.viewerChapters?.let {
             viewer.setChaptersInternal(it)
         }
     }
 
+    /**
+     * MOKU: whether the pairs have to shift for the page at [index] to be the first of its own. It keeps the place when
+     * the reader opens and when a foldable opens or closes. The first page of a chapter stands alone, as in print.
+     */
+    private fun shiftToLead(pages: List<ReaderPage>?, index: Int): Boolean {
+        if (index <= 0) return true
+        return (index + (pages?.take(index)?.count { it.fullPage || it.isolatedPage } ?: 0)) % 2 != 0
+    }
+
     private fun setDoublePageMode(viewer: PagerViewer) {
-        val currentOrientation = resources.configuration.orientation
         // A paired holder renders only its first page in split mode, dropping the sibling.
-        viewer.config.doublePages = currentOrientation == Configuration.ORIENTATION_LANDSCAPE &&
-            !viewer.config.dualPageSplit
+        // MOKU: open foldables show two pages too.
+        viewer.config.doublePages = resources.configuration.hasRoomForTwoPages() && !viewer.config.dualPageSplit
         viewModel.setDoublePages(viewer.config.doublePages)
     }
 
@@ -975,6 +982,13 @@ class ReaderActivity : BaseActivity() {
                 ) % 2 != 0
         }
         // SY <--
+
+        // MOKU: on opening, the page where the reading was left leads its pair
+        (state.viewer as? PagerViewer)?.takeIf { it.config.doublePages && it.pager.isGone }?.let {
+            val chapter = viewerChapters.currChapter
+            it.updateShifting(chapter.pages?.getOrNull(chapter.requestedPage))
+            it.config.shiftDoublePage = shiftToLead(chapter.pages, chapter.requestedPage)
+        }
 
         viewModel.state.value.viewer?.setChapters(viewerChapters)
 
@@ -1317,9 +1331,7 @@ class ReaderActivity : BaseActivity() {
                         !it &&
                             when (readerPreferences.pageLayout.get()) {
                                 PagerConfig.PageLayout.DOUBLE_PAGES -> true
-                                PagerConfig.PageLayout.AUTOMATIC ->
-                                    resources.configuration.orientation ==
-                                        Configuration.ORIENTATION_LANDSCAPE
+                                PagerConfig.PageLayout.AUTOMATIC -> resources.configuration.hasRoomForTwoPages() // MOKU
                                 else -> false
                             },
                         true,

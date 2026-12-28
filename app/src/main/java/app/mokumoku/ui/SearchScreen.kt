@@ -2,6 +2,7 @@ package app.mokumoku.ui
 
 import android.app.Application
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -550,6 +551,17 @@ class SearchScreen(private val initial: String = "") : Screen() {
             model.open(work) { navigator.push(MangaScreen(it, fromSource = true)) }
         }
 
+        val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it, fromSource = true)) }
+        fun options(manga: Manga) {
+            focusManager.clearFocus()
+            showOptions(manga.id, manga.title)
+        }
+
+        fun options(work: FoundWork) {
+            focusManager.clearFocus()
+            model.open(work) { showOptions(it, work.face.title) }
+        }
+
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             Column(Modifier.fillMaxSize().grain().statusBarsPadding().imePadding()) {
                 Row(
@@ -620,7 +632,7 @@ class SearchScreen(private val initial: String = "") : Screen() {
                             )
                         }
                         if (state.suggestions.isNotEmpty()) heading("suggest", R.string.moku_most_read)
-                        items(state.suggestions, key = { "s${it.id}" }) { ResultRow(it, null) { open(it) } }
+                        items(state.suggestions, key = { "s${it.id}" }) { ResultRow(it, null, onMore = { options(it) }) { open(it) } }
                     } else {
                         item("categories") {
                             CategoryShortcuts(state.query) { category ->
@@ -658,20 +670,20 @@ class SearchScreen(private val initial: String = "") : Screen() {
                                 1 -> stringResource(R.string.moku_also_in, places.first())
                                 else -> stringResource(R.string.moku_also_in_sources, places.size)
                             }
-                            ResultRow(saved, notes) { open(saved) }
+                            ResultRow(saved, notes, onMore = { options(saved) }) { open(saved) }
                         }
                         if (state.works.isNotEmpty() && state.mine.isNotEmpty()) heading("works", R.string.moku_results)
                         items(state.works, key = { "w${it.key}" }) { work ->
-                            FoundRow(work, Modifier.animateItem()) { open(work) }
+                            FoundRow(work, Modifier.animateItem(), { options(work) }) { open(work) }
                         }
                         if (state.byAuthor.isNotEmpty()) heading("author", R.string.moku_by_author)
-                        items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work) { open(work) } }
+                        items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
                         if (state.others.isNotEmpty()) heading("others", R.string.moku_other_answers)
-                        items(state.others, key = { "o${it.key}" }) { work -> FoundRow(work) { open(work) } }
+                        items(state.others, key = { "o${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
                         if (state.foreign.isNotEmpty()) heading("foreign", R.string.moku_other_languages)
-                        items(state.foreign, key = { "f${it.key}" }) { work -> FoundRow(work) { open(work) } }
+                        items(state.foreign, key = { "f${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
                         if (state.instead.isNotEmpty()) heading("instead", R.string.moku_read_instead)
-                        items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null) { open(it) } }
+                        items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null, onMore = { options(it) }) { open(it) } }
                         state.progress?.takeIf { state.isSearching && it.asked < it.total }?.let { progress ->
                             item("progress") { AskingSources(progress) }
                         }
@@ -791,16 +803,15 @@ private fun CategoryShortcuts(query: String, onOpen: (Category) -> Unit) {
 }
 
 @Composable
-fun ResultRow(manga: Manga, notes: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun ResultRow(manga: Manga, notes: String?, modifier: Modifier = Modifier, onMore: () -> Unit, onClick: () -> Unit) {
     val memo = remember(manga.memo) { MokuMemo.from(manga.memo) }
     Row(
-        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = MokuGutter, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        modifier.fillMaxWidth().combinedClickable(role = Role.Button, onLongClick = onMore, onClick = onClick)
+            .padding(start = MokuGutter, end = 8.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Cover(manga.asMangaCover(), manga.title, Modifier.width(58.dp), 12.dp)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 4.dp)) {
             // "(Full Color)" comes at the end, and cut off it would look like the same work twice.
             val lines = if (Editions.variant(manga.title).isEmpty()) 2 else 3
             Text(manga.title, style = MaterialTheme.typography.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
@@ -827,12 +838,13 @@ fun ResultRow(manga: Manga, notes: String?, modifier: Modifier = Modifier, onCli
                 )
             }
         }
+        MokuIconButton(MokuIcons.More, stringResource(R.string.moku_options_of, manga.title), onMore, ink = colors.onSurfaceVariant)
     }
 }
 
 /** A work once, saying in how many sources it is and how much of the story there is. */
 @Composable
-private fun FoundRow(work: FoundWork, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun FoundRow(work: FoundWork, modifier: Modifier = Modifier, onMore: () -> Unit, onClick: () -> Unit) {
     val coverage = work.best.coverage
     val notes = listOfNotNull(
         "+18".takeIf { work.known?.isMature == true },
@@ -846,7 +858,7 @@ private fun FoundRow(work: FoundWork, modifier: Modifier = Modifier, onClick: ()
         },
         if (work.sources > 1) stringResource(R.string.moku_in_sources, work.sources) else work.best.sourceName,
     )
-    ResultRow(work.face, notes.joinToString("  ·  "), modifier, onClick)
+    ResultRow(work.face, notes.joinToString("  ·  "), modifier, onMore, onClick)
 }
 
 /** Some sources need their own page, or were too slow: one touch looks inside them. */

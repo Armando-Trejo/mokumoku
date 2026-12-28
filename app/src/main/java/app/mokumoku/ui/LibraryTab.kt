@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -61,7 +60,9 @@ import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.ReadingProgress
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.coverCells
 import app.mokumoku.theme.grain
+import app.mokumoku.theme.plural
 import app.mokumoku.theme.skeleton
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
@@ -166,6 +167,7 @@ data object BibliotecaTab : Tab {
         val model = rememberScreenModel { LibraryModel() }
         val state by model.state.collectAsState()
         val navigator = LocalNavigator.currentOrThrow
+        val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it)) }
         val grid = rememberLazyGridState()
         LaunchedEffect(Unit) { toTop.receiveAsFlow().collect { grid.animateScrollToItem(0) } }
 
@@ -179,7 +181,7 @@ data object BibliotecaTab : Tab {
                 // On a short screen the button must stay above the bar.
                 val emptyTop = if (LocalConfiguration.current.screenHeightDp < 720) 0.dp else 72.dp
                 LazyVerticalGrid(
-                    GridCells.Adaptive(104.dp),
+                    coverCells(),
                     Modifier.fillMaxSize(),
                     grid,
                     contentPadding = PaddingValues(MokuGutter, 2.dp, MokuGutter, 32.dp),
@@ -212,7 +214,11 @@ data object BibliotecaTab : Tab {
                         }
                     }
                     items(state.shown, key = { it.entry.id }) { item ->
-                        LibraryCell(item, Modifier.animateItem()) { navigator.push(MangaScreen(item.entry.id)) }
+                        LibraryCell(
+                            item,
+                            Modifier.animateItem(),
+                            { showOptions(item.entry.id, item.entry.manga.title) },
+                        ) { navigator.push(MangaScreen(item.entry.id)) }
                     }
                 }
             }
@@ -291,13 +297,13 @@ data object BibliotecaTab : Tab {
     }
 
     @Composable
-    private fun LibraryCell(item: LibraryModel.Item, modifier: Modifier, onClick: () -> Unit) {
+    private fun LibraryCell(item: LibraryModel.Item, modifier: Modifier, onMore: () -> Unit, onClick: () -> Unit) {
         val manga = item.entry.manga
         val total = item.entry.totalChapters.toInt()
         val read = item.entry.readCount.toInt()
         Column(modifier) {
             Box {
-                Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxWidth(), radius = 12.dp, onClick = onClick)
+                Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxWidth(), radius = 12.dp, onLongClick = onMore, onClick = onClick)
                 if (item.isNew) {
                     Tag(
                         stringResource(R.string.moku_library_new_chapter),
@@ -311,13 +317,28 @@ data object BibliotecaTab : Tab {
                 if (read > 0 && total > 0) ReadingProgress(read.toFloat() / total)
             }
             Text(manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Tag(
-                when {
-                    total == 0 -> stringResource(item.status.label())
-                    read == 0 -> pluralStringResource(MR.plurals.manga_num_chapters, total, total)
-                    else -> stringResource(R.string.moku_library_read, read, total)
-                },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Tag(
+                    when {
+                        total == 0 -> stringResource(item.status.label())
+                        // The whole word does not fit on the outer screen of a foldable.
+                        read == 0 && LocalConfiguration.current.screenWidthDp < 380 ->
+                            plural(R.string.moku_library_chapter_short, R.string.moku_library_chapters_short, total)
+                        read == 0 -> pluralStringResource(MR.plurals.manga_num_chapters, total, total)
+                        else -> stringResource(R.string.moku_library_read, read, total)
+                    },
+                    Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                MokuIconButton(
+                    MokuIcons.More,
+                    stringResource(R.string.moku_options_of, manga.title),
+                    onMore,
+                    Modifier.offset(x = 8.dp),
+                    size = 38.dp,
+                    ink = colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }

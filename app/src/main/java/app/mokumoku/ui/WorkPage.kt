@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -96,6 +99,7 @@ import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.TextAction
+import app.mokumoku.theme.WideFrom
 import app.mokumoku.theme.appear
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
@@ -173,6 +177,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     val chapters = state.processedChapters
     val isSelecting = chapters.any { it.selected }
     val list = rememberLazyListState()
+    val chapterList = rememberLazyListState()
     val isCompact by remember {
         derivedStateOf {
             // Before the title of the cover reaches the arrow, not after.
@@ -181,11 +186,10 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         }
     }
     StatusBarArt.Effect(!isCompact)
-    var showMenu by remember { mutableStateOf(false) }
-    var showTraces by remember { mutableStateOf(false) }
-    var isGrouping by remember { mutableStateOf(false) }
-    var showDownloads by remember { mutableStateOf(false) }
-    var isLogging by remember { mutableStateOf(false) }
+    var showMenu by rememberSaveable { mutableStateOf(false) }
+    var isGrouping by rememberSaveable { mutableStateOf(false) }
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
+    var isLogging by rememberSaveable { mutableStateOf(false) }
     var showAllReviews by rememberSaveable { mutableStateOf(false) }
     var shownChapters by rememberSaveable(manga.id) { mutableIntStateOf(FIRST_CHAPTERS) }
 
@@ -225,13 +229,17 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         }
     }
     val isLocal = state.source.isLocalOrStub()
-    var showEditions by remember { mutableStateOf(false) }
+    var showEditions by rememberSaveable { mutableStateOf(false) }
     val onChangeSource = { showEditions = true }.takeIf { !isLocal && state.source.id != MERGED_SOURCE_ID }
 
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         BoxWithConstraints(Modifier.fillMaxSize().grain()) {
-            val heroHeight = (maxHeight * .6f).coerceIn(340.dp, 680.dp)
-            LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 110.dp)) {
+            // An open foldable keeps the work on one side of the fold and its chapters on the other.
+            val hasRoom = maxWidth >= WideFrom
+            val side = if (maxWidth < 900.dp) maxWidth / 2 else 440.dp
+            val heroHeight = (maxHeight * .6f).coerceIn(if (hasRoom) 260.dp else 340.dp, if (hasRoom) side * 1.35f else 680.dp)
+
+            fun LazyListScope.aboutWork() {
                 item("hero") {
                     Box(Modifier.fillMaxWidth().height(heroHeight)) {
                         HeroArt(
@@ -316,6 +324,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         }
                     }
                 }
+            }
+
+            fun LazyListScope.reading() {
                 // Without a single chapter, the card above already says it and offers the way out.
                 if (state.chapters.isNotEmpty() || state.isRefreshingData) {
                     chapterItems(
@@ -356,7 +367,28 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 }
                 reviewItems(social, reviews, user?.uid, work.canonicalId, showAllReviews, { showAllReviews = true }) { isLogging = true }
             }
-            WorkBar(manga.title, shortLabel, isCompact, first != null, actions.back, onRead) { showMenu = true }
+
+            val bar = @Composable { WorkBar(manga.title, shortLabel, isCompact, first != null, actions.back, onRead) { showMenu = true } }
+            if (hasRoom) {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(side).fillMaxHeight()) {
+                        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 32.dp)) { aboutWork() }
+                        bar()
+                    }
+                    VerticalDivider(color = colors.outlineVariant)
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxHeight().statusBarsPadding(),
+                        chapterList,
+                        contentPadding = PaddingValues(bottom = 110.dp),
+                    ) { reading() }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 110.dp)) {
+                    aboutWork()
+                    reading()
+                }
+                bar()
+            }
             AnimatedVisibility(
                 isSelecting,
                 Modifier.align(Alignment.BottomCenter),
@@ -370,7 +402,6 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
 
     if (isLogging) EntrySheet(work, { isLogging = false }, mine)
-    if (showTraces) TracesSheet(manga.id, manga.title) { showTraces = false }
     if (isGrouping) {
         NewGroupSheet(work, { isGrouping = false }) {
             isGrouping = false
@@ -378,38 +409,26 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         }
     }
     if (showMenu) {
-        MokuSheet({ showMenu = false }, manga.title) {
-            @Composable
-            fun option(title: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, run: () -> Unit) =
-                MokuRow(stringResource(title), icon = icon, onClick = {
-                    showMenu = false
-                    run()
-                })
-            option(R.string.moku_group_start, MokuIcons.People) { isGrouping = true }
-            option(R.string.moku_refresh, MokuIcons.Reread, actions.refresh)
-            if (actions.downloadMany != null) option(R.string.moku_download, MokuIcons.Download) { showDownloads = true }
-            actions.categories?.let { option(R.string.moku_categories, MokuIcons.Library, it) }
-            actions.changeCover?.let { option(R.string.moku_change_cover, MokuIcons.Image, it) }
-            onChangeSource?.let { option(R.string.moku_change_source, MokuIcons.Swap, it) }
-            option(R.string.moku_history_and_traces, MokuIcons.Clock) { showTraces = true }
-            actions.share?.let { option(R.string.moku_share, MokuIcons.Share, it) }
-        }
+        WorkSheet(
+            manga.id,
+            manga.title,
+            { showMenu = false },
+            options = listOfNotNull(
+                WorkOption(R.string.moku_group_start, MokuIcons.People) { isGrouping = true },
+                WorkOption(R.string.moku_refresh, MokuIcons.Reread, actions.refresh),
+                onChangeSource?.let { WorkOption(R.string.moku_change_source, MokuIcons.Swap, it) },
+                actions.changeCover?.let { WorkOption(R.string.moku_change_cover, MokuIcons.Image, it) },
+                actions.categories?.let { WorkOption(R.string.moku_categories, MokuIcons.Library, it) },
+            ),
+            onSave = actions.toggleSaved,
+            onDownload = actions.downloadMany,
+        )
     }
     if (showEditions) EditionsSheet(manga, hasStarted) { showEditions = false }
     if (showDownloads) {
-        MokuSheet({ showDownloads = false }, stringResource(R.string.moku_download)) {
-            listOf(
-                R.string.moku_download_next to DownloadAction.NEXT_1_CHAPTER,
-                R.string.moku_download_5 to DownloadAction.NEXT_5_CHAPTERS,
-                R.string.moku_download_10 to DownloadAction.NEXT_10_CHAPTERS,
-                R.string.moku_download_unread to DownloadAction.UNREAD_CHAPTERS,
-            ).forEach { (label, action) ->
-                MokuRow(stringResource(label), icon = MokuIcons.Download, onClick = {
-                    showDownloads = false
-                    askNotices()
-                    actions.downloadMany?.invoke(action)
-                })
-            }
+        DownloadSheet({ showDownloads = false }) {
+            askNotices()
+            actions.downloadMany?.invoke(it)
         }
     }
 }
@@ -762,7 +781,7 @@ private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting:
                 remember(chapter.url) { Borrowed.lender(chapter.url)?.let { Injekt.get<SourceManager>().getOrStub(it).name } }
                     ?.let { stringResource(R.string.moku_from_source, it) },
             )
-            if (facts.isNotEmpty()) Tag(facts.joinToString("  ·  "))
+            if (facts.isNotEmpty()) Tag(facts.joinToString(" · "))
         }
         if (isSelecting) {
             Box(Modifier.size(46.dp), Alignment.Center) {

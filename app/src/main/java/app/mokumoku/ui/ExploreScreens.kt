@@ -77,6 +77,7 @@ import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.ToneFrom
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.coverCells
 import app.mokumoku.theme.halftone
 import app.mokumoku.theme.moku
 import app.mokumoku.theme.pressable
@@ -304,6 +305,7 @@ class CategoryScreen(private val initial: Category) : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
+        val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it, fromSource = true)) }
         val model = rememberScreenModel { CategoryModel(initial) }
         val state by model.state.collectAsState()
         val grid = rememberLazyGridState()
@@ -336,7 +338,7 @@ class CategoryScreen(private val initial: Category) : Screen() {
                     }
                 }
                 LazyVerticalGrid(
-                    GridCells.Adaptive(104.dp),
+                    coverCells(),
                     Modifier.fillMaxSize(),
                     grid,
                     contentPadding = PaddingValues(start = MokuGutter, end = MokuGutter, top = 8.dp, bottom = 32.dp),
@@ -345,9 +347,12 @@ class CategoryScreen(private val initial: Category) : Screen() {
                 ) {
                     items(state.works, key = { it.id }) { manga ->
                         Column {
-                            Cover(manga.asMangaCover(), manga.title, Modifier.fillMaxWidth()) {
-                                navigator.push(MangaScreen(manga.id, fromSource = true))
-                            }
+                            Cover(
+                                manga.asMangaCover(),
+                                manga.title,
+                                Modifier.fillMaxWidth(),
+                                onLongClick = { showOptions(manga.id, manga.title) },
+                            ) { navigator.push(MangaScreen(manga.id, fromSource = true)) }
                             Text(
                                 manga.title,
                                 Modifier.padding(top = 8.dp),

@@ -80,7 +80,7 @@ class HistoryScreen : Screen() {
         val traces = remember { Injekt.get<Traces>() }
         val works by traces.works.collectAsState(null)
         val traceless by traces.traceless.collectAsState(emptyList())
-        var chosen by remember { mutableStateOf<Pair<Long, String>?>(null) }
+        val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it, fromSource = true)) }
         var askAll by rememberSaveable { mutableStateOf(false) }
 
         MokuPage(
@@ -123,7 +123,7 @@ class HistoryScreen : Screen() {
                                 work.title,
                                 stringResource(R.string.moku_history_chapter, chapterLabel(work.chapterNumber)),
                                 { navigator.push(MangaScreen(work.mangaId, fromSource = true)) },
-                            ) { chosen = work.mangaId to work.title }
+                            ) { showOptions(work.mangaId, work.title) }
                         }
                     }
                     if (traceless.isNotEmpty()) {
@@ -139,13 +139,12 @@ class HistoryScreen : Screen() {
                                 work.title,
                                 stringResource(R.string.moku_traceless_on),
                                 { navigator.push(MangaScreen(work.id, fromSource = true)) },
-                            ) { chosen = work.id to work.title }
+                            ) { showOptions(work.id, work.title) }
                         }
                     }
                 }
             }
         }
-        chosen?.let { (id, title) -> TracesSheet(id, title) { chosen = null } }
         if (askAll) {
             val done = stringResource(R.string.moku_history_cleared)
             MokuDialog(
@@ -190,68 +189,8 @@ class HistoryScreen : Screen() {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
-            MokuIconButton(MokuIcons.More, stringResource(R.string.moku_history_of, title), onMore)
+            MokuIconButton(MokuIcons.More, stringResource(R.string.moku_options_of, title), onMore)
         }
-    }
-}
-
-/** What one work leaves behind. The same sheet in the start page, the history and the page of the work. */
-@Composable
-fun TracesSheet(mangaId: Long, title: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val traces = remember { Injekt.get<Traces>() }
-    val works by traces.works.collectAsState(emptyList())
-    val traceless by traces.traceless.collectAsState(emptyList())
-    val isTraceless = traceless.any { it.id == mangaId }
-    val forgotten = stringResource(R.string.moku_history_removed)
-    // Leaving the sheet must not stop it halfway.
-    fun change(isOn: Boolean) {
-        scope.launch { withContext(NonCancellable) { traces.setTraceless(mangaId, isOn) } }
-    }
-    val newChapters = remember { Injekt.get<NewChapters>() }
-    var notices by remember { mutableStateOf(newChapters.notices) }
-    val muted by newChapters.mutedFlow.collectAsState(emptySet())
-    val askNotices = rememberNoticePermission()
-    fun announce(isOn: Boolean) {
-        newChapters.setMuted(mangaId, !isOn)
-        if (!isOn) return
-        // With all the notices off, this switch alone would promise something that never comes.
-        if (notices == ChapterNotices.OFF) newChapters.setNotices(context, ChapterNotices.WIFI)
-        notices = newChapters.notices
-        askNotices()
-    }
-    MokuSheet(onDismiss, title) {
-        val isAnnounced = notices != ChapterNotices.OFF && mangaId !in muted
-        MokuRow(
-            stringResource(R.string.moku_announce),
-            icon = MokuIcons.Bell,
-            summary = stringResource(R.string.moku_announce_summary),
-            onClick = { announce(!isAnnounced) },
-            trailing = { MokuSwitch(isAnnounced, ::announce) },
-        )
-        if (works.any { mangaId in it.ids }) {
-            MokuRow(
-                stringResource(R.string.moku_history_remove),
-                icon = MokuIcons.Trash,
-                summary = stringResource(R.string.moku_history_remove_summary),
-                onClick = {
-                    scope.launch {
-                        withContext(NonCancellable) { traces.forget(mangaId) }
-                        context.toast(forgotten)
-                        onDismiss()
-                    }
-                },
-                trailing = {},
-            )
-        }
-        MokuRow(
-            stringResource(R.string.moku_traceless_read),
-            icon = MokuIcons.Lock,
-            summary = stringResource(R.string.moku_traceless_summary),
-            onClick = { change(!isTraceless) },
-            trailing = { MokuSwitch(isTraceless, ::change) },
-        )
     }
 }
 

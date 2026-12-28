@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -218,13 +219,13 @@ fun Seal(text: String, modifier: Modifier = Modifier, size: Dp = 34.dp, filled: 
 
 /** LEYENDO, RELECTURA… */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, color: Color = colors.onSurfaceVariant) {
+fun Tag(text: String, modifier: Modifier = Modifier, color: Color = colors.onSurfaceVariant, maxLines: Int = 1) {
     Text(
         text.uppercase(Locale.getDefault()),
         modifier,
         style = MokuMeta,
         color = color,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -718,6 +719,8 @@ fun MokuSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheet,
+        // On a wide screen it stays a panel: each switch next to its name and the page in sight on both sides.
+        sheetMaxWidth = 480.dp,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = if (moku.isDark) colors.surfaceContainerLow else colors.background,
         contentColor = colors.onBackground,
@@ -805,10 +808,13 @@ fun Cover(
     title: String,
     modifier: Modifier = Modifier,
     radius: Dp = 16.dp,
+    /** Holding it: the options of the work. */
+    onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(radius)
     val source = remember { MutableInteractionSource() }
+    val options = stringResource(R.string.moku_options)
     Box(
         modifier
             .then(if (onClick != null) Modifier.pressable(source) else Modifier)
@@ -818,8 +824,14 @@ fun Cover(
             .border(1.dp, if (moku.isDark) colors.outlineVariant else colors.onBackground.copy(alpha = .8f), shape)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(source, null, role = Role.Button, onClick = onClick)
-                        .semantics { contentDescription = title }
+                    Modifier.combinedClickable(
+                        source,
+                        null,
+                        role = Role.Button,
+                        onLongClickLabel = options.takeIf { onLongClick != null },
+                        onLongClick = onLongClick,
+                        onClick = onClick,
+                    ).semantics { contentDescription = title }
                 } else {
                     Modifier
                 },

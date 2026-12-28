@@ -76,7 +76,19 @@ También:
 - **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo.
 - **Encuentra aunque escribas mal.** Busca por título, autor, género o formato. Solo salen obras con capítulos para leer.
 - **Lee sin internet.** Descarga capítulos y decide qué se baja con Wi‑Fi y qué con datos móviles.
+- **Aprovecha tu plegable.** Con la pantalla abierta ves la información y los capítulos lado a lado, y lees dos páginas a la vez.
 - **Decide qué compartes.** Tu biblioteca y tu historial se guardan en tu teléfono. Tú eliges qué se ve en tu perfil.
+
+## ¿En qué se diferencia de Mihon?
+
+| | MokuMoku | Mihon |
+| :-- | :-- | :-- |
+| **Al abrirla** | Ya hay mangas para leer. | Primero agregas las fuentes, los sitios de donde salen los mangas. |
+| **Al buscar** | Cada título sale una sola vez, aunque esté en varias fuentes. | Los resultados salen separados por fuente. |
+| **Si faltan capítulos** | Se completan con los de otra fuente. | Cambias de fuente a mano. |
+| **Comunidad** | Perfiles, reseñas, comentarios por capítulo sin spoilers y lectura en grupo. | No tiene. Se conecta con MyAnimeList, AniList y otros. |
+
+Mihon es otra app para leer manga, muy buena si te gusta configurar todo a tu manera. MokuMoku es para abrirla y leer, y comentarlo con más gente. MokuMoku se construye sobre Mihon y Komikku; las tres son gratis y de código abierto.
 
 ## Ampliar catálogo
 
