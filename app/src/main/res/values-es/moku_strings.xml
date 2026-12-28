@@ -301,6 +301,9 @@
     <string name="moku_from_following">Siguiendo</string>
     <string name="moku_feed_empty_title">Aún no hay nada aquí</string>
     <string name="moku_feed_empty_text">Registra lo que lees y aparecerá aquí para todos.</string>
+    <string name="moku_share_reading">Comparte lo que leíste</string>
+    <string name="moku_publish">Publicar</string>
+    <string name="moku_published">Publicado en Comunidad</string>
     <string name="moku_friends_feed_empty">Sigue a otras personas para ver aquí lo que leen.</string>
     <string name="moku_find_people_action">Buscar personas</string>
     <string name="moku_like">Me gusta</string>

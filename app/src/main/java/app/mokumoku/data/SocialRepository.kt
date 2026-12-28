@@ -325,6 +325,9 @@ class SocialRepository(
 
     private val isShared get() = preferences.shareDiary.get() && !store.profile.value.isPrivate
 
+    /** Whether others see in Community what is logged now, unless it is kept for oneself. */
+    val canPost get() = isShared && !store.profile.value.hidesDiary
+
     /** Takes everything out of sight, or brings back what was public before. Comments are always public. */
     fun setPrivate(isPrivate: Boolean) {
         val id = uid ?: return

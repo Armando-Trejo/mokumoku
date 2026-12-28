@@ -171,7 +171,7 @@ private fun PersonCard(match: Match) {
         Column(Modifier.padding(start = 14.dp, top = 32.dp, end = 14.dp, bottom = 14.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                reasonFor(match.inCommon) ?: handle.orEmpty(),
+                reasonFor(match.inCommon) ?: handle.takeIf { it != name }.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,

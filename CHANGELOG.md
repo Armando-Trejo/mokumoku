@@ -5,7 +5,7 @@
 - Los avisos de capítulo nuevo ya llegan. La app revisa lo que lees y lo que guardaste, también con datos móviles. Si el teléfono los tiene bloqueados, Inicio te lo dice y se activan con un toque. Si prefieres solo Wi‑Fi, cámbialo en Ajustes → Datos y descargas.
 - La primera vez que abres un título, el lector, la biblioteca o la comunidad, una guía corta señala para qué sirve cada botón. Sale una sola vez y se puede saltar. Para verla de nuevo: Ajustes → Volver a ver la guía.
 - En tu perfil puedes poner una descripción, los géneros que te gustan y las lecturas recientes que quieras compartir.
-- Perfil y Comunidad te presentan a personas que leen lo mismo que tú y te dicen qué tienen en común.
+- Perfil y Comunidad te presentan a personas que leen lo mismo que tú y te dicen qué tienen en común. Desde Comunidad ya puedes publicar algo que leíste.
 - Sin cuenta, el perfil muestra cómo unirte a la comunidad y las opciones de la app.
 - Con cuenta, la app cuenta qué días la abres, cuántos capítulos terminas y, sin tu nombre, cuántas personas leen cada título. Solo lo ve quien administra la app y se apaga en Ajustes → Privacidad y reglas.
 

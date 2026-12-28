@@ -3,6 +3,8 @@ package app.mokumoku.ui
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.Notice
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.WorkRef
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
@@ -77,6 +80,7 @@ import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.guideTarget
+import app.mokumoku.theme.moku
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
@@ -94,8 +98,9 @@ class CommunityScreen : Screen() {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val social = remember { Injekt.get<SocialRepository>() }
-        val everyone by remember { Injekt.get<MokuStore>() }.feed.collectAsState()
-        val following by remember { Injekt.get<MokuStore>() }.following.collectAsState()
+        val store = remember { Injekt.get<MokuStore>() }
+        val everyone by store.feed.collectAsState()
+        val following by store.following.collectAsState()
         val user by social.user.collectAsState()
         val scope = rememberCoroutineScope()
         var showFriends by rememberSaveable { mutableStateOf(false) }
@@ -105,6 +110,8 @@ class CommunityScreen : Screen() {
 
         var hasOlder by remember { mutableStateOf(true) }
         var isLoadingOlder by remember { mutableStateOf(false) }
+        var isPicking by rememberSaveable { mutableStateOf(false) }
+        var sharing by rememberSaveable { mutableStateOf<WorkRef?>(null) }
 
         suspend fun load(isForced: Boolean) {
             isLoading = true
@@ -138,6 +145,17 @@ class CommunityScreen : Screen() {
                     LaunchedEffect(posts?.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
                     PullToRefreshBox(isLoading && !posts.isNullOrEmpty(), { scope.launch { load(isForced = true) } }, Modifier.fillMaxSize()) {
                         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
+                            // Whoever keeps the diary out of here has nothing to post.
+                            if (user != null && social.canPost) {
+                                item("share") {
+                                    ShareRow(
+                                        user?.uid.orEmpty(),
+                                        social.authorName,
+                                        { isPicking = true },
+                                        Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
+                                    )
+                                }
+                            }
                             item("people") {
                                 if (user == null) {
                                     JoinCard({ navigator.push(AccountScreen()) }, Modifier.padding(horizontal = MokuGutter, vertical = 8.dp))
@@ -218,6 +236,50 @@ class CommunityScreen : Screen() {
             // Without an account, the invitation to join says it better.
             GuideLayer(guide, isReady = !isLoading && user != null)
         }
+        if (isPicking) {
+            WorkPickerSheet(
+                stringResource(R.string.moku_what_did_you_read),
+                onPick = {
+                    isPicking = false
+                    sharing = it
+                    // What one posts is among everybody's.
+                    showFriends = false
+                },
+                onDismiss = { isPicking = false },
+            )
+        }
+        sharing?.let { work ->
+            EntrySheet(
+                work,
+                { sharing = null },
+                startsAsReread = store.diary.value.any { it.work.canonicalId == work.canonicalId },
+                isPost = true,
+            )
+        }
+    }
+}
+
+/** The way in to post: it looks like the box where one would write. */
+@Composable
+private fun ShareRow(uid: String, name: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier.fillMaxWidth().clip(shape)
+            .background(colors.surfaceContainerLow)
+            .border(moku.line, colors.outlineVariant, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 8.dp, top = 8.dp, end = 16.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(uid, name, size = 36.dp)
+        Text(
+            stringResource(R.string.moku_share_reading),
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        Icon(MokuIcons.Edit, null, Modifier.size(20.dp), colors.onBackground)
     }
 }
 
@@ -297,7 +359,7 @@ fun PostCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(11.dp))
                     .clickable(enabled = !isMine, role = Role.Button) { navigator.push(FriendScreen(post.uid)) },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +378,7 @@ fun PostCard(
             }
         }
         Row(
-            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(11.dp))
                 .clickable(role = Role.Button) { openWork(entry.work) },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,

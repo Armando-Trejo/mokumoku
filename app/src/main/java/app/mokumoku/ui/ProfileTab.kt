@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -172,7 +174,7 @@ data object PerfilTab : Tab {
                         CommunityTiles(
                             { navigator.push(CommunityScreen()) },
                             { navigator.push(GroupsScreen()) },
-                            Modifier.padding(horizontal = MokuGutter).padding(top = 14.dp),
+                            Modifier.padding(horizontal = MokuGutter).padding(top = 14.dp, bottom = 24.dp),
                         )
                     }
                     item("app") { AppRows() }
@@ -432,7 +434,8 @@ fun ProfileHeader(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (profile.handle.isNotBlank()) {
+                    // Without a name, the title already is the handle.
+                    if (profile.handle.isNotBlank() && name != "@${profile.handle}") {
                         Text("@${profile.handle}", style = MokuMeta, color = Color.White.copy(alpha = .8f), maxLines = 1)
                     }
                 }
@@ -594,11 +597,15 @@ private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner
     var problem by remember { mutableStateOf<Int?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val handleView = remember { BringIntoViewRequester() }
 
     suspend fun save() {
         if (handle != profile.handle && handle.isNotBlank()) {
             problem = social.problemClaiming(handle)
-            if (problem != null) return
+            if (problem != null) {
+                handleView.bringIntoView()
+                return
+            }
         }
         social.saveProfile { it.copy(name = name.trim(), handle = handle, bio = bio.trim(), genres = genres) }
         if (handle != profile.handle) social.releaseHandle(profile.handle)
@@ -608,7 +615,7 @@ private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner
         onDismiss,
         stringResource(R.string.moku_edit_profile),
         footer = {
-            SaveButton(problem, isSaving) {
+            SaveButton(isSaving) {
                 scope.launch {
                     isSaving = true
                     save()
@@ -620,7 +627,7 @@ private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner
         Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
             if (social.cloud.isAvailable) {
-                HandleField(handle, problem != null) {
+                HandleField(handle, problem, Modifier.bringIntoViewRequester(handleView)) {
                     problem = null
                     handle = it
                 }
@@ -645,7 +652,7 @@ fun HandleSheet(onDismiss: () -> Unit) {
         onDismiss,
         stringResource(R.string.moku_handle_create),
         footer = {
-            SaveButton(problem, isSaving) {
+            SaveButton(isSaving) {
                 scope.launch {
                     isSaving = true
                     problem = social.problemClaiming(handle)
@@ -659,7 +666,7 @@ fun HandleSheet(onDismiss: () -> Unit) {
         },
     ) {
         Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HandleField(handle, problem != null) {
+            HandleField(handle, problem) {
                 problem = null
                 handle = it
             }
@@ -668,25 +675,26 @@ fun HandleSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun HandleField(handle: String, isWrong: Boolean, onChange: (String) -> Unit) {
-    MokuTextField(
-        handle,
-        { value -> onChange(value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }) },
-        stringResource(R.string.moku_handle),
-        maxLength = 24,
-        isLabelled = true,
-        isWrong = isWrong,
-    )
-    Text(
-        stringResource(R.string.moku_handle_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.onSurfaceVariant,
-    )
+private fun HandleField(handle: String, problem: Int?, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MokuTextField(
+            handle,
+            { value -> onChange(value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }) },
+            stringResource(R.string.moku_handle),
+            maxLength = 24,
+            isLabelled = true,
+            isWrong = problem != null,
+        )
+        Text(
+            stringResource(problem ?: R.string.moku_handle_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (problem == null) colors.onSurfaceVariant else colors.error,
+        )
+    }
 }
 
 @Composable
-private fun SaveButton(problem: Int?, isSaving: Boolean, onSave: () -> Unit) {
-    problem?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = colors.error) }
+private fun SaveButton(isSaving: Boolean, onSave: () -> Unit) {
     MokuPill(stringResource(R.string.moku_save), onSave, Modifier.fillMaxWidth(), busy = isSaving, enabled = !isSaving)
 }
 

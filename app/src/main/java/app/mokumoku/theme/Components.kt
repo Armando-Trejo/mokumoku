@@ -279,17 +279,17 @@ fun MokuPill(
     maxLines: Int = 1,
 ) {
     val source = remember { MutableInteractionSource() }
-    // Without its colour it reads as "not yet", instead of as a dirty button
+    // Off, it is still a button: grey ink, since anything paler passes for one more field.
     val isOff = !enabled && filled
     val background = if (isOff) {
-        colors.surfaceContainerHighest
+        colors.onBackground.copy(alpha = .62f)
     } else if (filled) {
         colors.primary
     } else {
         Color.Transparent
     }
     val foreground = if (isOff) {
-        colors.onSurfaceVariant
+        colors.background
     } else if (filled) {
         colors.onPrimary
     } else {

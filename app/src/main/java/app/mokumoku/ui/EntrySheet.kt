@@ -87,7 +87,10 @@ import java.time.LocalDate
 
 private const val REVIEW_LENGTH = 1000
 
-/** Stars, reread, spoiler, a panel and a couple of lines. The same sheet everywhere a work is logged. */
+/**
+ * Stars, reread, spoiler, a panel and a couple of lines. The same sheet everywhere a work is logged.
+ * With [isPost] it was opened to be seen by others, and it says so.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntrySheet(
@@ -96,6 +99,7 @@ fun EntrySheet(
     entry: DiaryEntry? = null,
     heading: String? = null,
     startsAsReread: Boolean = false,
+    isPost: Boolean = false,
 ) {
     val social = remember { Injekt.get<SocialRepository>() }
     val store = remember { Injekt.get<MokuStore>() }
@@ -199,9 +203,10 @@ fun EntrySheet(
                 enabled = day < today,
             )
         }
-        val saved = stringResource(R.string.moku_entry_saved)
+        val isSeen = isPost && !hidden
+        val saved = stringResource(if (isSeen) R.string.moku_published else R.string.moku_entry_saved)
         MokuPill(
-            stringResource(R.string.moku_save),
+            stringResource(if (isSeen) R.string.moku_publish else R.string.moku_save),
             {
                 val panel = workPanels.firstOrNull { it.id == panelId }
                 social.saveEntry(

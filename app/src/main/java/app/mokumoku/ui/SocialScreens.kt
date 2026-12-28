@@ -254,7 +254,9 @@ private fun Person(person: PublicProfile) {
     val navigator = LocalNavigator.currentOrThrow
     val handle = person.profile.handle.takeIf { it.isNotBlank() }?.let { "@$it" }
     val name = person.profile.name.ifBlank { handle.orEmpty() }
-    PersonRow(person.uid, name, handle, { navigator.push(FriendScreen(person.uid)) }) { FollowButton(person.uid, name) }
+    PersonRow(person.uid, name, handle.takeIf { it != name }, { navigator.push(FriendScreen(person.uid)) }) {
+        FollowButton(person.uid, name)
+    }
 }
 
 class FriendScreen(private val uid: String) : Screen() {

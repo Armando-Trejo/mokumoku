@@ -637,7 +637,6 @@ class AccountScreen(private val isNew: Boolean = true) : Screen() {
                 stringResource(if (isNew) R.string.moku_create_account else R.string.moku_sign_in),
                 submit,
                 Modifier.fillMaxWidth(),
-                filled = !social.cloud.hasGoogle,
                 busy = busy,
                 enabled = isReady,
             )
