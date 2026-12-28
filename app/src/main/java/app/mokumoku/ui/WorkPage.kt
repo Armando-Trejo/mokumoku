@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +86,8 @@ import app.mokumoku.source.MokuMemo
 import app.mokumoku.source.WorkFormat
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.EmptyState
+import app.mokumoku.theme.GuideLayer
+import app.mokumoku.theme.GuideState
 import app.mokumoku.theme.IconStyle
 import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuChip
@@ -101,8 +105,11 @@ import app.mokumoku.theme.Tag
 import app.mokumoku.theme.TextAction
 import app.mokumoku.theme.WideFrom
 import app.mokumoku.theme.appear
+import app.mokumoku.theme.bring
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
+import app.mokumoku.theme.guideTarget
+import app.mokumoku.theme.isNarrow
 import app.mokumoku.theme.plural
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -231,11 +238,22 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     val isLocal = state.source.isLocalOrStub()
     var showEditions by rememberSaveable { mutableStateOf(false) }
     val onChangeSource = { showEditions = true }.takeIf { !isLocal && state.source.id != MERGED_SOURCE_ID }
+    var isSplit by remember { mutableStateOf(false) }
+    val canDownload = actions.downloadMany != null && chapters.isNotEmpty()
+    val hasChapters = chapters.isNotEmpty()
+    val steps = remember(canDownload, hasChapters) {
+        Guides.work(canDownload, hasChapters) { onMove -> (if (isSplit) chapterList else list).bring("chapters", onMove) }
+    }
+    val guide = rememberGuide(Guides.WORK, steps)
+    val isAtTop by remember {
+        derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 24 && !list.isScrollInProgress }
+    }
 
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         BoxWithConstraints(Modifier.fillMaxSize().grain()) {
             // An open foldable keeps the work on one side of the fold and its chapters on the other.
             val hasRoom = maxWidth >= WideFrom
+            SideEffect { isSplit = hasRoom }
             val side = if (maxWidth < 900.dp) maxWidth / 2 else 440.dp
             val heroHeight = (maxHeight * .6f).coerceIn(if (hasRoom) 260.dp else 340.dp, if (hasRoom) side * 1.35f else 680.dp)
 
@@ -278,9 +296,10 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                             )
                         } else {
                             MokuPill(
-                                readLabel,
+                                // The number of the chapter is what must not be cut.
+                                if (isNarrow()) shortLabel else readLabel,
                                 onRead,
-                                Modifier.weight(1f),
+                                Modifier.weight(1f).guideTarget(guide, Guides.READ),
                                 icon = MokuIcons.Book,
                                 enabled = first != null,
                                 busy = first == null || better.willRead,
@@ -293,6 +312,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                                 if (!manga.favorite) askNotices()
                                 actions.toggleSaved()
                             },
+                            Modifier.guideTarget(guide, Guides.SAVE),
                             style = IconStyle.Outlined,
                             size = 50.dp,
                         )
@@ -300,6 +320,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                             MokuIcons.Star,
                             stringResource(R.string.moku_log_reading),
                             { isLogging = true },
+                            Modifier.guideTarget(guide, Guides.RATE),
                             style = IconStyle.Outlined,
                             size = 50.dp,
                         )
@@ -339,6 +360,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         onChangeSource,
                         !isLocal,
                         better,
+                        guide,
                         { showDownloads = true },
                     ) { chapter ->
                         navigator.push(
@@ -368,7 +390,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 reviewItems(social, reviews, user?.uid, work.canonicalId, showAllReviews, { showAllReviews = true }) { isLogging = true }
             }
 
-            val bar = @Composable { WorkBar(manga.title, shortLabel, isCompact, first != null, actions.back, onRead) { showMenu = true } }
+            val bar = @Composable { WorkBar(manga.title, shortLabel, isCompact, first != null, guide, actions.back, onRead) { showMenu = true } }
             if (hasRoom) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.width(side).fillMaxHeight()) {
@@ -397,6 +419,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             ) { SelectionBar(chapters.filter { it.selected }, actions) }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
                 NoticeCard(it.visuals.message, action = it.visuals.actionLabel, onAction = it::performAction)
+            }
+            GuideLayer(guide, first != null && !isStuck && !isSelecting && !state.isRefreshingData && isAtTop) {
+                list.animateScrollToItem(0)
             }
         }
     }
@@ -476,6 +501,7 @@ private fun WorkBar(
     readLabel: String,
     isCompact: Boolean,
     canRead: Boolean,
+    guide: GuideState,
     onBack: () -> Unit,
     onRead: () -> Unit,
     onMenu: () -> Unit,
@@ -512,7 +538,7 @@ private fun WorkBar(
             if (isCompact && canRead) {
                 MokuPill(readLabel, onRead, Modifier.widthIn(max = 170.dp), icon = MokuIcons.Book)
             }
-            MokuIconButton(MokuIcons.More, stringResource(R.string.moku_more), onMenu, style = style)
+            MokuIconButton(MokuIcons.More, stringResource(R.string.moku_more), onMenu, Modifier.guideTarget(guide, Guides.MORE), style)
         }
     }
 }
@@ -662,6 +688,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     /** The files of the phone are in the language they are in. */
     hasLanguages: Boolean,
     better: BetterEdition,
+    guide: GuideState,
     onDownload: () -> Unit,
     onComments: (Chapter) -> Unit,
 ) {
@@ -683,7 +710,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
                 )
                 if (hasLanguages) LanguageButton(size = 40.dp)
                 if (actions.downloadMany != null && chapters.isNotEmpty()) {
-                    MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), onDownload)
+                    MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_download), onDownload, Modifier.guideTarget(guide, Guides.DOWNLOAD))
                 }
                 MokuIconButton(MokuIcons.ListIcon, stringResource(R.string.moku_sort_filter), actions.sortAndFilter)
             }
@@ -718,7 +745,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
             }
         }
         item("c" + item.id, "chapter") {
-            ChapterRow(item, hasVolumes, isSelecting, actions) { onComments(item.chapter) }
+            ChapterRow(item, hasVolumes, isSelecting, actions, guide.takeIf { index == 0 }) { onComments(item.chapter) }
         }
     }
     val left = chapters.size - shown
@@ -744,7 +771,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
 }
 
 @Composable
-private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting: Boolean, actions: WorkActions, onComments: () -> Unit) {
+private fun ChapterRow(
+    item: ChapterList.Item,
+    hasVolumes: Boolean,
+    isSelecting: Boolean,
+    actions: WorkActions,
+    guide: GuideState?,
+    onComments: () -> Unit,
+) {
     val chapter = item.chapter
     val haptic = LocalHapticFeedback.current
     Row(
@@ -793,7 +827,7 @@ private fun ChapterRow(item: ChapterList.Item, hasVolumes: Boolean, isSelecting:
                 stringResource(if (chapter.read) R.string.moku_comments else R.string.moku_comments_locked),
                 onComments,
                 // Nothing is locked or paid: it only warns that they may tell what happens.
-                Modifier.alpha(if (chapter.read) 1f else .6f),
+                Modifier.guideTarget(guide, Guides.COMMENTS).alpha(if (chapter.read) 1f else .6f),
             )
             if (actions.download != null) DownloadButton(item, actions.download, actions.delete)
         }

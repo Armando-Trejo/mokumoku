@@ -58,6 +58,7 @@ import app.mokumoku.data.SocialRepository
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
+import app.mokumoku.theme.GuideLayer
 import app.mokumoku.theme.IconStyle
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuDialog
@@ -70,10 +71,12 @@ import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.Seal
+import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.guideTarget
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
@@ -112,88 +115,108 @@ class CommunityScreen : Screen() {
         LaunchedEffect(showFriends, user?.uid, following.size) { load(isForced = false) }
         LaunchedEffect(user?.uid) { social.refreshNotices(5 * SocialRepository.MINUTE) }
 
-        MokuPage(
-            stringResource(R.string.moku_community_title),
-            navigator::pop,
-            actions = {
-                MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_find_people_action), { navigator.push(FriendsScreen()) })
-                NoticesButton()
-                Spacer(Modifier.width(6.dp))
-            },
-        ) {
-            Column {
-                Row(Modifier.padding(horizontal = MokuGutter, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MokuChip(stringResource(R.string.moku_for_everyone), !showFriends, { showFriends = false })
-                    MokuChip(stringResource(R.string.moku_from_following), showFriends, { showFriends = true })
-                }
-                val posts = if (showFriends) friends else everyone
-                val list = rememberLazyListState()
-                // The list holds on to what it was showing, which would leave the newest one hidden above.
-                LaunchedEffect(posts?.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
-                PullToRefreshBox(isLoading && !posts.isNullOrEmpty(), { scope.launch { load(isForced = true) } }, Modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
-                        if (posts.isNullOrEmpty()) {
-                            item {
-                                when {
-                                    showFriends && user == null -> EmptyState(
-                                        "友",
-                                        stringResource(R.string.moku_friends_guest_title),
-                                        stringResource(R.string.moku_friends_guest_text),
-                                        action = stringResource(R.string.moku_create_account),
-                                        onAction = { navigator.push(AccountScreen()) },
-                                    )
-                                    isLoading -> Box(Modifier.fillMaxWidth().padding(60.dp), Alignment.Center) { Spinner() }
-                                    showFriends -> EmptyState(
-                                        "友",
-                                        stringResource(R.string.moku_feed_empty_title),
-                                        stringResource(R.string.moku_friends_feed_empty),
-                                        action = stringResource(R.string.moku_find_people_action),
+        val matches = rememberMatches()
+        val guide = rememberGuide(Guides.COMMUNITY, Guides.community)
+        Box(Modifier.fillMaxSize()) {
+            MokuPage(
+                stringResource(R.string.moku_community_title),
+                navigator::pop,
+                actions = {
+                    MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_find_people_action), { navigator.push(FriendsScreen()) }, Modifier.guideTarget(guide, Guides.FRIENDS))
+                    NoticesButton(Modifier.guideTarget(guide, Guides.NOTICES))
+                    Spacer(Modifier.width(6.dp))
+                },
+            ) {
+                Column {
+                    Row(Modifier.padding(horizontal = MokuGutter, vertical = 8.dp).guideTarget(guide, Guides.FEED), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MokuChip(stringResource(R.string.moku_for_everyone), !showFriends, { showFriends = false })
+                        MokuChip(stringResource(R.string.moku_from_following), showFriends, { showFriends = true })
+                    }
+                    val posts = if (showFriends) friends else everyone
+                    val list = rememberLazyListState()
+                    // The list holds on to what it was showing, which would leave the newest one hidden above.
+                    LaunchedEffect(posts?.firstOrNull()?.id) { if (list.firstVisibleItemIndex <= 2) list.scrollToItem(0) }
+                    PullToRefreshBox(isLoading && !posts.isNullOrEmpty(), { scope.launch { load(isForced = true) } }, Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 40.dp)) {
+                            item("people") {
+                                if (user == null) {
+                                    JoinCard({ navigator.push(AccountScreen()) }, Modifier.padding(horizontal = MokuGutter, vertical = 8.dp))
+                                } else if (matches == null || matches.isNotEmpty()) {
+                                    val isAlike = matches == null || matches.first().inCommon.weight > 0
+                                    SectionTitle(
+                                        stringResource(if (isAlike) R.string.moku_alike else R.string.moku_suggestions),
+                                        seal = "縁",
+                                        action = stringResource(R.string.moku_see_all),
                                         onAction = { navigator.push(FriendsScreen()) },
                                     )
-                                    isOffline -> EmptyState(
-                                        "目",
-                                        stringResource(R.string.moku_offline_title),
-                                        stringResource(R.string.moku_offline_text),
-                                        action = stringResource(R.string.moku_try_again),
-                                        onAction = { scope.launch { load(isForced = true) } },
-                                    )
-                                    else -> EmptyState(
-                                        "話",
-                                        stringResource(R.string.moku_feed_empty_title),
-                                        stringResource(R.string.moku_feed_empty_text),
-                                    )
+                                    PeopleRow(matches, Modifier.padding(top = 4.dp, bottom = 14.dp))
                                 }
                             }
-                        }
-                        items(posts.orEmpty(), key = { it.id }) { post ->
-                            Column(Modifier.animateItem()) {
-                                PostCard(post, onOpen = { navigator.push(PostScreen(post.id, post)) }) { changed ->
-                                    friends = friends?.mapNotNull { if (it.id == post.id) changed else it }
+                            if (posts.isNullOrEmpty()) {
+                                item {
+                                    when {
+                                        showFriends && user == null -> EmptyState(
+                                            "友",
+                                            stringResource(R.string.moku_friends_guest_title),
+                                            stringResource(R.string.moku_friends_guest_text),
+                                            action = stringResource(R.string.moku_create_account),
+                                            onAction = { navigator.push(AccountScreen()) },
+                                        )
+                                        isLoading -> Box(Modifier.fillMaxWidth().padding(60.dp), Alignment.Center) { Spinner() }
+                                        showFriends -> EmptyState(
+                                            "友",
+                                            stringResource(R.string.moku_feed_empty_title),
+                                            stringResource(R.string.moku_friends_feed_empty),
+                                            action = stringResource(R.string.moku_find_people_action),
+                                            onAction = { navigator.push(FriendsScreen()) },
+                                        )
+                                        isOffline -> EmptyState(
+                                            "目",
+                                            stringResource(R.string.moku_offline_title),
+                                            stringResource(R.string.moku_offline_text),
+                                            action = stringResource(R.string.moku_try_again),
+                                            onAction = { scope.launch { load(isForced = true) } },
+                                        )
+                                        else -> EmptyState(
+                                            "話",
+                                            stringResource(R.string.moku_feed_empty_title),
+                                            stringResource(R.string.moku_feed_empty_text),
+                                        )
+                                    }
                                 }
-                                BrushLine(Modifier.padding(horizontal = MokuGutter))
                             }
-                        }
-                        if (!showFriends && hasOlder && !posts.isNullOrEmpty()) {
-                            item("older") {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
-                                    MokuPill(
-                                        stringResource(R.string.moku_older_posts),
-                                        {
-                                            scope.launch {
-                                                isLoadingOlder = true
-                                                social.olderFeed()?.let { hasOlder = it }
-                                                isLoadingOlder = false
-                                            }
-                                        },
-                                        filled = false,
-                                        busy = isLoadingOlder,
-                                    )
+                            items(posts.orEmpty(), key = { it.id }) { post ->
+                                Column(Modifier.animateItem()) {
+                                    PostCard(post, onOpen = { navigator.push(PostScreen(post.id, post)) }) { changed ->
+                                        friends = friends?.mapNotNull { if (it.id == post.id) changed else it }
+                                    }
+                                    BrushLine(Modifier.padding(horizontal = MokuGutter))
+                                }
+                            }
+                            if (!showFriends && hasOlder && !posts.isNullOrEmpty()) {
+                                item("older") {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
+                                        MokuPill(
+                                            stringResource(R.string.moku_older_posts),
+                                            {
+                                                scope.launch {
+                                                    isLoadingOlder = true
+                                                    social.olderFeed()?.let { hasOlder = it }
+                                                    isLoadingOlder = false
+                                                }
+                                            },
+                                            filled = false,
+                                            busy = isLoadingOlder,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            // Without an account, the invitation to join says it better.
+            GuideLayer(guide, isReady = !isLoading && user != null)
         }
     }
 }
@@ -597,7 +620,7 @@ fun PersonRow(uid: String, name: String, handle: String?, onClick: (() -> Unit)?
 
 /** Follows from the list itself, without opening the profile. */
 @Composable
-fun FollowButton(uid: String, name: String) {
+fun FollowButton(uid: String, name: String, modifier: Modifier = Modifier) {
     val navigator = LocalNavigator.currentOrThrow
     val social = remember { Injekt.get<SocialRepository>() }
     val following by remember { Injekt.get<MokuStore>() }.following.collectAsState()
@@ -612,6 +635,7 @@ fun FollowButton(uid: String, name: String) {
                 else -> social.follow(Friend(uid, name))
             }
         },
+        modifier,
         filled = !isFollowing,
     )
 }

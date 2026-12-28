@@ -119,6 +119,9 @@ class SocialRepository(
                 handle = pick(remote?.handle, local.handle, remoteWins),
                 bio = pick(remote?.bio, local.bio, remoteWins),
                 favorites = (if (remoteWins) remote.favorites.keeping(local.favorites) else local.favorites),
+                // An account that was last saved from an older version does not know of them.
+                reading = if (remoteWins) remote.reading ?: local.reading else local.reading ?: remote?.reading,
+                genres = if (remoteWins) remote.genres ?: local.genres else local.genres ?: remote?.genres,
                 // The last change wins, also when it was to remove it.
                 bannerAt = listOfNotNull(local.bannerAt, remote?.bannerAt).maxBy { abs(it) },
                 bannerUrl = if (local.bannerPath == null) remote?.bannerUrl ?: local.bannerUrl else local.bannerUrl,
@@ -259,6 +262,9 @@ class SocialRepository(
             "chaptersRead" to profile.chaptersRead,
             "updatedAt" to profile.updatedAt,
             "isPrivate" to profile.isPrivate,
+        ) + listOfNotNull(
+            profile.reading?.let { works -> "reading" to works.take(SHARED_READING).map { it.toMap() } },
+            profile.genres?.let { "genres" to it.take(SHARED_GENRES) },
         )
         if (profile.hasPrivateCopy) {
             val choices = mapOf("hidesFavorites" to profile.hidesFavorites, "hidesDiary" to profile.hidesDiary)
@@ -298,6 +304,12 @@ class SocialRepository(
         store.forgetChapters(count)
         preferences.countLowered.set(true)
         pushProfile()
+    }
+
+    /** What is erased from the history is not shown in the profile either. */
+    fun unshare(isGone: (WorkRef) -> Boolean) {
+        if (store.profile.value.reading.orEmpty().none(isGone)) return
+        saveProfile { old -> old.copy(reading = old.reading?.filterNot(isGone)) }
     }
 
     fun registerChapterRead() {
@@ -373,7 +385,7 @@ class SocialRepository(
             written.map { it.reference.path } + reviews +
                 following.map { "users/${it.id}/followers/$id" } + followers.map { "users/${it.id}/following/$id" },
         )
-        cloud.deleteNow(personal.map { it.reference.path } + "users/$id" + "avatars/$id" + coverPaths(id) + handles.map { it.reference.path })
+        cloud.deleteNow(personal.map { it.reference.path } + "users/$id" + "activity/$id" + "avatars/$id" + coverPaths(id) + handles.map { it.reference.path })
         cloud.deleteUser()
         store.unlink()
         store.setFeed(store.feed.value.filterNot { it.uid == id })
@@ -932,7 +944,7 @@ class SocialRepository(
         attempt("people") {
             cloud.query("users") { it.orderBy("updatedAt", Query.Direction.DESCENDING).limit(30) }.toPeople()
         }
-    }.orEmpty().filter { person -> !person.profile.isPrivate && store.following.value.none { it.uid == person.uid } }.take(12)
+    }.orEmpty().filter { person -> !person.profile.isPrivate && store.following.value.none { it.uid == person.uid } }
 
     private fun List<DocumentSnapshot>.toPeople() = distinctBy { it.id }
         .map { PublicProfile(it.id, it.toProfile()) }
@@ -1310,6 +1322,8 @@ class SocialRepository(
             val work = item as? Map<*, *> ?: return@mapNotNull null
             work.toWorkRef()?.copy(customCover = CoverChoice.valid(work["customCover"] as? String))
         },
+        reading = (get("reading") as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.toWorkRef() },
+        genres = (get("genres") as? List<*>)?.filterIsInstance<String>(),
         bannerUrl = getString("bannerUrl"),
         bannerAt = getLong("bannerAt") ?: 0,
         avatarAt = getLong("avatarAt") ?: 0,
@@ -1326,6 +1340,10 @@ class SocialRepository(
     companion object {
         /** Stands for a chapter in the comments of a post. */
         const val POST = "post"
+
+        /** What fits in a profile. The rules of the server have the same limits. */
+        const val SHARED_READING = 6
+        const val SHARED_GENRES = 6
 
         /** Before the id of a group, where the id of a work goes. */
         const val GROUP = "group:"

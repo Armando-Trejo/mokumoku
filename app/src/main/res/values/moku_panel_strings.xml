@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="moku_panel">Dashboard</string>
+    <string name="moku_panel_summary">Accounts, reading and downloads</string>
+    <string name="moku_panel_refresh">Refresh</string>
+    <string name="moku_panel_updated">Updated at %1$s</string>
+    <string name="moku_panel_old">No connection. These figures are from %1$s.</string>
+    <string name="moku_panel_missing">This did not load.</string>
+    <string name="moku_panel_nothing">Nothing yet.</string>
+
+    <string name="moku_panel_accounts">Accounts</string>
+    <string name="moku_panel_active_today">Active today</string>
+    <string name="moku_panel_active_week">Active in 7 days</string>
+    <string name="moku_panel_downloads">App downloads</string>
+    <string name="moku_panel_more_this_week">+%1$s in 7 days</string>
+    <string name="moku_panel_yesterday">Yesterday: %1$s</string>
+    <string name="moku_panel_last_week">7 days before: %1$s</string>
+    <string name="moku_panel_coverage">Usage figures cover %1$s of %2$s accounts. The rest are added as each person updates the app.</string>
+    <string name="moku_panel_no_use">Daily figures fill in as each person updates the app.</string>
+
+    <string name="moku_panel_review">To review</string>
+    <string name="moku_panel_no_reports">No pending reports</string>
+    <string name="moku_panel_one_report">%1$d pending report</string>
+    <string name="moku_panel_many_reports">%1$d pending reports</string>
+    <string name="moku_panel_one_suspended">%1$d suspended account</string>
+    <string name="moku_panel_many_suspended">%1$d suspended accounts</string>
+
+    <string name="moku_panel_people_day">Active people per day</string>
+    <string name="moku_panel_one_person">%1$d person</string>
+    <string name="moku_panel_many_people">%1$d people</string>
+    <string name="moku_panel_chapters_day">Chapters read per day</string>
+    <string name="moku_panel_one_chapter">%1$d chapter</string>
+    <string name="moku_panel_many_chapters">%1$d chapters</string>
+    <string name="moku_panel_chapters_note">Each phone sends it once a day: today\'s chapters are complete tomorrow.</string>
+    <string name="moku_panel_new_accounts">New accounts per week</string>
+    <string name="moku_panel_one_account">%1$d account</string>
+    <string name="moku_panel_many_accounts">%1$d accounts</string>
+    <string name="moku_panel_this_week">Since Monday</string>
+    <string name="moku_panel_week_of">Week of %1$s</string>
+
+    <string name="moku_panel_titles">Most read titles</string>
+    <string name="moku_panel_titles_note">People with an account who have read them since version 1.15.0.</string>
+    <string name="moku_panel_no_titles">They appear here as people finish chapters.</string>
+    <string name="moku_panel_one_reader">%1$d reader</string>
+    <string name="moku_panel_many_readers">%1$d readers</string>
+    <string name="moku_panel_versions">Version they use</string>
+    <string name="moku_panel_by_version">Downloads per version</string>
+    <string name="moku_panel_other_versions">Earlier</string>
+    <string name="moku_panel_downloads_note">Counts new installs and updates.</string>
+
+    <string name="moku_panel_community">Community</string>
+    <string name="moku_panel_posts">Posts</string>
+    <string name="moku_panel_comments">Comments</string>
+    <string name="moku_panel_reviews">Reviews</string>
+    <string name="moku_panel_lists">Public lists</string>
+    <string name="moku_panel_groups">Reading groups</string>
+
+    <string name="moku_panel_latest">Latest accounts</string>
+    <string name="moku_panel_no_name">No name</string>
+    <string name="moku_panel_joined">Joined on %1$s</string>
+    <string name="moku_panel_seen_today">Opened the app today</string>
+    <string name="moku_panel_seen_yesterday">Opened the app yesterday</string>
+    <string name="moku_panel_seen_on">Opened the app on %1$s</string>
+
+    <string name="moku_share_use">Count my use in the statistics</string>
+    <string name="moku_share_use_text">Which days you open the app, how many chapters you finish and your version. Titles are counted without saying who reads them. Only whoever runs MokuMoku sees it.</string>
+</resources>

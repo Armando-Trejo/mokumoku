@@ -95,6 +95,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         val hasSources: Boolean = false,
         /** No source has been added yet: there is more to read than what is shown. */
         val isSetupPending: Boolean = false,
+        /** The phone does not let the new chapters be announced. */
+        val areNoticesBlocked: Boolean = false,
         val saved: Set<Long> = emptySet(),
         /** Saved works with chapters that arrived since they were last opened. */
         val arrived: List<Manga> = emptyList(),
@@ -350,10 +352,24 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
 
     /** Whether it is time to ask for the permission to announce chapters. It is only asked once from here. */
     fun shouldAskNotices(): Boolean {
-        val isReading = state.value.reading.any { it.finished >= NewChapters.MIN_CHAPTERS }
+        val isReading = state.value.reading.any { it.finished > 0 }
         if (!isReading || newChapters.notices == ChapterNotices.OFF || preferences.askedNotices.get()) return false
         preferences.askedNotices.set(true)
+        askedNow = true
         return true
+    }
+
+    /** Who has just answered the question of the system is not reminded of it until the app opens again. */
+    private var askedNow = false
+
+    fun checkNotices(areBlocked: Boolean) {
+        val isPending = areBlocked && !askedNow && newChapters.notices != ChapterNotices.OFF && !preferences.hidNoticeReminder.get()
+        mutableState.update { it.copy(areNoticesBlocked = isPending) }
+    }
+
+    fun hideNoticeReminder() {
+        preferences.hidNoticeReminder.set(true)
+        mutableState.update { it.copy(areNoticesBlocked = false) }
     }
 
     fun remindSetupLater() = setup.remindLater()

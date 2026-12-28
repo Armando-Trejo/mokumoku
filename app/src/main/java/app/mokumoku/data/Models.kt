@@ -27,6 +27,9 @@ data class MokuProfile(
     val handle: String = "",
     val bio: String = "",
     val favorites: List<WorkRef> = emptyList(),
+    /** What the person chose to show of what they read lately, and the genres they like. Null: the account says nothing of it. */
+    val reading: List<WorkRef>? = null,
+    val genres: List<String>? = null,
     /** When the banner was set, or with a minus sign when it was removed. Its image is kept with the covers. */
     val bannerAt: Long = 0,
     /** The saved panel it came from, and the address some older versions gave it. */

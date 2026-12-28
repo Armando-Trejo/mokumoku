@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.mokumoku.core.DataUse
 import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FeedPost
@@ -135,6 +136,8 @@ data object InicioTab : Tab {
         val navigator = LocalNavigator.currentOrThrow
         val list = rememberLazyListState()
         val askNotices = rememberNoticePermission()
+        val allowNotices = rememberNoticeUnlock()
+        val context = LocalContext.current
         var showModes by rememberSaveable { mutableStateOf(false) }
         val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it, fromSource = true)) }
 
@@ -142,6 +145,11 @@ data object InicioTab : Tab {
             toTop.receiveAsFlow().collect { list.animateScrollToItem(0) }
         }
         androidx.compose.runtime.LaunchedEffect(state.reading) { if (model.shouldAskNotices()) askNotices() }
+        // Also after coming back from the settings of the phone.
+        LifecycleResumeEffect(Unit) {
+            model.checkNotices(context.areChapterNoticesBlocked())
+            onPauseOrDispose {}
+        }
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             BoxWithConstraints(Modifier.fillMaxSize().grain()) {
@@ -177,8 +185,15 @@ data object InicioTab : Tab {
                         }
                     }
                     item("kinds", "kinds") { KindChips(state.kind, model::show, Modifier.padding(top = 14.dp)) }
-                    if (state.isSetupPending && !state.isOffline && !state.isEmpty) {
-                        item("setup", "setup") { SetupReminder({ navigator.push(SourcesScreen()) }, model::remindSetupLater) }
+                    // One reminder at a time. Missing a new chapter matters more than having fewer sources.
+                    if (state.areNoticesBlocked && (state.reading.isNotEmpty() || state.saved.isNotEmpty())) {
+                        item("notices", "reminder") {
+                            Reminder(R.string.moku_notices_off_title, R.string.moku_notices_off_text, allowNotices, model::hideNoticeReminder)
+                        }
+                    } else if (state.isSetupPending && !state.isOffline && !state.isEmpty) {
+                        item("setup", "reminder") {
+                            Reminder(R.string.moku_welcome_sources, R.string.moku_setup_reminder, { navigator.push(SourcesScreen()) }, model::remindSetupLater)
+                        }
                     }
                     if (state.isOffline && !state.isEmpty) {
                         item("offline", "card") {
@@ -247,9 +262,9 @@ data object InicioTab : Tab {
         if (showModes) ModeSheet { showModes = false }
     }
 
-    /** For who skipped that step of the welcome. It can be put away, and it goes alone once there are sources. */
+    /** Something left to turn on, one at a time. It can be put away, and it goes alone once it is done. */
     @Composable
-    private fun SetupReminder(onOpen: () -> Unit, onHide: () -> Unit) {
+    private fun Reminder(title: Int, text: Int, onOpen: () -> Unit, onHide: () -> Unit) {
         MokuCard(
             Modifier.fillMaxWidth().padding(horizontal = MokuGutter).padding(top = 20.dp, bottom = 4.dp),
             onOpen,
@@ -257,9 +272,9 @@ data object InicioTab : Tab {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.moku_welcome_sources), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        stringResource(R.string.moku_setup_reminder),
+                        stringResource(text),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )

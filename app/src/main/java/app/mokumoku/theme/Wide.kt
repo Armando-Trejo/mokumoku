@@ -13,6 +13,10 @@ val WideFrom: Dp = 600.dp
 @Composable
 fun isWide(): Boolean = LocalConfiguration.current.screenWidthDp.dp >= WideFrom
 
+/** The outer screen of a foldable, where a title or a button has to say the same in fewer letters. */
+@Composable
+fun isNarrow(): Boolean = LocalConfiguration.current.screenWidthDp < 360
+
 /** Covers side by side: three in the narrow screen of a closed foldable, larger ones when there is room. */
 @Composable
 fun coverCells(): GridCells = GridCells.Adaptive(

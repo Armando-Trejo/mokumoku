@@ -5,6 +5,7 @@ import android.content.pm.ServiceInfo
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -19,6 +20,7 @@ import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.mokumoku.data.NewChapters
+import app.mokumoku.source.EditionFinder
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
@@ -32,6 +34,7 @@ import eu.kanade.tachiyomi.data.track.TrackStatus
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
+import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
@@ -45,15 +48,21 @@ import exh.source.mangaDexSourceIds
 import exh.util.WorkerUtil
 import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import logcat.LogPriority
 import mihon.domain.chapter.interactor.FilterChaptersForDownload
 import mihon.domain.source.interactor.UpdateMangaFromRemote
@@ -252,9 +261,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
     // MOKU -->
 
+    /** The one that the system starts, or the app on opening: nothing is shown until there is something new. */
+    private val isQuiet = tags.contains(WORK_NAME_AUTO)
+    private val arrivals: NewChapters = Injekt.get()
+
     /** What is being read without having been saved. */
     private suspend fun followedManga(saved: List<LibraryManga>): List<LibraryManga> =
-        Injekt.get<NewChapters>().followed(saved.mapTo(HashSet()) { it.manga.title }).map { manga ->
+        arrivals.followed(saved.mapTo(HashSet()) { it.manga.title }).map { (manga, lastRead) ->
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
             LibraryManga(
                 manga = manga,
@@ -266,11 +279,73 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 chapterFlags = manga.chapterFlags,
                 latestUpload = chapters.maxOfOrNull { it.dateUpload } ?: 0,
                 chapterFetchedAt = chapters.maxOfOrNull { it.dateFetch } ?: 0,
-                lastRead = 0,
+                lastRead = lastRead,
             )
         }.also { all -> followed = all.mapTo(HashSet()) { it.manga.id } }
 
     private var followed: Set<Long> = emptySet()
+
+    /** The last works read or saved go first: the system can cut the search before its end. */
+    private fun inTurn(works: List<LibraryManga>): List<LibraryManga> {
+        val sorted = works.sortedByDescending { maxOf(it.lastRead, it.manga.dateAdded) }
+        if (!context.connectivityManager.isActiveNetworkMetered) return sorted
+        return NewChapters.forMobile(sorted, System.currentTimeMillis() / TURN)
+    }
+
+    /** Runs [update] and announces the chapters that it brings to [manga], although it is cut after having saved them. */
+    private suspend fun announcing(manga: Manga, update: suspend () -> List<Chapter>): List<Chapter> {
+        val before = chapterRepository.getChapterByMangaId(manga.id)
+        val arrived = try {
+            update()
+        } catch (e: CancellationException) {
+            val ids = before.mapTo(HashSet()) { it.id }
+            withContext(NonCancellable) {
+                announce(manga, before, chapterRepository.getChapterByMangaId(manga.id).filter { it.id !in ids })
+            }
+            throw e
+        }
+        withContext(NonCancellable) { announce(manga, before, arrived) }
+        return arrived
+    }
+
+    private suspend fun announce(manga: Manga, before: List<Chapter>, arrived: List<Chapter>) {
+        val unseen = NewChapters.unseen(before.mapTo(HashSet()) { it.chapterNumber }, arrived)
+        if (unseen.isEmpty() || arrivals.isMuted(manga.id)) return
+        arrivals.add(listOf(manga.id))
+        notifier.announce(manga, unseen)
+    }
+
+    /**
+     * The last chapters of a work can be in other sources while its own falls behind. It is looked at in a few of those
+     * that were read up to the last chapter, which are the ones that wait for the next.
+     */
+    private suspend fun lookElsewhere() {
+        if (context.connectivityManager.isActiveNetworkMetered) return
+        val finder = Injekt.get<EditionFinder>()
+        val limit = SystemClock.elapsedRealtime() + ELSEWHERE_TIME
+        var left = ELSEWHERE_WORKS
+        for (work in mangaToUpdate) {
+            if (left == 0 || SystemClock.elapsedRealtime() > limit) return
+            if (work.unreadCount > UP_TO_DATE) continue
+            val manga = work.manga
+            try {
+                val before = chapterRepository.getChapterByMangaId(manga.id)
+                if (!finder.canComplete(manga, before)) continue
+                left--
+                val last = before.maxOf { it.chapterNumber }
+                // What fills a hole is not new
+                suspend fun arrived() = chapterRepository.getChapterByMangaId(manga.id).filter { it.chapterNumber > last }
+                announcing(manga) {
+                    withTimeoutOrNull(ELSEWHERE_WAIT) { finder.complete(manga, before) }
+                    arrived()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) { "Could not look for ${manga.title} in other sources" }
+            }
+        }
+    }
     // MOKU <--
 
     /**
@@ -419,6 +494,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                     it.manga.title
                 },
             )
+            .let { if (isQuiet) inTurn(it) else it } // MOKU
 
         notifier.showQueueSizeWarningNotificationIfNeeded(mangaToUpdate)
 
@@ -448,7 +524,6 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
         val semaphore = Semaphore(5)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
-        val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
         val failedUpdates = CopyOnWriteArrayList<Pair<Manga, String?>>()
         val hasDownloads = AtomicBoolean(false)
         // SY -->
@@ -503,19 +578,9 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                                     manga,
                                 ) {
                                     try {
-                                        // MOKU -->
-                                        val known = chapterRepository.getChapterByMangaId(manga.id)
-                                            .map { it.chapterNumber }.toSet()
-                                        // MOKU <--
-                                        val newChapters = updateManga(manga, fetchWindow)
+                                        // MOKU: announced right away, not at the end
+                                        val newChapters = announcing(manga) { updateManga(manga, fetchWindow) }
                                             .sortedByDescending { it.sourceOrder }
-
-                                        // MOKU -->
-                                        val unseen = NewChapters.unseen(known, newChapters)
-                                        if (unseen.isNotEmpty() && !Injekt.get<NewChapters>().isMuted(manga.id)) {
-                                            newUpdates.add(manga to unseen.toTypedArray())
-                                        }
-                                        // MOKU <--
 
                                         if (newChapters.isNotEmpty() && manga.id !in followed) {
                                             val chaptersToDownload = filterChaptersForDownload.await(manga, newChapters)
@@ -557,13 +622,13 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
 
         notifier.cancelProgressNotification()
 
-        if (newUpdates.isNotEmpty()) {
-            Injekt.get<NewChapters>().add(newUpdates.map { it.first.id }) // MOKU
-            notifier.showUpdateNotifications(newUpdates)
-            if (hasDownloads.load()) {
-                downloadManager.startDownloads()
-            }
+        // MOKU -->
+        if (hasDownloads.load()) downloadManager.startDownloads()
+        if (isQuiet) {
+            lookElsewhere()
+            arrivals.checkedAt.set(System.currentTimeMillis())
         }
+        // MOKU <--
 
         if (failedUpdates.isNotEmpty()) {
             notifier.showUpdateErrorNotification(
@@ -870,24 +935,7 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
             val interval = prefInterval ?: preferences.autoUpdateInterval.get()
             if (interval > 0) {
                 val restrictions = preferences.autoUpdateDeviceRestrictions.get()
-                val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                    NetworkType.UNMETERED
-                } else {
-                    NetworkType.CONNECTED
-                }
-                val networkRequest = NetworkRequest.Builder().apply {
-                    removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                    if (DEVICE_ONLY_ON_WIFI in restrictions) {
-                        addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    }
-                    if (DEVICE_NETWORK_NOT_METERED in restrictions) {
-                        addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    }
-                }
-                    .build()
-                val constraints = Constraints.Builder()
-                    // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
-                    .setRequiredNetworkRequest(networkRequest, networkType)
+                val constraints = network(restrictions) // MOKU
                     .setRequiresCharging(DEVICE_CHARGING in restrictions)
                     .setRequiresBatteryNotLow(true)
                     .build()
@@ -913,6 +961,64 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
                 context.workManager.cancelUniqueWork(WORK_NAME_AUTO)
             }
         }
+
+        // MOKU -->
+        private fun network(restrictions: Set<String>): Constraints.Builder {
+            val networkType = if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                NetworkType.UNMETERED
+            } else {
+                NetworkType.CONNECTED
+            }
+            val networkRequest = NetworkRequest.Builder().apply {
+                removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                if (DEVICE_ONLY_ON_WIFI in restrictions) {
+                    addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                }
+                if (DEVICE_NETWORK_NOT_METERED in restrictions) {
+                    addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+            }
+                .build()
+            // 'networkRequest' only applies to Android 9+, otherwise 'networkType' is used
+            return Constraints.Builder().setRequiredNetworkRequest(networkRequest, networkType)
+        }
+
+        /** The same search as the programmed one, asked for by the person: with any connection. */
+        fun lookNow(context: Context) = look(context, emptySet(), 0)
+
+        /** For the phones that did not let it look while the app was closed. It waits for the app to finish opening. */
+        fun lookIfLate(context: Context) {
+            if (!Injekt.get<NewChapters>().isLate) return
+            look(context, Injekt.get<LibraryPreferences>().autoUpdateDeviceRestrictions.get(), OPENING)
+        }
+
+        /** It announces what it finds and nothing else is seen. */
+        private fun look(context: Context, restrictions: Set<String>, delay: Long) {
+            val wm = context.workManager
+            if (wm.isRunning(TAG)) return
+            val request = OneTimeWorkRequestBuilder<LibraryUpdateJob>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_AUTO)
+                .setConstraints(network(restrictions).build())
+                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+                .build()
+            wm.enqueueUniqueWork(WORK_NAME_NOW, ExistingWorkPolicy.REPLACE, request)
+        }
+
+        fun isLooking(context: Context): Flow<Boolean> = context.workManager.getWorkInfosByTagFlow(TAG)
+            .map { works -> works.any { it.state == WorkInfo.State.RUNNING } }
+            .distinctUntilChanged()
+
+        private const val WORK_NAME_NOW = "MokuLookNow"
+        private const val OPENING = 8_000L
+
+        /** How often the works that take turns change, see [NewChapters.forMobile]. */
+        private const val TURN = 6 * 3_600_000L
+        private const val ELSEWHERE_WORKS = 4
+        private const val ELSEWHERE_WAIT = 60_000L
+        private const val ELSEWHERE_TIME = 180_000L
+        private const val UP_TO_DATE = 3
+        // MOKU <--
 
         fun startNow(
             context: Context,

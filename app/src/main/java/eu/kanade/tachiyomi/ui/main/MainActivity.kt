@@ -50,9 +50,12 @@ import androidx.core.util.Consumer
 import androidx.core.view.ViewCompat
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
+import app.mokumoku.data.NewChapters
+import app.mokumoku.data.UseStats
 import app.mokumoku.ui.HomeModel
 import app.mokumoku.ui.StatusBarArt
 import app.mokumoku.ui.UpdateScreen
@@ -502,6 +505,12 @@ class MainActivity : BaseActivity() {
     }
 
     // KMK -->
+    // MOKU: whoever has an account counts as reading today.
+    override fun onStart() {
+        super.onStart()
+        UseStats.onOpen()
+    }
+
     override fun onPause() {
         super.onPause()
         MangaCoverMetadata.savePrefs()
@@ -545,10 +554,17 @@ class MainActivity : BaseActivity() {
     private fun RearmJobs() {
         val context = LocalContext.current
 
+        // MOKU: each time that the app comes to the front
+        LifecycleStartEffect(Unit) {
+            lifecycleScope.launchIO { LibraryUpdateJob.lookIfLate(context) }
+            onStopOrDispose {}
+        }
+
         LaunchedEffect(Unit) {
             launchIO {
                 try {
-                    if (!LibraryUpdateJob.isPeriodicUpdateScheduled(context)) {
+                    // MOKU: also when a version changes the rules of the search
+                    if (Injekt.get<NewChapters>().shouldProgram() || !LibraryUpdateJob.isPeriodicUpdateScheduled(context)) {
                         LibraryUpdateJob.setupTask(context)
                     }
                 } catch (e: Exception) {

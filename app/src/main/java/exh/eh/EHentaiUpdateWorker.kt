@@ -229,7 +229,7 @@ class EHentaiUpdateWorker(private val context: Context, workerParams: WorkerPara
 
             updateNotifier.cancelProgressNotification()
             if (updatedManga.isNotEmpty()) {
-                libraryUpdateNotifier.showUpdateNotifications(updatedManga)
+                updatedManga.forEach { (manga, chapters) -> libraryUpdateNotifier.announce(manga, chapters.toList()) } // MOKU
             }
         }
     }

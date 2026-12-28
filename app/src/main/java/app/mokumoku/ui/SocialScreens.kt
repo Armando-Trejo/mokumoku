@@ -115,7 +115,8 @@ class FriendsScreen : Screen() {
         var query by rememberSaveable { mutableStateOf("") }
         var results by remember { mutableStateOf<List<PublicProfile>?>(null) }
         var isSearching by remember { mutableStateOf(false) }
-        val suggestions by produceState(emptyList<PublicProfile>(), user?.uid) { value = social.suggestions() }
+        val matches = rememberMatches()
+        val (alike, others) = remember(matches) { matches.orEmpty().partition { it.inCommon.weight > 0 } }
         val followers by produceState<List<Friend>?>(null, user?.uid) { value = social.followers() }
 
         fun search() {
@@ -126,6 +127,9 @@ class FriendsScreen : Screen() {
                 isSearching = false
             }
         }
+
+        var isNaming by remember { mutableStateOf(false) }
+        if (isNaming) HandleSheet { isNaming = false }
 
         MokuPage(stringResource(R.string.moku_friends), navigator::pop) {
             if (user == null) {
@@ -158,16 +162,25 @@ class FriendsScreen : Screen() {
                             }
                         },
                     )
-                    Text(
-                        if (profile.handle.isBlank()) {
-                            stringResource(R.string.moku_no_handle)
-                        } else {
-                            stringResource(R.string.moku_your_handle, "@" + profile.handle)
-                        },
+                    Row(
                         Modifier.padding(horizontal = MokuGutter, vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (profile.handle.isBlank()) {
+                                stringResource(R.string.moku_no_handle)
+                            } else {
+                                stringResource(R.string.moku_your_handle, "@" + profile.handle)
+                            },
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (profile.handle.isBlank()) {
+                            MokuPill(stringResource(R.string.moku_handle_create), { isNaming = true }, filled = false)
+                        }
+                    }
                 }
                 if (isSearching) item { Box(Modifier.fillMaxWidth().padding(28.dp), Alignment.Center) { Spinner() } }
                 results?.let { people ->
@@ -184,12 +197,19 @@ class FriendsScreen : Screen() {
                         Person(person)
                     }
                 }
-                if (results == null && suggestions.isNotEmpty()) {
-                    item {
+                if (results == null && (matches == null || alike.isNotEmpty())) {
+                    item("alike") {
                         Spacer(Modifier.height(16.dp))
-                        SectionTitle(stringResource(R.string.moku_suggestions), seal = "縁")
+                        SectionTitle(stringResource(R.string.moku_alike), seal = "縁")
+                        PeopleRow(alike.takeIf { matches != null }, Modifier.padding(top = 8.dp))
                     }
-                    items(suggestions.take(6), key = { "s" + it.uid }) { Person(it) }
+                }
+                if (results == null && others.isNotEmpty()) {
+                    item("others") {
+                        Spacer(Modifier.height(16.dp))
+                        SectionTitle(stringResource(R.string.moku_suggestions), seal = "縁".takeIf { alike.isEmpty() })
+                    }
+                    items(others.take(6), key = { "s" + it.person.uid }) { Person(it.person) }
                 }
                 item {
                     Spacer(Modifier.height(16.dp))
@@ -332,11 +352,24 @@ class FriendScreen(private val uid: String) : Screen() {
                     }
                     return@LazyColumn
                 }
+                if (!person.profile.genres.isNullOrEmpty()) {
+                    item("genres") {
+                        GenreTagRow(person.profile.genres.orEmpty(), Modifier.padding(horizontal = MokuGutter).padding(top = 14.dp))
+                    }
+                }
                 if (person.profile.favorites.isNotEmpty()) {
                     item {
                         Column(Modifier.padding(top = 14.dp)) {
                             SectionTitle(stringResource(R.string.moku_favourites), seal = "✦")
                             FavoriteRow(person.profile.favorites, { open(person.profile.favorites[it]) }, null, person.uid)
+                        }
+                    }
+                }
+                if (!person.profile.reading.isNullOrEmpty()) {
+                    item("reading") {
+                        Column(Modifier.padding(top = 14.dp)) {
+                            SectionTitle(stringResource(R.string.moku_recent_reads), seal = "読")
+                            ReadingRow(person.profile.reading.orEmpty(), open, Modifier.padding(top = 8.dp))
                         }
                     }
                 }
@@ -679,6 +712,7 @@ class PanelsScreen : Screen() {
     @Composable
     private fun PanelViewer(panel: PanelCrop, onDismiss: () -> Unit) {
         val social = remember { Injekt.get<SocialRepository>() }
+        val user = social.user.collectAsStateFlow().value
         val context = LocalContext.current
         val open = rememberWorkNavigator()
         var askDelete by remember { mutableStateOf(false) }
@@ -714,20 +748,23 @@ class PanelsScreen : Screen() {
                     Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                 ) {
-                    val done = stringResource(R.string.moku_banner_set)
                     val style = IconStyle.OnImage
-                    MokuIconButton(MokuIcons.Image, stringResource(R.string.moku_use_as_banner), {
-                        social.setBanner(panel)
-                        context.toast(done)
-                    }, Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape), style, size = 52.dp)
-                    MokuIconButton(
-                        MokuIcons.Profile,
-                        stringResource(R.string.moku_use_as_photo),
-                        { isCropping = true },
-                        Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape),
-                        style,
-                        size = 52.dp,
-                    )
+                    // Dressing up a profile takes an account.
+                    if (user != null || !social.cloud.isAvailable) {
+                        val done = stringResource(R.string.moku_banner_set)
+                        MokuIconButton(MokuIcons.Image, stringResource(R.string.moku_use_as_banner), {
+                            social.setBanner(panel)
+                            context.toast(done)
+                        }, Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape), style, size = 52.dp)
+                        MokuIconButton(
+                            MokuIcons.Profile,
+                            stringResource(R.string.moku_use_as_photo),
+                            { isCropping = true },
+                            Modifier.background(Color.White.copy(alpha = .14f), androidx.compose.foundation.shape.CircleShape),
+                            style,
+                            size = 52.dp,
+                        )
+                    }
                     MokuIconButton(MokuIcons.Share, stringResource(R.string.moku_share), {
                         val uri = FileProvider.getUriForFile(context, BuildConfig.APPLICATION_ID + ".provider", File(panel.path))
                         context.startActivity(

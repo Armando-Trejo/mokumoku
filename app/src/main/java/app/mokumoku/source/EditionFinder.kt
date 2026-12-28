@@ -476,22 +476,29 @@ class EditionFinder(
     @Immutable
     data class Added(val count: Int, val sources: List<String>)
 
+    /** Whether other sources can have more of [manga] and it was not looked at in them a while ago, see [complete]. */
+    suspend fun canComplete(manga: Manga, chapters: List<Chapter>): Boolean {
+        val source = sourceManager.get(manga.source) as? HttpSource ?: return false
+        if (source.id == FreeComics.ID || isInOtherLanguage(manga) || isOnlyInEnglish(manga)) return false
+        val own = chapters.filterNot { Borrowed.isBorrowed(it.url) }.sortedBy { it.sourceOrder }
+        if (own.isEmpty() || !ChapterMix.canGrow(own.map { it.chapterNumber.toFloat() }, own.map { it.name })) return false
+        val isFinished = manga.status in FINISHED
+        if (isFinished && ChapterMix.holes(chapters.map { it.chapterNumber.toFloat() }) == 0) return false
+        val loan = lending.loan(manga)
+        return loan?.signature != signature() || System.currentTimeMillis() - loan.lookedAt >= if (isFinished) NOW_AND_THEN else DAILY
+    }
+
     /**
      * Adds to [manga] the chapters that it lacks and other sources have, the newest ones first. Its source and what was
      * read stay as they are. Null when there was nothing to look for.
      */
     suspend fun complete(manga: Manga, chapters: List<Chapter>, onProgress: (Progress) -> Unit = {}): Added? = withContext(Dispatchers.IO) {
-        val source = sourceManager.get(manga.source) as? HttpSource ?: return@withContext null
-        if (source.id == FreeComics.ID || isInOtherLanguage(manga) || isOnlyInEnglish(manga)) return@withContext null
+        if (!canComplete(manga, chapters)) return@withContext null
         val (borrowed, own) = chapters.partition { Borrowed.isBorrowed(it.url) }.let { (lent, own) -> lent.map(Chapter::toSChapter) to own.sortedBy { it.sourceOrder } }
         val numbers = own.map { it.chapterNumber.toFloat() }
-        if (own.isEmpty() || !ChapterMix.canGrow(numbers, own.map { it.name })) return@withContext null
-        val isFinished = manga.status in FINISHED
-        if (isFinished && ChapterMix.holes(chapters.map { it.chapterNumber.toFloat() }) == 0) return@withContext null
         val loan = lending.loan(manga)
         val signature = signature()
         val now = System.currentTimeMillis()
-        if (loan?.signature == signature && now - loan.lookedAt < if (isFinished) NOW_AND_THEN else DAILY) return@withContext null
 
         var isUnheard = false
         val searched = search(manga) {

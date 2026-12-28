@@ -1,6 +1,7 @@
 package app.mokumoku.core
 
 import android.app.Application
+import app.mokumoku.data.AdminRepository
 import app.mokumoku.data.Avatars
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Cloud
@@ -17,6 +18,7 @@ import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.Traces
+import app.mokumoku.data.UseStats
 import app.mokumoku.data.WorkKinds
 import app.mokumoku.data.WorkOpener
 import app.mokumoku.source.ChapterLending
@@ -44,6 +46,8 @@ class MokuModule(private val app: Application) : InjektModule {
         addSingletonFactory { SameWorks(get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { ReadingLog(get(), get(), get(), get()) }
         addSingletonFactory { Traces(get(), get(), get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { UseStats(get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory { AdminRepository(get(), get(), get(), get()) }
         addSingletonFactory { Groups(get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { LibrarySync(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
         addSingletonFactory { WorkOpener(get(), get(), get()) }

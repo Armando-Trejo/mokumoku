@@ -29,8 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +54,8 @@ import app.mokumoku.data.status
 import app.mokumoku.source.WorkFormat
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.EmptyState
+import app.mokumoku.theme.GuideLayer
+import app.mokumoku.theme.GuideState
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
@@ -62,6 +66,7 @@ import app.mokumoku.theme.Tag
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.coverCells
 import app.mokumoku.theme.grain
+import app.mokumoku.theme.guideTarget
 import app.mokumoku.theme.plural
 import app.mokumoku.theme.skeleton
 import cafe.adriel.voyager.core.model.StateScreenModel
@@ -170,6 +175,10 @@ data object BibliotecaTab : Tab {
         val showOptions = rememberWorkMenu { navigator.push(MangaScreen(it)) }
         val grid = rememberLazyGridState()
         LaunchedEffect(Unit) { toTop.receiveAsFlow().collect { grid.animateScrollToItem(0) } }
+        val guide = rememberGuide(Guides.LIBRARY, Guides.library)
+        val isAtTop by remember {
+            derivedStateOf { grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset < 24 && !grid.isScrollInProgress }
+        }
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
             Column(Modifier.fillMaxSize().grain().statusBarsPadding()) {
@@ -177,7 +186,7 @@ data object BibliotecaTab : Tab {
                     MokuIconButton(MokuIcons.Search, stringResource(R.string.moku_search_manga), { navigator.push(SearchScreen()) })
                     MokuIconButton(MokuIcons.Download, stringResource(R.string.moku_downloads), { navigator.push(DownloadQueueScreen) })
                 }
-                if (state.items.isNotEmpty()) ShelfPicker(state, model)
+                if (state.items.isNotEmpty()) ShelfPicker(state, model, guide)
                 // On a short screen the button must stay above the bar.
                 val emptyTop = if (LocalConfiguration.current.screenHeightDp < 720) 0.dp else 72.dp
                 LazyVerticalGrid(
@@ -217,17 +226,19 @@ data object BibliotecaTab : Tab {
                         LibraryCell(
                             item,
                             Modifier.animateItem(),
+                            guide.takeIf { item.entry.id == state.shown.firstOrNull()?.entry?.id },
                             { showOptions(item.entry.id, item.entry.manga.title) },
                         ) { navigator.push(MangaScreen(item.entry.id)) }
                     }
                 }
             }
+            GuideLayer(guide, isReady = !state.isLoading && state.items.isNotEmpty() && isAtTop)
         }
     }
 
     /** What is on the shelf, in one line. The choices open on top, so that the covers have the screen. */
     @Composable
-    private fun ShelfPicker(state: LibraryModel.State, model: LibraryModel) {
+    private fun ShelfPicker(state: LibraryModel.State, model: LibraryModel, guide: GuideState) {
         var isOpen by rememberSaveable { mutableStateOf(false) }
         val kind = state.kind.takeIf { it in state.kinds }
         val name = listOfNotNull(stringResource(state.shelf.label()), kind?.let { stringResource(it.label) }).joinToString(" · ")
@@ -237,7 +248,7 @@ data object BibliotecaTab : Tab {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.weight(1f, fill = false).clip(CircleShape)
+                Modifier.weight(1f, fill = false).guideTarget(guide, Guides.SHELF).clip(CircleShape)
                     .clickable(onClickLabel = hint, role = Role.DropdownList) { isOpen = true }
                     .heightIn(min = 44.dp).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -297,7 +308,7 @@ data object BibliotecaTab : Tab {
     }
 
     @Composable
-    private fun LibraryCell(item: LibraryModel.Item, modifier: Modifier, onMore: () -> Unit, onClick: () -> Unit) {
+    private fun LibraryCell(item: LibraryModel.Item, modifier: Modifier, guide: GuideState?, onMore: () -> Unit, onClick: () -> Unit) {
         val manga = item.entry.manga
         val total = item.entry.totalChapters.toInt()
         val read = item.entry.readCount.toInt()
@@ -334,7 +345,7 @@ data object BibliotecaTab : Tab {
                     MokuIcons.More,
                     stringResource(R.string.moku_options_of, manga.title),
                     onMore,
-                    Modifier.offset(x = 8.dp),
+                    Modifier.offset(x = 8.dp).guideTarget(guide, Guides.OPTIONS),
                     size = 38.dp,
                     ink = colors.onSurfaceVariant,
                 )

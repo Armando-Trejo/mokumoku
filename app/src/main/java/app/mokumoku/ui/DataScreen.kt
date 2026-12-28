@@ -1,14 +1,21 @@
 package app.mokumoku.ui
 
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,11 +25,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.getSystemService
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.SaverImages
@@ -39,7 +48,9 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadManager
+import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
+import eu.kanade.tachiyomi.util.system.isOnline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import tachiyomi.domain.download.service.DownloadPreferences
@@ -125,9 +136,12 @@ private fun ChapterNoticesChoice() {
     var notices by remember { mutableStateOf(newChapters.notices) }
     var isBlocked by remember { mutableStateOf(false) }
     val askPermission = rememberNoticePermission()
+    val allow = rememberNoticeUnlock()
+    var isSavingBattery by remember { mutableStateOf(false) }
     // Also after coming back from the settings of the phone.
     LifecycleResumeEffect(Unit) {
-        isBlocked = !NotificationManagerCompat.from(context).areNotificationsEnabled()
+        isBlocked = context.areChapterNoticesBlocked()
+        isSavingBattery = context.getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(context.packageName) == false
         onPauseOrDispose {}
     }
     DataGroup(R.string.moku_chapter_notices, R.string.moku_chapter_notices_summary) {
@@ -145,15 +159,59 @@ private fun ChapterNoticesChoice() {
         }
     }
     AnimatedVisibility(isBlocked && notices != ChapterNotices.OFF) {
-        TextAction(
-            stringResource(R.string.moku_notices_blocked),
-            {
-                context.startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
-                )
-            },
-            Modifier.padding(horizontal = MokuGutter),
-        )
+        TextAction(stringResource(R.string.moku_notices_blocked), allow, Modifier.padding(horizontal = MokuGutter))
+    }
+    AnimatedVisibility(!isBlocked && notices != ChapterNotices.OFF) {
+        Column {
+            LastLook(newChapters)
+            if (isSavingBattery) {
+                NoticeLine(stringResource(R.string.moku_notices_battery), stringResource(R.string.moku_notices_battery_allow)) {
+                    context.askToWorkInBackground()
+                }
+            }
+        }
+    }
+}
+
+/** When it was looked for the last time, and a button not to wait for the next. */
+@Composable
+private fun LastLook(newChapters: NewChapters) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val checkedAt by newChapters.checkedAt.collectAsState()
+    val isLooking by remember { LibraryUpdateJob.isLooking(context) }.collectAsStateFlow(false)
+    val text = when {
+        isLooking -> stringResource(R.string.moku_notices_looking)
+        checkedAt == 0L -> stringResource(R.string.moku_notices_never_checked)
+        else -> stringResource(R.string.moku_notices_checked, relativeTime(checkedAt))
+    }
+    NoticeLine(text, stringResource(R.string.moku_notices_look).takeUnless { isLooking }) {
+        if (context.isOnline()) {
+            scope.launch(Dispatchers.IO) { LibraryUpdateJob.lookNow(context) }
+        } else {
+            Notices.show(context.getString(R.string.moku_offline_title))
+        }
+    }
+}
+
+@Composable
+private fun NoticeLine(text: String, action: String?, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = MokuGutter, top = 8.dp, end = MokuGutter - 10.dp).heightIn(min = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        if (action != null) TextAction(action, onAction, color = colors.onSurface)
+    }
+}
+
+@SuppressLint("BatteryLife")
+private fun Context.askToWorkInBackground() {
+    try {
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
+    } catch (_: ActivityNotFoundException) {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
     }
 }
 

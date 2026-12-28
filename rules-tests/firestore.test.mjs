@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, test } from 'node:test'
 import { assertFails as no, assertSucceeds as yes, initializeTestEnvironment } from '@firebase/rules-unit-testing'
-import { arrayRemove, arrayUnion, Bytes, collection, collectionGroup, deleteDoc, deleteField, doc, getDoc, getDocs, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
+import { arrayRemove, arrayUnion, Bytes, collection, collectionGroup, deleteDoc, deleteField, doc, getCountFromServer, getDoc, getDocs, increment, limit, orderBy, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore'
 
 let env, ana, beto, caro, guest
 before(async () => {
@@ -317,4 +317,109 @@ test('groups: up to twenty people, and nobody suspended', async () => {
   await asAdmin('banned/beto', { name: 'Beto' })
   await no(join(beto, 'beto'))
   await yes(join(ana, 'ana'))
+})
+
+const use = (more = {}) => ({ joinedAt: 1764547200000, version: '1.15.0', days: { 20449: 3, 20450: 0 }, updatedAt: now(), ...more })
+const daysOf = (count) => Object.fromEntries(Array.from({ length: count }, (_, index) => [20420 + index, 1]))
+const reader = (more = {}) => ({ title: 'Obra', coverUrl: 'https://a.b/c.jpg', readers: increment(1), updatedAt: now(), ...more })
+/** beto runs the app, caro only moderates. */
+const appoint = async () => {
+  await asAdmin('moderators/beto', { since: 1, role: 'admin' })
+  await asAdmin('moderators/caro', { since: 1 })
+}
+
+test('use of the app: each account writes its own, and only the admin reads it', async () => {
+  await appoint()
+  await yes(setDoc(doc(ana, 'activity/ana'), use()))
+  await yes(setDoc(doc(ana, 'activity/ana'), use({ days: daysOf(31) })))
+  await no(setDoc(doc(ana, 'activity/ana'), use({ days: daysOf(32) })))
+  await no(setDoc(doc(ana, 'activity/ana'), use({ email: 'x' })))
+  await no(setDoc(doc(ana, 'activity/ana'), use({ days: 'x' })))
+  await no(setDoc(doc(ana, 'activity/ana'), use({ updatedAt: now() + 9e8 })))
+  for (const other of [beto, caro, guest]) {
+    await no(setDoc(doc(other, 'activity/ana'), use()))
+    await no(deleteDoc(doc(other, 'activity/ana')))
+  }
+  for (const other of [ana, caro, guest]) {
+    await no(getDoc(doc(other, 'activity/ana')))
+    await no(getDocs(query(collection(other, 'activity'), orderBy('updatedAt', 'desc'), limit(1000))))
+    await no(getCountFromServer(collection(other, 'activity')))
+  }
+  await yes(getDoc(doc(beto, 'activity/ana')))
+  const all = await yes(getDocs(query(collection(beto, 'activity'), orderBy('updatedAt', 'desc'), limit(1000))))
+  if (all.size !== 1 || Object.keys(all.docs[0].data().days).length !== 31) throw new Error('activity')
+  await yes(deleteDoc(doc(ana, 'activity/ana')))
+  // Whoever never sent anything can still delete the account.
+  await yes(deleteDoc(doc(ana, 'activity/ana')))
+})
+
+test('readers of a title go up one by one, without names, and only the admin sees them', async () => {
+  await appoint()
+  await yes(setDoc(doc(ana, 'titles/w1'), reader(), { merge: true }))
+  await yes(setDoc(doc(caro, 'titles/w1'), reader(), { merge: true }))
+  await yes(setDoc(doc(ana, 'titles/w2'), { title: 'Otra', readers: increment(1), updatedAt: now() }, { merge: true }))
+  await no(setDoc(doc(ana, 'titles/w1'), reader({ readers: increment(2) }), { merge: true }))
+  await no(setDoc(doc(ana, 'titles/w1'), reader({ readers: increment(-1) }), { merge: true }))
+  await no(setDoc(doc(ana, 'titles/w1'), reader({ readers: 0 }), { merge: true }))
+  await no(setDoc(doc(ana, 'titles/w3'), reader({ readers: 2 })))
+  await no(setDoc(doc(ana, 'titles/w3'), reader({ uid: 'ana' }), { merge: true }))
+  await no(setDoc(doc(guest, 'titles/w1'), reader(), { merge: true }))
+  await no(deleteDoc(doc(ana, 'titles/w1')))
+  await asAdmin('banned/ana', { name: 'Ana' })
+  await no(setDoc(doc(ana, 'titles/w1'), reader(), { merge: true }))
+  for (const other of [ana, caro, guest]) {
+    await no(getDoc(doc(other, 'titles/w1')))
+    await no(getDocs(query(collection(other, 'titles'), orderBy('readers', 'desc'), limit(10))))
+  }
+  const top = await yes(getDocs(query(collection(beto, 'titles'), orderBy('readers', 'desc'), limit(10))))
+  const [first, second] = top.docs.map((entry) => entry.data())
+  if (first.readers !== 2 || first.title !== 'Obra' || second.readers !== 1) throw new Error(JSON.stringify([first, second]))
+})
+
+test('the panel counts everything, and nobody else counts what is not theirs', async () => {
+  await appoint()
+  await asAdmin('users/ana', { name: 'Ana' })
+  await asAdmin('feed/p1', post('ana'))
+  await asAdmin('feed/p1/comments/c1', comment('ana'))
+  await asAdmin('manga/w1/chapters/1/comments/c2', comment('ana'))
+  await asAdmin('groups/g1/chapters/1/comments/c3', comment('ana'))
+  await asAdmin('manga/w1/reviews/ana', { uid: 'ana', rating: 4 })
+  await asAdmin('groups/g1', { ownerUid: 'ana', memberIds: ['ana'] })
+  await asAdmin('lists/l1', { ownerUid: 'ana', isPublic: true })
+  await asAdmin('lists/l2', { ownerUid: 'ana', isPublic: false })
+  await asAdmin('reports/r1', { by: 'ana' })
+  await asAdmin('banned/dora', { name: 'Dora' })
+  const publicLists = (db) => query(collection(db, 'lists'), where('isPublic', '==', true))
+  const count = async (source) => (await yes(getCountFromServer(source))).data().count
+  const found = [
+    await count(collection(beto, 'users')), await count(collection(beto, 'feed')),
+    await count(collectionGroup(beto, 'comments')), await count(collectionGroup(beto, 'reviews')),
+    await count(collection(beto, 'groups')), await count(publicLists(beto)),
+    await count(collection(beto, 'reports')), await count(collection(beto, 'banned')),
+  ]
+  if (found.join() !== '1,1,3,1,1,1,1,1') throw new Error(found.join())
+  for (const other of [ana, caro, guest]) {
+    await no(getCountFromServer(collectionGroup(other, 'comments')))
+    await no(getCountFromServer(collectionGroup(other, 'reviews')))
+    await no(getCountFromServer(collection(other, 'groups')))
+    await no(getCountFromServer(collection(other, 'titles')))
+  }
+  await no(getCountFromServer(collection(ana, 'reports')))
+  // Nobody makes themselves admin.
+  await no(updateDoc(doc(caro, 'moderators/caro'), { role: 'admin' }))
+  await no(updateDoc(doc(beto, 'moderators/beto'), { role: 'admin' }))
+})
+
+test('a profile can show what it reads and its genres, six of each', async () => {
+  const six = Array.from({ length: 6 }, (_, index) => ({ id: `w${index}`, title: 'Obra', coverUrl: null }))
+  const profileWith = (more = {}) => ({ name: 'Ana', bio: 'Hola', updatedAt: now(), isPrivate: false, ...more })
+  await yes(setDoc(doc(ana, 'users/ana'), profileWith()))
+  await yes(setDoc(doc(ana, 'users/ana'), profileWith({ reading: six, genres: six.map((item) => item.id) })))
+  await no(setDoc(doc(ana, 'users/ana'), profileWith({ reading: [...six, six[0]] })))
+  await no(setDoc(doc(ana, 'users/ana'), profileWith({ genres: [...six.map((item) => item.id), 'x'] })))
+  await no(setDoc(doc(ana, 'users/ana'), profileWith({ reading: 'x' })))
+  await no(setDoc(doc(beto, 'users/ana'), profileWith({ reading: [] })))
+  // A version that does not know them keeps saving its profile.
+  await yes(setDoc(doc(ana, 'users/ana'), profileWith()))
+  await yes(setDoc(doc(ana, 'users/ana'), profileWith({ bio: 'Nueva' }), { merge: true }))
 })

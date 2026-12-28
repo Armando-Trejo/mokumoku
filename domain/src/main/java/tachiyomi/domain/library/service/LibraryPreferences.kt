@@ -46,7 +46,7 @@ class LibraryPreferences(
     // KMK -->
     val showUpdatingProgressBanner: Preference<Boolean> = preferenceStore.getBoolean(
         Preference.appStateKey("pref_show_updating_progress_banner_key"),
-        true,
+        false, // MOKU: the search is quiet, and its strip pushed the whole screen down
     )
     // KMK <--
 
@@ -63,9 +63,8 @@ class LibraryPreferences(
 
     val autoUpdateDeviceRestrictions: Preference<Set<String>> = preferenceStore.getStringSet(
         "library_update_restriction",
-        setOf(
-            DEVICE_ONLY_ON_WIFI,
-        ),
+        // MOKU: who is seldom on Wi-Fi also finds out. With mobile data it looks at fewer works
+        emptySet(),
     )
     val autoUpdateMangaRestrictions: Preference<Set<String>> = preferenceStore.getStringSet(
         "library_update_manga_restriction",

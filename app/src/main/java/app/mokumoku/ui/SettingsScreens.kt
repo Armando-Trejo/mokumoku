@@ -74,6 +74,7 @@ import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSwitch
 import app.mokumoku.theme.MokuTextField
+import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Spinner
 import app.mokumoku.theme.Tag
 import app.mokumoku.theme.TextAction
@@ -128,6 +129,8 @@ class MokuSettingsScreen : Screen() {
         val user by social.user.collectAsStateFlow()
         val isModerator by social.isModerator.collectAsStateFlow()
         val pending by social.pendingReports.collectAsStateFlow()
+        val context = LocalContext.current
+        val guideIsBack = stringResource(R.string.moku_guide_again_done)
         SettingsPage(R.string.moku_settings, navigator::pop) {
             MokuRow(
                 stringResource(R.string.moku_language),
@@ -185,6 +188,16 @@ class MokuSettingsScreen : Screen() {
                 icon = MokuIcons.Book,
                 summary = stringResource(R.string.moku_tour_summary),
                 onClick = { navigator.push(TourScreen()) },
+            )
+            MokuRow(
+                stringResource(R.string.moku_guide_again),
+                icon = MokuIcons.Reread,
+                summary = stringResource(R.string.moku_guide_again_summary),
+                onClick = {
+                    Guides.forget()
+                    context.toast(guideIsBack)
+                },
+                trailing = {},
             )
             MokuRow(
                 stringResource(R.string.moku_privacy_and_rules),
@@ -411,7 +424,7 @@ private fun SwitchRow(title: Int, summary: Int, preference: Preference<Boolean>)
     )
 }
 
-class AccountScreen : Screen() {
+class AccountScreen(private val isNew: Boolean = true) : Screen() {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
@@ -426,7 +439,7 @@ class AccountScreen : Screen() {
         SettingsPage(R.string.moku_account, navigator::pop) {
             val account = user
             if (account == null) {
-                SignInForm { if (!social.cloud.isNamePending.value) navigator.pop() }
+                SignInForm(isNew) { if (!social.cloud.isNamePending.value) navigator.pop() }
             } else if (isNamePending) {
                 PublicNameForm(profile.name.ifBlank { account.name }) { name ->
                     social.cloud.nameChosen()
@@ -542,11 +555,11 @@ class AccountScreen : Screen() {
     }
 
     @Composable
-    private fun SignInForm(onDone: () -> Unit) {
+    private fun SignInForm(startsNew: Boolean, onDone: () -> Unit) {
         val social = remember { Injekt.get<SocialRepository>() }
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
-        var isNew by rememberSaveable { mutableStateOf(true) }
+        var isNew by rememberSaveable { mutableStateOf(startsNew) }
         var name by rememberSaveable { mutableStateOf("") }
         var email by rememberSaveable { mutableStateOf("") }
         // Never written to saved state.
@@ -677,4 +690,39 @@ internal fun Exception.message(): Int = when (this) {
     is FirebaseTooManyRequestsException -> R.string.moku_error_too_many
     is GetCredentialException -> R.string.moku_error_google
     else -> R.string.moku_error_account
+}
+
+/** What anyone can make their own, with or without an account: the app. */
+@Composable
+fun AppRows() {
+    val navigator = LocalNavigator.currentOrThrow
+    val preferences = remember { Injekt.get<MokuPreferences>() }
+    val mode by preferences.mode.collectAsState()
+    Column {
+        SectionTitle(stringResource(R.string.moku_your_app), seal = "設")
+        MokuRow(
+            stringResource(R.string.moku_appearance),
+            icon = MokuIcons.Contrast,
+            summary = stringResource(mode.label),
+            onClick = { navigator.push(AppearanceScreen()) },
+        )
+        MokuRow(
+            stringResource(R.string.moku_reading_settings),
+            icon = MokuIcons.Reader,
+            summary = stringResource(R.string.moku_reading_settings_summary),
+            onClick = { navigator.push(ReadingScreen()) },
+        )
+        MokuRow(
+            stringResource(R.string.moku_language),
+            icon = MokuIcons.Globe,
+            summary = stringResource(R.string.moku_language_summary),
+            onClick = { navigator.push(LanguageScreen()) },
+        )
+        MokuRow(
+            stringResource(R.string.moku_data),
+            icon = MokuIcons.Download,
+            summary = stringResource(R.string.moku_data_summary),
+            onClick = { navigator.push(DataScreen()) },
+        )
+    }
 }

@@ -48,10 +48,14 @@ class Traces(
         val finished = log.chapters().count { it.mangaId in copies }
         removeHistory.awaitManga(copies.toList())
         if (finished > 0) social.forgetChapters(finished)
+        val erased = copies.mapNotNull { getManga.await(it) }
+        social.unshare { work -> erased.any { work.isCopyOf(it) } }
     }
 
     suspend fun forgetAll() {
-        if (removeHistory.awaitAll()) social.forgetChapters(null)
+        if (!removeHistory.awaitAll()) return
+        social.forgetChapters(null)
+        social.unshare { true }
     }
 
     /** From now on, and also what it had left until today. */

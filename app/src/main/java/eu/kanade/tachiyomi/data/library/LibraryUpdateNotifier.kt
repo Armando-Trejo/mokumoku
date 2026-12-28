@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import coil3.asDrawable
 import coil3.imageLoader
@@ -28,10 +27,12 @@ import eu.kanade.tachiyomi.util.system.getBitmapOrNull
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import eu.kanade.tachiyomi.util.system.notify
 import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.core.common.util.lang.launchUI
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -179,7 +180,7 @@ class LibraryUpdateNotifier(
      *
      * @param updates a list of manga with new updates.
      */
-    fun showUpdateNotifications(updates: List<Pair<Manga, Array<Chapter>>>) {
+    private fun showUpdateSummary(updates: List<Pair<Manga, Array<Chapter>>>) { // MOKU: the parent alone, see announce
         // Parent group notification
         context.notify(
             Notifications.ID_NEW_CHAPTERS,
@@ -219,25 +220,30 @@ class LibraryUpdateNotifier(
 
             setContentIntent(getNotificationIntent())
             setAutoCancel(true)
-        }
-
-        // Per-manga notification
-        if (!securityPreferences.hideNotificationContent.get()) {
-            launchUI {
-                context.notify(
-                    updates.map { (manga, chapters) ->
-                        NotificationManagerCompat.NotificationWithIdAndTag(
-                            manga.id.hashCode(),
-                            createNewChaptersNotification(manga, chapters),
-                        )
-                    },
-                )
-            }
+            setOnlyAlertOnce(updates.size > 1) // MOKU: it sounds with the first one and then it only grows
         }
     }
 
+    // MOKU -->
+    private val announced = mutableListOf<Pair<Manga, Array<Chapter>>>()
+    private val announcing = Mutex()
+
+    /**
+     * Announces the [chapters] of a work as soon as they are in, without waiting for the rest of the works. The system can
+     * cut the search at any moment, and what had arrived by then would no longer be new the next time.
+     */
+    suspend fun announce(manga: Manga, chapters: List<Chapter>) = announcing.withLock {
+        val arrived = chapters.sortedBy { it.chapterNumber }.toTypedArray()
+        announced += manga to arrived
+        showUpdateSummary(announced)
+        if (!securityPreferences.hideNotificationContent.get()) {
+            context.notify(manga.id.hashCode(), createNewChaptersNotification(manga, arrived))
+        }
+    }
+    // MOKU <--
+
     private suspend fun createNewChaptersNotification(manga: Manga, chapters: Array<Chapter>): Notification {
-        val icon = getMangaIcon(manga)
+        val icon = withTimeoutOrNull(ICON_WAIT) { getMangaIcon(manga) } // MOKU: the notice does not wait for a cover
         return context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
             setContentTitle(manga.title)
 
@@ -397,4 +403,5 @@ class LibraryUpdateNotifier(
 private const val NOTIF_MAX_CHAPTERS = 5
 private const val NOTIF_TITLE_MAX_LEN = 45
 private const val NOTIF_ICON_SIZE = 192
+private const val ICON_WAIT = 5_000L // MOKU
 private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60

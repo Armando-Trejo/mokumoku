@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="moku_guide_place">Step %1$d of %2$d</string>
+    <string name="moku_guide_again">See the guide again</string>
+    <string name="moku_guide_again_summary">Shows you again what each button is for</string>
+    <string name="moku_guide_again_done">Done. You will see it when you open a title, the reader, your library and the community.</string>
+
+    <!-- A title -->
+    <string name="moku_guide_read">Read</string>
+    <string name="moku_guide_read_text">Start, or pick up where you left off.</string>
+    <string name="moku_guide_save">Save</string>
+    <string name="moku_guide_save_text">It goes to your library and we tell you about new chapters.</string>
+    <string name="moku_guide_rate">Rate</string>
+    <string name="moku_guide_rate_text">Give it stars and write what you thought.</string>
+    <string name="moku_guide_download">Download</string>
+    <string name="moku_guide_download_text">Pick chapters to read without internet.</string>
+    <string name="moku_guide_comments">Comments</string>
+    <string name="moku_guide_comments_text">See what people think of each chapter and join in.</string>
+    <string name="moku_guide_more">More options</string>
+    <string name="moku_guide_more_text">Share it, change its cover or read it in a group.</string>
+
+    <!-- The reader -->
+    <string name="moku_guide_chapter">Change chapter</string>
+    <string name="moku_guide_chapter_text">Go to the next one or the one before.</string>
+    <string name="moku_guide_comments_here_text">Read what people think of this chapter and join in.</string>
+    <string name="moku_guide_settings">Reading settings</string>
+    <string name="moku_guide_settings_text">Change the reading direction, the brightness and the paper color.</string>
+
+    <!-- The library -->
+    <string name="moku_guide_shelf">Filter</string>
+    <string name="moku_guide_shelf_text">See only what you are reading, have not started or have downloaded.</string>
+    <string name="moku_guide_options">Quick options</string>
+    <string name="moku_guide_options_text">Rate, download or remove a title without opening it.</string>
+
+    <!-- The community -->
+    <string name="moku_guide_friends">Find friends</string>
+    <string name="moku_guide_friends_text">Find people who read the same as you.</string>
+    <string name="moku_guide_feed">What to see</string>
+    <string name="moku_guide_feed_text">What everyone posts, or only the people you follow.</string>
+    <string name="moku_guide_notices">Notices</string>
+    <string name="moku_guide_notices_text">Replies, likes and new followers show up here.</string>
+</resources>

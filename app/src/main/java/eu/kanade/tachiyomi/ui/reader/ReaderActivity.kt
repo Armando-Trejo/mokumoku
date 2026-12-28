@@ -703,6 +703,7 @@ class ReaderActivity : BaseActivity() {
                 autoAdvance = state.ehAutoscrollFreq.takeIf { state.autoScroll },
             ),
             actions = barActions,
+            isCovered = { binding.navigationOverlay.isShown },
         )
         // MOKU <--
     }

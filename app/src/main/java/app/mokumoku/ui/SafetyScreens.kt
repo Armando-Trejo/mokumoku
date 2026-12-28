@@ -44,6 +44,7 @@ import app.mokumoku.data.Friend
 import app.mokumoku.data.Report
 import app.mokumoku.data.ReportedContent
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.UseStats
 import app.mokumoku.theme.BrushLine
 import app.mokumoku.theme.EmptyState
 import app.mokumoku.theme.MokuCard
@@ -53,6 +54,7 @@ import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuPage
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
+import app.mokumoku.theme.MokuSwitch
 import app.mokumoku.theme.MokuTextField
 import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Spinner
@@ -70,6 +72,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -86,6 +89,7 @@ class PrivacyScreen : Screen() {
             Point(R.string.moku_privacy_visible, R.string.moku_privacy_visible_text)
             Point(R.string.moku_privacy_services, R.string.moku_privacy_services_text)
             Point(R.string.moku_privacy_delete, R.string.moku_privacy_delete_text)
+            ShareUse()
             BrushLine(Modifier.padding(horizontal = MokuGutter, vertical = 22.dp))
             SectionTitle(stringResource(R.string.moku_rules), seal = "和")
             Point(R.string.moku_rules_respect, R.string.moku_rules_respect_text)
@@ -107,6 +111,21 @@ class PrivacyScreen : Screen() {
                 onClick = { uri.openUri("https://github.com/$GITHUB_REPO") },
             )
         }
+    }
+
+    /** Without an account nothing is sent, so there is nothing to turn off. */
+    @Composable
+    private fun ShareUse() {
+        val user by remember { Injekt.get<SocialRepository>() }.user.collectAsStateFlow()
+        val stats = remember { Injekt.get<UseStats>() }
+        val isShared by stats.isShared.collectAsState()
+        if (user == null) return
+        MokuRow(
+            stringResource(R.string.moku_share_use),
+            summary = stringResource(R.string.moku_share_use_text),
+            onClick = { stats.setShared(!isShared) },
+            trailing = { MokuSwitch(isShared, stats::setShared) },
+        )
     }
 
     @Composable
@@ -234,7 +253,7 @@ class ModerationScreen : Screen() {
             actions = { TextAction(stringResource(R.string.moku_suspended_people), { navigator.push(SuspendedScreen()) }) },
         ) {
             when {
-                isLoading -> Spinner(modifier = Modifier.align(Alignment.Center))
+                isLoading -> Spinner(modifier = Modifier.align(Alignment.Center).size(28.dp))
                 failed -> EmptyState(
                     "目",
                     stringResource(R.string.moku_offline_title),
@@ -372,7 +391,7 @@ class SuspendedScreen : Screen() {
         }
         MokuPage(stringResource(R.string.moku_suspended_people), navigator::pop) {
             when {
-                isLoading -> Spinner(modifier = Modifier.align(Alignment.Center))
+                isLoading -> Spinner(modifier = Modifier.align(Alignment.Center).size(28.dp))
                 people.isNullOrEmpty() -> EmptyState(
                     "和",
                     stringResource(if (people == null) R.string.moku_offline_title else R.string.moku_suspended_none),

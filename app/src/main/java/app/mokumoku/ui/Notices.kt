@@ -3,12 +3,16 @@ package app.mokumoku.ui
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
@@ -32,7 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +50,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
@@ -54,6 +62,7 @@ import app.mokumoku.theme.ToneFrom
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.halftone
 import app.mokumoku.theme.moku
+import eu.kanade.tachiyomi.data.notification.Notifications
 
 /**
  * Short messages with the look of the app. Every message of the app goes through here, also those of the original
@@ -200,3 +209,36 @@ fun rememberNoticePermission(): () -> Unit {
         if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) launcher.launch(permission)
     }
 }
+
+/** Neither the app nor the phone lets the new chapters be announced. */
+fun Context.areChapterNoticesBlocked(): Boolean {
+    val manager = NotificationManagerCompat.from(this)
+    return !manager.areNotificationsEnabled() ||
+        manager.getNotificationChannel(Notifications.CHANNEL_NEW_CHAPTERS)?.importance == NotificationManager.IMPORTANCE_NONE
+}
+
+/** Lets the notices through: with the question of the system or, when it no longer asks, in the settings of the phone. */
+@Composable
+fun rememberNoticeUnlock(): () -> Unit {
+    val context = LocalContext.current
+    var askedAt by remember { mutableLongStateOf(0L) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+        // After two refusals the system answers by itself, without showing anything.
+        if (!isGranted && SystemClock.elapsedRealtime() - askedAt < NOT_SHOWN) context.openNoticeSettings()
+    }
+    return {
+        val isAsked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (isAsked) {
+            askedAt = SystemClock.elapsedRealtime()
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            context.openNoticeSettings()
+        }
+    }
+}
+
+private fun Context.openNoticeSettings() =
+    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+
+private const val NOT_SHOWN = 400L

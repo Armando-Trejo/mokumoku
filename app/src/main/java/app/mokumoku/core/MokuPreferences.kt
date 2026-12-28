@@ -74,6 +74,9 @@ class MokuPreferences(
     /** The permission to announce chapters was already asked to who was reading. */
     val askedNotices: Preference<Boolean> = preferenceStore.getBoolean("moku_asked_notices", false)
 
+    /** The reminder to let the notices through was put away. The settings of the app still say it. */
+    val hidNoticeReminder: Preference<Boolean> = preferenceStore.getBoolean("moku_hid_notice_reminder", false)
+
     /** When the reminder to finish setting up was put away, 0 if never. */
     val setupHiddenAt: Preference<Long> = preferenceStore.getLong("moku_setup_hidden_at", 0L)
 

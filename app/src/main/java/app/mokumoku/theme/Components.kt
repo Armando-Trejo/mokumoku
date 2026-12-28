@@ -96,6 +96,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -324,9 +325,10 @@ fun MokuPill(
 }
 
 @Composable
-fun Spinner(color: Color = colors.onBackground, modifier: Modifier = Modifier.size(28.dp)) {
+fun Spinner(color: Color = colors.onBackground, modifier: Modifier = Modifier) {
     val angle by rememberInfiniteTransition("spinner").animateFloat(0f, 360f, infiniteRepeatable(tween(1100)), "angle")
-    Canvas(modifier) {
+    // A size given by the caller wins over this one.
+    Canvas(modifier.size(28.dp)) {
         val stroke = 1.6.dp.toPx()
         val inset = Offset(stroke, stroke)
         drawArc(
@@ -500,8 +502,9 @@ fun SectionTitle(
         if (seal != null) Seal(seal, size = 27.dp)
         Text(
             title,
-            Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
+            // Without an action, the title takes the width it needs and the drawing only what is left.
+            (if (action != null) Modifier.weight(1f) else Modifier).padding(vertical = 6.dp).semantics { heading() },
+            style = if (isNarrow()) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             // Some works have titles of three lines, and a heading is not the place to read them whole.
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -509,7 +512,16 @@ fun SectionTitle(
         if (action != null) {
             TextAction(action, onAction)
         } else {
-            Box(Modifier.width(84.dp).height(24.dp).halftone(ToneFrom.End, alpha = 1.2f, cell = 6.dp))
+            Box(
+                Modifier.weight(1f).layout { tone, constraints ->
+                    val placed = tone.measure(constraints)
+                    // Next to a long title only a crumb of it is left, and it looks like a three-dots button.
+                    layout(placed.width, placed.height) { if (placed.width >= 40.dp.roundToPx()) placed.place(0, 0) }
+                },
+                Alignment.CenterEnd,
+            ) {
+                Box(Modifier.width(84.dp).height(24.dp).halftone(ToneFrom.End, alpha = 1.2f, cell = 6.dp))
+            }
         }
     }
 }
@@ -693,6 +705,8 @@ fun MokuSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     scrollable: Boolean = true,
+    /** What stays in sight below a long content, such as the button that saves it. */
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -759,10 +773,20 @@ fun MokuSheet(
         }
         Column(
             Modifier.fillMaxWidth()
+                .then(if (footer != null) Modifier.weight(1f, fill = false) else Modifier)
                 .then(if (scrollable) Modifier.nestedScroll(swipe).verticalScroll(scroll) else Modifier)
-                .navigationBarsPadding().imePadding().padding(bottom = 18.dp),
+                .then(if (footer == null) Modifier.navigationBarsPadding().imePadding() else Modifier)
+                .padding(bottom = 18.dp),
             content = content,
         )
+        if (footer != null) {
+            Column(
+                Modifier.fillMaxWidth().topLine().navigationBarsPadding().imePadding()
+                    .padding(horizontal = MokuGutter, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = footer,
+            )
+        }
     }
 }
 

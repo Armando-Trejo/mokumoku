@@ -46,14 +46,29 @@ class NewChapters(
         if (value) forget(id)
     }
 
-    /** Works being read that were never saved. [saved] are the titles already in the library. */
-    suspend fun followed(saved: Set<String>): List<Manga> {
+    /** Works being read that were never saved, and when they were read last. [saved] are the titles already in the library. */
+    suspend fun followed(saved: Set<String>): List<Pair<Manga, Long>> {
         val titles = saved.mapTo(HashSet()) { it.lowercase() }
-        return beingRead(log.chapters(), LocalDate.now().toEpochDay())
+        val chapters = log.chapters()
+        val lastRead = chapters.groupingBy { it.mangaId }.fold(0L) { last, chapter -> maxOf(last, chapter.millis) }
+        return beingRead(chapters, LocalDate.now().toEpochDay())
             .mapNotNull { getManga.await(it) }
             .filter { !it.favorite && !isMuted(it.id) && titles.add(it.title.lowercase()) }
             .take(MAX_FOLLOWED)
+            .map { it to (lastRead[it.id] ?: 0) }
     }
+
+    /** When a search reached its end. One that the system cut halfway does not count. */
+    val checkedAt: Preference<Long> = preferenceStore.getLong("moku_chapters_checked_at", 0)
+
+    /** Many phones do not let anything work while the app is closed: then it is looked for on opening it. */
+    val isLate: Boolean
+        get() = notices != ChapterNotices.OFF && System.currentTimeMillis() - checkedAt.get() > LATE
+
+    /** The search was programmed with the rules of another version. */
+    private val programmed: Preference<Int> = preferenceStore.getInt("moku_chapters_programmed", 0)
+
+    fun shouldProgram(): Boolean = (programmed.get() < PROGRAM).also { if (it) programmed.set(PROGRAM) }
 
     val notices: ChapterNotices
         get() = when {
@@ -74,16 +89,34 @@ class NewChapters(
 
     companion object {
         private const val HOURS = 12
-        private const val MAX_FOLLOWED = 30
-        const val MIN_CHAPTERS = 3
-        private const val RECENT_DAYS = 90
+        private const val LATE = 6 * 3_600_000L
 
-        /** Works with a few chapters finished, lately. The last one read goes first. */
+        /** Goes up when what is asked to the system changes, see [LibraryUpdateJob.setupTask]. */
+        private const val PROGRAM = 1
+        private const val MAX_FOLLOWED = 30
+        private const val A_FEW = 3
+        private const val RECENT_DAYS = 90
+        private const val TRIED_DAYS = 30
+        private const val MOBILE_FIRST = 15
+        private const val MOBILE_TURN = 15
+
+        /**
+         * Works with some chapter finished lately. Who follows a work up to date may only have opened its last chapter here,
+         * so one is enough for a while. The last one read goes first.
+         */
         fun beingRead(chapters: List<ReadChapter>, today: Long): List<Long> =
             chapters.groupBy { it.mangaId }
                 .mapValues { (_, read) -> read.size to read.maxOf { it.day } }
-                .filterValues { (count, last) -> count >= MIN_CHAPTERS && last >= today - RECENT_DAYS }
+                .filterValues { (count, last) -> last >= today - if (count >= A_FEW) RECENT_DAYS else TRIED_DAYS }
                 .entries.sortedByDescending { it.value.second }.map { it.key }
+
+        /** What is looked at with mobile data: the first [works], and some of the rest that change with each [turn]. */
+        fun <T> forMobile(works: List<T>, turn: Long): List<T> {
+            val rest = works.drop(MOBILE_FIRST)
+            if (rest.size <= MOBILE_TURN) return works
+            val start = (turn * MOBILE_TURN % rest.size).toInt()
+            return works.take(MOBILE_FIRST) + (rest + rest).subList(start, start + MOBILE_TURN)
+        }
 
         /**
          * What deserves a notice. Not the first list of a work that had none yet, nor another

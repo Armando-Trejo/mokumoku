@@ -78,6 +78,9 @@ class Cloud(private val context: Application) {
     private val _user = MutableStateFlow(auth?.currentUser?.toCloudUser())
     val user: StateFlow<CloudUser?> = _user.asStateFlow()
 
+    /** When the account was created, in milliseconds. */
+    val joinedAt: Long? get() = auth?.currentUser?.metadata?.creationTimestamp
+
     init {
         auth?.addAuthStateListener { _user.value = it.currentUser?.toCloudUser() }
     }
@@ -255,10 +258,16 @@ class Cloud(private val context: Application) {
         }
     }
 
-    suspend fun count(collection: String): Int? {
+    suspend fun count(collection: String, block: (Query) -> Query = { it }): Int? {
         val reference = db?.collection(collection) ?: return null
-        return withTimeout(TIMEOUT) { reference.count().get(AggregateSource.SERVER).result() }.count.toInt()
+        return countOf(block(reference))
     }
+
+    /** How many there are in every collection with this name, wherever it is. */
+    suspend fun countEverywhere(name: String): Int? = db?.collectionGroup(name)?.let { countOf(it) }
+
+    private suspend fun countOf(query: Query): Int =
+        withTimeout(TIMEOUT) { query.count().get(AggregateSource.SERVER).result() }.count.toInt()
 
     /** Null also for an address that cannot exist, such as one with an empty part. */
     private fun document(path: String): DocumentReference? = try {

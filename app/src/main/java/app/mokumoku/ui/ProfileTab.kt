@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -76,6 +77,7 @@ import app.mokumoku.data.WorkRef
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.IconStyle
 import app.mokumoku.theme.MokuCard
+import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
@@ -91,6 +93,7 @@ import app.mokumoku.theme.ToneFrom
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
 import app.mokumoku.theme.halftone
+import app.mokumoku.theme.isWide
 import app.mokumoku.theme.moku
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -142,49 +145,127 @@ data object PerfilTab : Tab {
         var favoriteSlot by remember { mutableStateOf<Int?>(null) }
         var isPickingBanner by remember { mutableStateOf(false) }
         var isPickingPhoto by remember { mutableStateOf(false) }
+        var isPickingReading by remember { mutableStateOf(false) }
         val isPastHeader = isPastHeader(list)
         StatusBarArt.Effect(!isPastHeader)
         LaunchedEffect(Unit) { toTop.receiveAsFlow().collect { list.animateScrollToItem(0) } }
 
         Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+            // Without an account there is no profile to dress up, only the app.
+            val isGuest = social.cloud.isAvailable && user == null
             LazyColumn(Modifier.fillMaxSize().grain(), list, contentPadding = PaddingValues(bottom = 36.dp)) {
-                item("header") {
-                    ProfileHeader(
-                        profile,
-                        name = profile.name.ifBlank { user?.name.orEmpty() }.ifBlank { stringResource(R.string.moku_reader) },
-                        banner = rememberBanner(null, profile),
-                        photo = profile.avatarPath?.let(::File),
-                        onBanner = { isPickingBanner = true },
-                        onPhoto = { isPickingPhoto = true },
-                    ) {
-                        MokuIconButton(MokuIcons.Edit, stringResource(R.string.moku_edit_profile), { isEditing = true }, style = IconStyle.OnImage)
-                        MokuIconButton(
-                            MokuIcons.Settings,
-                            stringResource(R.string.moku_settings),
-                            { navigator.push(MokuSettingsScreen()) },
-                            style = IconStyle.OnImage,
-                        )
-                    }
-                }
-                if (social.cloud.isAvailable && user == null) {
-                    item("guest") {
-                        MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 12.dp)) {
-                            Text(stringResource(R.string.moku_guest_title), style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(R.string.moku_guest_text),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                if (isGuest) {
+                    item("join") {
+                        JoinHeader(
+                            onCreate = { navigator.push(AccountScreen()) },
+                            onSignIn = { navigator.push(AccountScreen(isNew = false)) },
+                        ) {
+                            MokuIconButton(
+                                MokuIcons.Settings,
+                                stringResource(R.string.moku_settings),
+                                { navigator.push(MokuSettingsScreen()) },
+                                style = IconStyle.OnImage,
                             )
-                            Spacer(Modifier.height(14.dp))
-                            MokuPill(stringResource(R.string.moku_create_account), { navigator.push(AccountScreen()) })
                         }
                     }
-                }
-                item("favourites") {
-                    Column(Modifier.padding(top = 14.dp)) {
-                        SectionTitle(stringResource(R.string.moku_favourites), seal = "✦")
-                        FavoriteRow(profile.favorites, onOpen = { favoriteSlot = it }, onAdd = { favoriteSlot = it })
+                    item("community") {
+                        CommunityTiles(
+                            { navigator.push(CommunityScreen()) },
+                            { navigator.push(GroupsScreen()) },
+                            Modifier.padding(horizontal = MokuGutter).padding(top = 14.dp),
+                        )
+                    }
+                    item("app") { AppRows() }
+                } else {
+                    item("header") {
+                        ProfileHeader(
+                            profile,
+                            name = profile.name.ifBlank { user?.name.orEmpty() }.ifBlank { stringResource(R.string.moku_reader) },
+                            banner = rememberBanner(null, profile),
+                            photo = profile.avatarPath?.let(::File),
+                            onBanner = { isPickingBanner = true },
+                            onPhoto = { isPickingPhoto = true },
+                            onBio = { isEditing = true },
+                        ) {
+                            MokuIconButton(MokuIcons.Edit, stringResource(R.string.moku_edit_profile), { isEditing = true }, style = IconStyle.OnImage)
+                            MokuIconButton(
+                                MokuIcons.Settings,
+                                stringResource(R.string.moku_settings),
+                                { navigator.push(MokuSettingsScreen()) },
+                                style = IconStyle.OnImage,
+                            )
+                        }
+                    }
+                    item("panel") { PanelEntry(onOpen = { navigator.push(PanelScreen()) }) }
+                    if (social.cloud.isAvailable) {
+                        item("friends") {
+                            Column(
+                                Modifier.padding(horizontal = MokuGutter).padding(top = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FriendsCard({ navigator.push(FriendsScreen()) })
+                                CommunityTiles({ navigator.push(CommunityScreen()) }, { navigator.push(GroupsScreen()) })
+                            }
+                        }
+                    }
+                    item("genres") {
+                        val genres = profile.genres.orEmpty()
+                        if (genres.isEmpty()) {
+                            MokuChip(
+                                stringResource(R.string.moku_add_genres),
+                                false,
+                                { isEditing = true },
+                                Modifier.padding(start = MokuGutter, top = 18.dp),
+                                icon = MokuIcons.Plus,
+                            )
+                        } else {
+                            GenreTagRow(genres, Modifier.padding(horizontal = MokuGutter).padding(top = 20.dp))
+                        }
+                    }
+                    item("favourites") {
+                        Column(Modifier.padding(top = 14.dp)) {
+                            SectionTitle(stringResource(R.string.moku_favourites), seal = "✦")
+                            if (profile.favorites.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.moku_favourites_hint),
+                                    Modifier.padding(horizontal = MokuGutter),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            FavoriteRow(profile.favorites, onOpen = { favoriteSlot = it }, onAdd = { favoriteSlot = it })
+                        }
+                    }
+                    item("reading") {
+                        val reading = profile.reading.orEmpty()
+                        Column(Modifier.padding(top = 18.dp)) {
+                            SectionTitle(
+                                stringResource(R.string.moku_recent_reads),
+                                seal = "読",
+                                action = if (reading.isEmpty()) null else stringResource(R.string.moku_change),
+                                onAction = { isPickingReading = true },
+                            )
+                            if (reading.isEmpty()) {
+                                MokuCard(
+                                    Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp),
+                                    { isPickingReading = true },
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(MokuIcons.Plus, null, Modifier.size(22.dp), tint = colors.onBackground)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(stringResource(R.string.moku_recent_reads_empty), style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                stringResource(R.string.moku_recent_reads_empty_text),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                ReadingRow(reading, open, Modifier.padding(top = 8.dp))
+                            }
+                        }
                     }
                 }
                 item("streak") {
@@ -237,30 +318,6 @@ data object PerfilTab : Tab {
                         lists.take(3).forEach { ListRow(it) { navigator.push(ListScreen(it.id)) } }
                     }
                 }
-                if (social.cloud.isAvailable) {
-                    item("friends") {
-                        Column(Modifier.padding(top = 18.dp)) {
-                            MokuRow(
-                                stringResource(R.string.moku_community_title),
-                                icon = MokuIcons.Comment,
-                                summary = stringResource(R.string.moku_friends_summary),
-                                onClick = { navigator.push(CommunityScreen()) },
-                            )
-                            MokuRow(
-                                stringResource(R.string.moku_groups),
-                                icon = MokuIcons.Book,
-                                summary = stringResource(R.string.moku_groups_summary),
-                                onClick = { navigator.push(GroupsScreen()) },
-                            )
-                            MokuRow(
-                                stringResource(R.string.moku_friends),
-                                icon = MokuIcons.People,
-                                summary = stringResource(R.string.moku_friends_find),
-                                onClick = { navigator.push(FriendsScreen()) },
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -284,6 +341,7 @@ data object PerfilTab : Tab {
                 onDismiss = { favoriteSlot = null },
             )
         }
+        if (isPickingReading) ReadingSheet { isPickingReading = false }
         if (isPickingPhoto) PhotoSheet { isPickingPhoto = false }
         if (isPickingBanner) BannerSheet(panels, profile.bannerPath, hasBanner = profile.bannerAt > 0 || profile.bannerUrl != null) { isPickingBanner = false }
     }
@@ -312,11 +370,10 @@ fun ProfileHeader(
     photo: File? = null,
     onBanner: (() -> Unit)? = null,
     onPhoto: (() -> Unit)? = null,
+    /** Offers a description where there is none. */
+    onBio: (() -> Unit)? = null,
     actions: @Composable () -> Unit,
 ) {
-    val page = colors.background
-    val line = moku.lineColor
-    val width = moku.line
     Box(Modifier.fillMaxWidth().height(if (banner != null) 330.dp else 270.dp)) {
         Box(
             Modifier.fillMaxSize().background(Color(0xFF161616)).then(
@@ -389,29 +446,29 @@ fun ProfileHeader(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
+            } else if (onBio != null) {
+                Row(
+                    Modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onBio),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(MokuIcons.Plus, null, Modifier.size(16.dp), tint = Color.White.copy(alpha = .88f))
+                    Text(
+                        stringResource(R.string.moku_write_bio),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = .88f),
+                    )
+                }
             }
         }
-        Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(30.dp).drawBehind {
-                val curve = Path().apply {
-                    moveTo(0f, size.height * .15f)
-                    cubicTo(size.width * .3f, size.height * 1.15f, size.width * .62f, -size.height * .1f, size.width, size.height * .6f)
-                }
-                val fill = Path().apply {
-                    addPath(curve)
-                    lineTo(size.width, size.height + 1)
-                    lineTo(0f, size.height + 1)
-                    close()
-                }
-                drawPath(fill, page)
-                drawPath(curve, line, style = Stroke(width.toPx()))
-            },
-        )
+        InkEdge(Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
 fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -> Unit)?, uid: String? = null) {
+    // With nothing yet, an open foldable would be mostly empty boxes.
+    val slot = if (favorites.isEmpty() && isWide()) 3f / 2f else 2f / 3f
     Row(
         Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -436,7 +493,7 @@ fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -
                     val label = stringResource(R.string.moku_add_favourite)
                     val shape = RoundedCornerShape(13.dp)
                     Box(
-                        Modifier.weight(1f).aspectRatio(2f / 3f).clip(shape).border(moku.line, colors.outlineVariant, shape)
+                        Modifier.weight(1f).aspectRatio(slot).clip(shape).border(moku.line, colors.outline, shape)
                             .clickable(role = Role.Button) { onAdd(index) }.semantics { contentDescription = label },
                         contentAlignment = Alignment.Center,
                     ) { Icon(MokuIcons.Plus, null, Modifier.size(20.dp), colors.onSurfaceVariant) }
@@ -533,65 +590,114 @@ private fun EditProfileSheet(profile: MokuProfile, onPhoto: () -> Unit, onBanner
     var name by rememberSaveable { mutableStateOf(profile.name) }
     var handle by rememberSaveable { mutableStateOf(profile.handle) }
     var bio by rememberSaveable { mutableStateOf(profile.bio) }
+    var genres by rememberSaveable { mutableStateOf(profile.genres.orEmpty()) }
     var problem by remember { mutableStateOf<Int?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun save() {
         if (handle != profile.handle && handle.isNotBlank()) {
-            problem = if (handle.length < 3) {
-                R.string.moku_handle_short
-            } else {
-                when (social.claimHandle(handle)) {
-                    SocialRepository.HandleResult.Saved -> null
-                    SocialRepository.HandleResult.Taken -> R.string.moku_handle_taken
-                    SocialRepository.HandleResult.Offline -> R.string.moku_handle_offline
-                }
-            }
+            problem = social.problemClaiming(handle)
             if (problem != null) return
         }
-        social.saveProfile { it.copy(name = name.trim(), handle = handle, bio = bio.trim()) }
+        social.saveProfile { it.copy(name = name.trim(), handle = handle, bio = bio.trim(), genres = genres) }
         if (handle != profile.handle) social.releaseHandle(profile.handle)
         onDismiss()
     }
-    MokuSheet(onDismiss, stringResource(R.string.moku_edit_profile)) {
+    MokuSheet(
+        onDismiss,
+        stringResource(R.string.moku_edit_profile),
+        footer = {
+            SaveButton(problem, isSaving) {
+                scope.launch {
+                    isSaving = true
+                    save()
+                    isSaving = false
+                }
+            }
+        },
+    ) {
         Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             MokuTextField(name, { name = it }, stringResource(R.string.moku_name), maxLength = 40, isLabelled = true)
             if (social.cloud.isAvailable) {
-                MokuTextField(
-                    handle,
-                    { value ->
-                        problem = null
-                        handle = value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }
-                    },
-                    stringResource(R.string.moku_handle),
-                    maxLength = 24,
-                    isLabelled = true,
-                    isWrong = problem != null,
-                )
-                Text(
-                    stringResource(problem ?: R.string.moku_handle_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (problem != null) colors.error else colors.onSurfaceVariant,
-                )
+                HandleField(handle, problem != null) {
+                    problem = null
+                    handle = it
+                }
             }
             MokuTextField(bio, { bio = it }, stringResource(R.string.moku_bio), singleLine = false, minLines = 2, maxLength = 280, isLabelled = true)
+            GenrePicker(genres) { genres = it }
             MokuPill(stringResource(R.string.moku_change_photo), onPhoto, Modifier.fillMaxWidth(), filled = false)
             MokuPill(stringResource(R.string.moku_change_banner), onBanner, Modifier.fillMaxWidth(), filled = false)
-            MokuPill(
-                stringResource(R.string.moku_save),
-                {
-                    scope.launch {
-                        isSaving = true
-                        save()
-                        isSaving = false
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                busy = isSaving,
-                enabled = !isSaving,
-            )
         }
+    }
+}
+
+/** Only the user name, for whoever looks for friends without having one. */
+@Composable
+fun HandleSheet(onDismiss: () -> Unit) {
+    val social = remember { Injekt.get<SocialRepository>() }
+    var handle by rememberSaveable { mutableStateOf("") }
+    var problem by remember { mutableStateOf<Int?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    MokuSheet(
+        onDismiss,
+        stringResource(R.string.moku_handle_create),
+        footer = {
+            SaveButton(problem, isSaving) {
+                scope.launch {
+                    isSaving = true
+                    problem = social.problemClaiming(handle)
+                    if (problem == null) {
+                        social.saveProfile { it.copy(handle = handle) }
+                        onDismiss()
+                    }
+                    isSaving = false
+                }
+            }
+        },
+    ) {
+        Column(Modifier.padding(horizontal = MokuGutter), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HandleField(handle, problem != null) {
+                problem = null
+                handle = it
+            }
+        }
+    }
+}
+
+@Composable
+private fun HandleField(handle: String, isWrong: Boolean, onChange: (String) -> Unit) {
+    MokuTextField(
+        handle,
+        { value -> onChange(value.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '.' }) },
+        stringResource(R.string.moku_handle),
+        maxLength = 24,
+        isLabelled = true,
+        isWrong = isWrong,
+    )
+    Text(
+        stringResource(R.string.moku_handle_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun SaveButton(problem: Int?, isSaving: Boolean, onSave: () -> Unit) {
+    problem?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = colors.error) }
+    MokuPill(stringResource(R.string.moku_save), onSave, Modifier.fillMaxWidth(), busy = isSaving, enabled = !isSaving)
+}
+
+/** Takes the user name for this account, or says why it could not. */
+private suspend fun SocialRepository.problemClaiming(handle: String): Int? = if (handle.length < 3) {
+    R.string.moku_handle_short
+} else {
+    when (claimHandle(handle)) {
+        SocialRepository.HandleResult.Saved -> null
+        SocialRepository.HandleResult.Taken -> R.string.moku_handle_taken
+        SocialRepository.HandleResult.Offline -> R.string.moku_handle_offline
     }
 }
 

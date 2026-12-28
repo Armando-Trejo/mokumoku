@@ -38,6 +38,9 @@ service cloud.firestore {
     function notBlockedBy(uid) {
       return !exists(/databases/$(database)/documents/users/$(uid)/blocked/$(request.auth.uid));
     }
+    function shortList(field, max) {
+      return request.resource.data.get(field, []) is list && request.resource.data.get(field, []).size() <= max;
+    }
     function ownHandle(data, uid) {
       return data.get('handle', '') == ''
         || get(/databases/$(database)/documents/handles/$(data.handle)).data.uid == uid;
@@ -47,8 +50,17 @@ service cloud.firestore {
     function isModerator() {
       return signedIn() && exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
     }
+    // The owner of the project: a moderator whose document, also written by hand, has the role 'admin'.
+    function isAdmin() {
+      return isModerator()
+        && get(/databases/$(database)/documents/moderators/$(request.auth.uid)).data.get('role', '') == 'admin';
+    }
     function notBanned() {
       return !exists(/databases/$(database)/documents/banned/$(request.auth.uid));
+    }
+    // Milliseconds of a phone whose clock can be up to a day ahead.
+    function recent(value) {
+      return value is int && value > 0 && value < request.time.toMillis() + 86400000;
     }
     // Deleting what is no longer there does no harm.
     function ownOrGone(field) {
@@ -68,11 +80,47 @@ service cloud.firestore {
     }
 
     // What the author of each comment and notice needs to find them all when deleting the account.
+    // The panel of the owner only counts them.
     match /{path=**}/comments/{commentId} {
-      allow list: if signedIn() && resource.data.uid == request.auth.uid;
+      allow list: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+    match /{path=**}/reviews/{reviewId} {
+      allow list: if isAdmin();
     }
     match /{path=**}/inbox/{itemId} {
       allow list, delete: if signedIn() && resource.data.from == request.auth.uid;
+    }
+
+    // How each account uses the app: the days it was opened and the chapters finished on each. Whoever does not
+    // want to be counted turns it off in the app, and the document is deleted.
+    match /activity/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['joinedAt', 'version', 'days', 'updatedAt'])
+        && request.resource.data.joinedAt is int
+        && shortText(request.resource.data.version, 40)
+        && request.resource.data.days is map
+        && request.resource.data.days.size() <= 31
+        && recent(request.resource.data.updatedAt);
+      allow delete: if isOwner(uid);
+    }
+
+    // How many people read each title, one more each time, without saying who.
+    match /titles/{canonicalId} {
+      allow read: if isAdmin();
+      allow create: if validTitle() && request.resource.data.readers == 1;
+      allow update: if validTitle() && request.resource.data.readers == resource.data.readers + 1;
+
+      function validTitle() {
+        return signedIn() && notBanned()
+          && canonicalId.size() <= 200
+          && request.resource.data.keys().hasOnly(['title', 'coverUrl', 'readers', 'updatedAt'])
+          && shortText(request.resource.data.title, 300)
+          && request.resource.data.title.size() > 0
+          && optionalText(request.resource.data, 'coverUrl', 1000)
+          && request.resource.data.readers is int
+          && recent(request.resource.data.updatedAt);
+      }
     }
 
     // One document per username, so nobody can take somebody else's.
@@ -92,7 +140,8 @@ service cloud.firestore {
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly([
           'name', 'nameKey', 'handle', 'bio', 'favorites', 'bannerUrl', 'avatarUrl', 'avatarAt',
-          'bannerAt', 'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt', 'isPrivate'
+          'bannerAt', 'languages', 'streak', 'bestStreak', 'chaptersRead', 'updatedAt', 'isPrivate',
+          'reading', 'genres'
         ])
         && request.resource.data.get('isPrivate', false) is bool
         // Versions that do not know about private profiles cannot open one by accident.
@@ -106,7 +155,9 @@ service cloud.firestore {
         && optionalText(request.resource.data, 'avatarUrl', 1000)
         && request.resource.data.get('avatarAt', 0) is int
         && request.resource.data.get('bannerAt', 0) is int
-        && (!('favorites' in request.resource.data) || request.resource.data.favorites.size() <= 4);
+        && (!('favorites' in request.resource.data) || request.resource.data.favorites.size() <= 4)
+        && shortList('reading', 6)
+        && shortList('genres', 6);
       allow delete: if isOwner(uid);
 
       // The whole profile of who keeps it private.
@@ -287,7 +338,7 @@ service cloud.firestore {
     match /groups/{groupId} {
       allow get: if signedIn();
       allow list: if signedIn()
-        && (request.auth.uid in resource.data.memberIds || resource.data.ownerUid == request.auth.uid);
+        && (request.auth.uid in resource.data.memberIds || resource.data.ownerUid == request.auth.uid || isAdmin());
       allow create: if signedIn() && validGroup() && notBanned()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.memberIds == [request.auth.uid];

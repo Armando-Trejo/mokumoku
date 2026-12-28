@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
@@ -34,12 +35,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.moku
 import app.mokumoku.theme.topLine
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -58,8 +63,14 @@ fun MokuNavBar(tabs: List<Tab>) {
 /** The same at the side, for tablets. */
 @Composable
 fun MokuNavRail(tabs: List<Tab>) {
+    val isOverArt = StatusBarArt.isOverArt && !moku.isDark
+    val clock = WindowInsets.statusBars
     Column(
         Modifier.fillMaxHeight().background(colors.background)
+            .drawBehind {
+                // The clock is above this bar and goes white over dark art.
+                if (isOverArt) drawRect(Color(0xFF161616), size = Size(size.width, clock.getTop(this).toFloat()))
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
             .width(88.dp).selectableGroup(),
         verticalArrangement = Arrangement.Center,

@@ -36,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,14 +56,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.mokumoku.theme.GuideLayer
+import app.mokumoku.theme.GuideState
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuIconButton
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuSlider
 import app.mokumoku.theme.MokuTheme
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.guideTarget
 import app.mokumoku.theme.moku
+import app.mokumoku.ui.Guides
+import app.mokumoku.ui.rememberGuide
 import eu.kanade.tachiyomi.R
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Where the reader is. [page] counts from one, and [pageText] is what is said of it, as two can be in sight. */
@@ -98,10 +106,22 @@ interface ReaderActions {
     fun onAutoAdvance(seconds: String?)
 }
 
-/** Above, what is being read. Below, within reach of the thumb, all that can be done with it. */
+/**
+ * Above, what is being read. Below, within reach of the thumb, all that can be done with it.
+ * [isCovered] tells whether something else is still explaining itself on top of the page.
+ */
 @Composable
-fun ReaderBars(isVisible: Boolean, place: ReaderPlace, actions: ReaderActions) {
+fun ReaderBars(isVisible: Boolean, place: ReaderPlace, actions: ReaderActions, isCovered: () -> Boolean = { false }) {
     MokuTheme {
+        val guide = rememberGuide(Guides.READER, Guides.reader)
+        // The help about where to touch goes first, and leaves with the first touch.
+        val isClear by produceState(false, isVisible, guide.isPending) {
+            value = false
+            while (isVisible && guide.isPending) {
+                value = !isCovered()
+                delay(250)
+            }
+        }
         val slide = tween<IntOffset>(200)
         val fade = tween<Float>(150)
         val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -136,9 +156,10 @@ fun ReaderBars(isVisible: Boolean, place: ReaderPlace, actions: ReaderActions) {
                         .windowInsetsPadding(sides.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Bottom(place, actions)
+                    Bottom(place, actions, guide)
                 }
             }
+            GuideLayer(guide, isReady = isClear && place.pages > 0)
         }
     }
 }
@@ -180,7 +201,7 @@ private fun Top(place: ReaderPlace, actions: ReaderActions, modifier: Modifier =
 }
 
 @Composable
-private fun Bottom(place: ReaderPlace, actions: ReaderActions) {
+private fun Bottom(place: ReaderPlace, actions: ReaderActions, guide: GuideState) {
     BoxWithConstraints(Modifier.widthIn(max = 860.dp).padding(horizontal = 10.dp)) {
         // Lying down there is width to spare and hardly any height.
         val isWide = maxWidth > 560.dp
@@ -190,20 +211,25 @@ private fun Bottom(place: ReaderPlace, actions: ReaderActions) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The next chapter is on the side to which the pages go.
-                Neighbour(isNext = place.isRightToLeft, isLeft = true, place, actions)
+                Neighbour(isNext = place.isRightToLeft, isLeft = true, place, actions, guide)
                 if (isWide) {
                     Seek(place, actions::onPage, Modifier.weight(1f))
                     PageText(place)
                 } else {
                     PageText(place, Modifier.weight(1f))
                 }
-                Neighbour(isNext = !place.isRightToLeft, isLeft = false, place, actions)
+                Neighbour(isNext = !place.isRightToLeft, isLeft = false, place, actions, guide)
             }
             if (!isWide) Seek(place, actions::onPage)
             Row(Modifier.fillMaxWidth()) {
                 val each = Modifier.weight(1f)
                 Action(MokuIcons.ListIcon, stringResource(R.string.moku_chapters), actions::onChapters, each)
-                Action(MokuIcons.Comment, stringResource(R.string.moku_comments), actions::onComments, each)
+                Action(
+                    MokuIcons.Comment,
+                    stringResource(R.string.moku_comments),
+                    actions::onComments,
+                    each.guideTarget(guide, Guides.COMMENTS),
+                )
                 Action(
                     MokuIcons.Crop,
                     stringResource(R.string.moku_crop_short),
@@ -229,7 +255,12 @@ private fun Bottom(place: ReaderPlace, actions: ReaderActions) {
                         stringResource(R.string.moku_move_pair_long),
                     )
                 }
-                Action(MokuIcons.Settings, stringResource(R.string.moku_settings), actions::onSettings, each)
+                Action(
+                    MokuIcons.Settings,
+                    stringResource(R.string.moku_settings),
+                    actions::onSettings,
+                    each.guideTarget(guide, Guides.SETTINGS),
+                )
             }
         }
     }
@@ -256,11 +287,12 @@ private fun PageText(place: ReaderPlace, modifier: Modifier = Modifier) {
 
 /** The way to the chapter before or after. */
 @Composable
-private fun Neighbour(isNext: Boolean, isLeft: Boolean, place: ReaderPlace, actions: ReaderActions) {
+private fun Neighbour(isNext: Boolean, isLeft: Boolean, place: ReaderPlace, actions: ReaderActions, guide: GuideState) {
     val isEnabled = if (isNext) place.hasNext else place.hasPrevious
     val label = stringResource(if (isNext) R.string.moku_next_chapter else R.string.moku_previous_chapter)
     Row(
-        Modifier.clip(CircleShape)
+        Modifier.guideTarget(guide.takeIf { isEnabled && (isNext || !place.hasNext) }, Guides.CHAPTER)
+            .clip(CircleShape)
             .clickable(isEnabled, role = Role.Button, onClick = if (isNext) actions::onNextChapter else actions::onPreviousChapter)
             .graphicsLayer { alpha = if (isEnabled) 1f else .35f }
             .heightIn(min = 44.dp).padding(horizontal = 8.dp)

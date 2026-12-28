@@ -25,12 +25,25 @@ class NewChaptersTest {
     }
 
     @Test
-    fun `follows what has been read for a while and lately`() {
-        fun read(work: Long, vararg days: Long) = days.map { ReadChapter(work, it, 0) }
+    fun `follows what has been read lately, also with one chapter`() {
         val today = 1000L
         NewChapters.beingRead(
-            read(1, 990, 991, 992) + read(2, 999, 1000) + read(3, 800, 801, 802) + read(4, 910, 910, 1000),
+            read(1, 990, 991, 992) + read(2, 999, 1000) + read(3, 800, 801, 802) + read(4, 910, 910, 1000) + read(5, 971) + read(6, 969),
             today,
-        ) shouldBe listOf(4L, 1L)
+        ) shouldBe listOf(2L, 4L, 1L, 5L)
     }
+
+    @Test
+    fun `with mobile data the last ones always go and the rest take turns`() {
+        val works = (1..60).toList()
+        NewChapters.forMobile(works.take(30), 0) shouldBe works.take(30)
+        val turns = (0L..2L).map { NewChapters.forMobile(works, it) }
+        turns.forEach {
+            it.take(15) shouldBe works.take(15)
+            it.size shouldBe 30
+        }
+        turns.flatten().toSet() shouldBe works.toSet()
+    }
+
+    private fun read(work: Long, vararg days: Long) = days.map { ReadChapter(work, it, 0) }
 }

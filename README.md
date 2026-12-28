@@ -73,7 +73,8 @@ Cuando hay una versión nueva, la app te avisa, la descarga y la instala.
 
 También:
 
-- **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo.
+- **Encuentra con quién comentar.** Perfil y Comunidad te presentan a personas que leen lo mismo que tú.
+- **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo, también con datos móviles.
 - **Encuentra aunque escribas mal.** Busca por título, autor, género o formato. Solo salen obras con capítulos para leer.
 - **Lee sin internet.** Descarga capítulos y decide qué se baja con Wi‑Fi y qué con datos móviles.
 - **Aprovecha tu plegable.** Con la pantalla abierta ves la información y los capítulos lado a lado, y lees dos páginas a la vez.

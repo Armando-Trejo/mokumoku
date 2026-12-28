@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.15.0
+
+- Los avisos de capítulo nuevo ya llegan. La app revisa lo que lees y lo que guardaste, también con datos móviles. Si el teléfono los tiene bloqueados, Inicio te lo dice y se activan con un toque. Si prefieres solo Wi‑Fi, cámbialo en Ajustes → Datos y descargas.
+- La primera vez que abres un título, el lector, la biblioteca o la comunidad, una guía corta señala para qué sirve cada botón. Sale una sola vez y se puede saltar. Para verla de nuevo: Ajustes → Volver a ver la guía.
+- En tu perfil puedes poner una descripción, los géneros que te gustan y las lecturas recientes que quieras compartir.
+- Perfil y Comunidad te presentan a personas que leen lo mismo que tú y te dicen qué tienen en común.
+- Sin cuenta, el perfil muestra cómo unirte a la comunidad y las opciones de la app.
+- Con cuenta, la app cuenta qué días la abres, cuántos capítulos terminas y, sin tu nombre, cuántas personas leen cada título. Solo lo ve quien administra la app y se apaga en Ajustes → Privacidad y reglas.
+
 ## 1.14.0
 
 - Los tres puntos de un título ya tienen lo básico: guardar, calificar, descargar, compartir, agregar a una lista y marcar todo como leído. Están en Inicio, la biblioteca, la búsqueda, el historial y la página del título. También salen al mantener presionada una portada.
