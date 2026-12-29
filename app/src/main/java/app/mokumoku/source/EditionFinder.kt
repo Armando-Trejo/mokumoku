@@ -674,6 +674,8 @@ class EditionFinder(
         val id = MokuMemo.from(manga.memo).canonicalId ?: store.canonical.value["${manga.source}:${manga.url}"]
         val target = save(edition, id)
         preferences.carryTraceless(manga, target)
+        // It was offered saying that it is in English: whoever takes it, reads it so.
+        if (edition.isEnglishOnly) store.readInEnglish(target.id)
         inherit(manga, target)
         if (manga.favorite || keepsProgress) {
             updateFromRemote(target, fetchDetails = true, fetchChapters = true).getOrThrow()

@@ -775,6 +775,9 @@
     <string name="moku_better_yours">Disponible en tus idiomas en %1$s</string>
     <string name="moku_nothing_yours_title">Esta fuente no tiene el título en tus idiomas</string>
     <string name="moku_nothing_yours_text">Otra fuente puede tenerlo. Accede a todo el catálogo, o agrega otro idioma de lectura.</string>
+    <string name="moku_english_here_title">Aquí solo está en inglés</string>
+    <string name="moku_english_here_text">Otra fuente puede tenerlo en tu idioma. Si quieres, también puedes leerlo en inglés.</string>
+    <string name="moku_read_in_english">Leer en inglés</string>
     <string name="moku_history">Historial de lectura</string>
     <string name="moku_history_summary">Lo que has leído y cómo quitarlo</string>
     <string name="moku_history_note">Solo lo ves tú. Toca ⋮ junto a una obra para quitarla de aquí y del inicio.</string>

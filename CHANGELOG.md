@@ -1,5 +1,11 @@
 # Cambios
 
+## 1.16.1
+
+- Si no tienes el inglés entre tus idiomas, ya no aparecen capítulos en inglés cuando un título no se puede leer en español (pasaba, por ejemplo, con One Piece).
+- En ese caso la ficha lo dice y te deja cambiar de fuente o añadir más.
+- Los títulos que solo están en inglés no se pierden: la ficha trae el botón «Leer en inglés», solo para ese título. Los que ya venías leyendo en inglés siguen igual.
+
 ## 1.16.0
 
 - Si vuelves a leer un título, «Continuar» te lleva a la página donde te quedaste y se conserva la fecha de tu primera lectura.

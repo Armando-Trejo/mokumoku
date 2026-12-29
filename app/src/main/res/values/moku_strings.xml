@@ -775,6 +775,9 @@
     <string name="moku_better_yours">Available in your languages in %1$s</string>
     <string name="moku_nothing_yours_title">This source does not have the title in your languages</string>
     <string name="moku_nothing_yours_text">Another source may have it. Get the full catalogue, or add another reading language.</string>
+    <string name="moku_english_here_title">Only in English here</string>
+    <string name="moku_english_here_text">Another source may have it in your language. You can also read it in English.</string>
+    <string name="moku_read_in_english">Read in English</string>
     <string name="moku_history">Reading history</string>
     <string name="moku_history_summary">What you have read, and how to remove it</string>
     <string name="moku_history_note">Only you see it. Tap ⋮ beside a work to remove it from here and from Home.</string>

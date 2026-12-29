@@ -273,6 +273,9 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     val better = rememberBetterEdition(state, hasStarted, actions.refresh)
     // Without chapters, nothing is said until the other sources were asked.
     val isStuck = first == null && !state.isRefreshingData && !better.isBusy && better.hasLooked
+    val english by store.englishWorks.collectAsState()
+    // Nothing in the chosen languages, here or elsewhere: the card says it, and the empty list adds nothing.
+    val saysNoLanguage = isStuck && !state.hasFailed && better.found?.isEnglishOnly != false && !state.source.isLocalOrStub()
     // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
     val isWaiting = isMissingStart && !hasStarted && !manga.favorite && !better.hasLooked
     val onRead: () -> Unit = { if (isWaiting) better.willRead = true else (upNext ?: first)?.let(actions.open) }
@@ -387,8 +390,15 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 }
                 if (isStuck && state.hasFailed) {
                     item("failed") { CouldNotLoad(onChangeSource) }
-                } else if (isStuck && better.found?.isEnglishOnly != false && !isLocal) {
-                    item("nolanguage") { NothingInLanguages(manga.title) }
+                } else if (saysNoLanguage) {
+                    item("nolanguage") {
+                        val readInEnglish = {
+                            store.readInEnglish(manga.id)
+                            actions.refresh()
+                        }
+                        val hasEnglish = english[manga.id.toString()] == false
+                        NothingInLanguages(manga.title, readInEnglish.takeIf { hasEnglish })
+                    }
                 }
                 item("about") { About(manga) }
                 if (mine != null) {
@@ -412,6 +422,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         isSelecting,
                         actions,
                         onChangeSource,
+                        saysNoLanguage,
                         !isLocal,
                         better,
                         guide,
@@ -674,19 +685,23 @@ private fun CouldNotLoad(onChangeSource: (() -> Unit)?) {
 
 /** The chapters depend on the languages, so the way to change them is where they are missed. */
 @Composable
-private fun NothingInLanguages(title: String) {
+private fun NothingInLanguages(title: String, onEnglish: (() -> Unit)?) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
-        Text(stringResource(R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(if (onEnglish != null) R.string.moku_english_here_title else R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
         Text(
-            stringResource(R.string.moku_nothing_yours_text),
+            stringResource(if (onEnglish != null) R.string.moku_english_here_text else R.string.moku_nothing_yours_text),
             Modifier.padding(top = 4.dp, bottom = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ExpandPill(title)
-            MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
+            if (onEnglish != null) {
+                MokuPill(stringResource(R.string.moku_read_in_english), onEnglish, icon = MokuIcons.Globe, filled = false)
+            } else {
+                MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
+            }
         }
     }
     if (isOpen) LanguageSheet { isOpen = false }
@@ -746,6 +761,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     isSelecting: Boolean,
     actions: WorkActions,
     onChangeSource: (() -> Unit)?,
+    /** The card above already says that there is nothing in the chosen languages. */
+    saysNoLanguage: Boolean,
     /** The files of the phone are in the language they are in. */
     hasLanguages: Boolean,
     better: BetterEdition,
@@ -784,7 +801,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
             }
         }
     }
-    if (chapters.isEmpty()) {
+    if (chapters.isEmpty() && !saysNoLanguage) {
         item("nochapters") {
             if (state.isRefreshingData) {
                 Box(Modifier.fillMaxWidth().padding(40.dp), Alignment.Center) { Spinner() }

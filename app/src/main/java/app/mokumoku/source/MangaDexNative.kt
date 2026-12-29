@@ -412,7 +412,7 @@ class MangaDexNative : HttpSource() {
             else -> Reach.SHORT
         }.sign
         saveChecked()
-        // Better in English, and saying so, than a page with nothing to read.
+        // Asked in English only to know that the work has it: a page lists those when English is a chosen language.
         found.ifEmpty { pickChapters(mangaId, listOf(MangaLanguage.ENGLISH), known.await(), resets.await()) }
     }
 

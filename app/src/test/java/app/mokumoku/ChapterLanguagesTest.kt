@@ -12,6 +12,40 @@ import org.junit.jupiter.api.Test
 class ChapterLanguagesTest {
     private val spanish = listOf(MangaLanguage.SPANISH_LATAM, MangaLanguage.SPANISH_SPAIN)
 
+    @Test
+    fun `with nothing in the chosen languages the page lists no chapters`() {
+        val onlyEnglish = listOf(chapter(1f, "[en] B"))
+
+        val kept = ChapterLanguages.keep(onlyEnglish, spanish)
+        kept.isOnlyEnglish shouldBe true
+        kept.listed.shouldBeEmpty()
+
+        ChapterLanguages.keep(onlyEnglish, spanish + MangaLanguage.ENGLISH).listed shouldHaveSize 1
+    }
+
+    @Test
+    fun `english joins a work that was asked for or read in english`() {
+        val both = spanish + MangaLanguage.ENGLISH
+
+        ChapterLanguages.forWork(spanish, isAsked = false, taken = emptyList()) shouldBe spanish
+        ChapterLanguages.forWork(spanish, isAsked = false, taken = listOf("ES-LA · A", null)) shouldBe spanish
+        ChapterLanguages.forWork(spanish, isAsked = true, taken = emptyList()) shouldBe both
+        ChapterLanguages.forWork(spanish, isAsked = false, taken = listOf("EN · B")) shouldBe both
+        ChapterLanguages.forWork(both, isAsked = true, taken = emptyList()) shouldBe both
+    }
+
+    @Test
+    fun `the english of mangadex, written without brackets, is told apart`() {
+        ChapterLanguages.of("EN · GT Scans") shouldBe "en"
+        ChapterLanguages.of("EN") shouldBe "en"
+        ChapterLanguages.of("ENIGMA Scans") shouldBe null
+        ChapterLanguages.of("ES-LA · Obras Perdidas") shouldBe null
+
+        val english = ChapterLanguages.keep(listOf(chapter(1f, "EN · GT Scans"), chapter(2f, "EN")), spanish)
+        english.isOnlyEnglish shouldBe true
+        english.listed shouldBe emptyList()
+    }
+
     private fun chapter(number: Float, by: String?) = SChapter.create().apply {
         url = "/$number/$by"
         name = "Ch. $number"

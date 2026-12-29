@@ -1,6 +1,7 @@
 package mihon.domain.source.interactor
 
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.MokuStore
 import app.mokumoku.data.OwnChapters
 import app.mokumoku.source.Borrowed
 import app.mokumoku.source.ChapterLanguages
@@ -42,6 +43,7 @@ class UpdateMangaFromRemote(
     private val downloadManager: DownloadManager,
     // MOKU
     private val mokuPreferences: MokuPreferences,
+    private val mokuStore: MokuStore,
     private val historyRepository: HistoryRepository,
     private val lending: ChapterLending,
 ) {
@@ -198,12 +200,15 @@ class UpdateMangaFromRemote(
                 } else {
                     // SY <--
                     // MOKU --> a source of many languages only brings those that the reader chose
-                    val languages = mokuPreferences.languages
+                    val taken = chapters.filter { it.read || it.bookmark || it.lastPageRead > 0 }.map { it.scanlator }
+                    val languages =
+                        ChapterLanguages.forWork(mokuPreferences.languages, mokuStore.isReadInEnglish(manga.id), taken)
                     val kept = if (source.lang == "all" && fetchChapters) {
                         ChapterLanguages.keep(update.chapters, languages)
                     } else {
                         ChapterLanguages.Kept(update.chapters)
                     }
+                    if (source.lang == "all" && fetchChapters) mokuStore.noteEnglish(manga.id, kept.isOnlyEnglish)
                     val history = if (kept.hasOthers) {
                         historyRepository.getHistoryByMangaId(manga.id).associateBy { it.chapterId }
                     } else {
@@ -211,7 +216,7 @@ class UpdateMangaFromRemote(
                     }
                     // What was opened, read or marked stays, in any language: it belongs to the reader.
                     val own = chapters.filter { OwnChapters.isOwn(it, history[it.id]) }.map { it.url }.toSet()
-                    val chosen = kept.chapters.toSet()
+                    val chosen = kept.listed.toSet()
                     val wanted = if (kept.hasOthers) {
                         update.chapters.filter { it in chosen || it.url in own }
                     } else {

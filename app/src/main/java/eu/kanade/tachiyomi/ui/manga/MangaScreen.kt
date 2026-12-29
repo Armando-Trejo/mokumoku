@@ -274,15 +274,21 @@ class MangaScreen(
             .collectAsState(null)
         LaunchedEffect(languages) {
             // The prefix changes when chapters are chosen in another way, so saved works are listed again.
-            val signature = "2:" + (languages?.joinToString(",") { it.code } ?: return@LaunchedEffect)
+            val signature = "3:" + (languages?.joinToString(",") { it.code } ?: return@LaunchedEffect)
             val ownSources = listOf(app.mokumoku.source.MangaDexNative.ID, app.mokumoku.source.FreeComics.ID)
             val isMixed = successState.source.lang == "all" && !successState.source.isLocalOrStub()
             if (successState.source.id !in ownSources && !isMixed) return@LaunchedEffect
             val hasChanged = Injekt.get<app.mokumoku.data.MokuStore>().chapterLanguagesChanged(mangaId, signature)
             // Listed before languages were respected: with chapters that the reader never asked for.
+            val wanted = app.mokumoku.source.ChapterLanguages.forWork(
+                languages.orEmpty(),
+                Injekt.get<app.mokumoku.data.MokuStore>().isReadInEnglish(mangaId),
+                successState.chapters.map { it.chapter }
+                    .filter { it.read || it.bookmark || it.lastPageRead > 0 }.map { it.scanlator },
+            )
             val hasForeign = isMixed && successState.chapters.any {
                 !it.chapter.read && !it.chapter.bookmark &&
-                    app.mokumoku.source.ChapterLanguages.isForeign(it.chapter.scanlator, languages.orEmpty())
+                    app.mokumoku.source.ChapterLanguages.isForeign(it.chapter.scanlator, wanted)
             }
             if (hasChanged || hasForeign) {
                 screenModel.fetchAllFromSource(manualFetch = false)

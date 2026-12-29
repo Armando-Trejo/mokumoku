@@ -53,6 +53,11 @@ class MokuStore(context: Application, private val json: Json) {
     private val languagesByWork =
         persisted("chapter-languages", MapSerializer(String.serializer(), String.serializer()), emptyMap())
 
+    /** The works that are here only in English (false), and those that the reader asked to read so (true). */
+    private val english =
+        persisted("english-works", MapSerializer(String.serializer(), Boolean.serializer()), emptyMap())
+    val englishWorks = english.asStateFlow()
+
     /** Which sources complete the chapters of each work, by its source and address. */
     val loans: StateFlow<Map<String, Loan>> = _loans.asStateFlow()
 
@@ -158,6 +163,20 @@ class MokuStore(context: Application, private val json: Json) {
         // That a work needs nobody is only worth knowing for some days.
         val old = System.currentTimeMillis() - 15 * 86_400_000L
         all.filterValues { it.lenders.isNotEmpty() || it.lookedAt > old } + (key to loan)
+    }
+
+    fun isReadInEnglish(mangaId: Long) = english.value[mangaId.toString()] == true
+
+    fun readInEnglish(mangaId: Long) = english.update { it + (mangaId.toString() to true) }
+
+    /** What the source turned out to have: with nothing but English the page of the work offers it. */
+    fun noteEnglish(mangaId: Long, isOnlyEnglish: Boolean) = english.update {
+        val work = mangaId.toString()
+        when {
+            it[work] == true -> it
+            isOnlyEnglish -> it + (work to false)
+            else -> it - work
+        }
     }
 
     /** Remembers with which languages the chapters of a work were listed; true when they changed since. */
