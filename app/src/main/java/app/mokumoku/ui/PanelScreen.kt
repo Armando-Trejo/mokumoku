@@ -573,9 +573,11 @@ private fun DownloadsPerVersion(downloads: List<VersionFigure>?, labels: Labels)
         if (downloads == null) {
             Note(stringResource(R.string.moku_panel_missing))
         } else {
-            val others = downloads.drop(VERSIONS).sumOf { it.value }
+            // The newest one always, and of the rest those that somebody downloaded.
+            val shown = downloads.filterIndexed { index, figure -> index == 0 || figure.value > 0 }
+            val others = shown.drop(VERSIONS).sumOf { it.value }
             val rest = if (others > 0) listOf(VersionFigure(stringResource(R.string.moku_panel_other_versions), others)) else emptyList()
-            VersionBars(downloads.take(VERSIONS) + rest, labels) { labels.number(it) }
+            VersionBars(shown.take(VERSIONS) + rest, labels) { labels.number(it) }
         }
     }
 }

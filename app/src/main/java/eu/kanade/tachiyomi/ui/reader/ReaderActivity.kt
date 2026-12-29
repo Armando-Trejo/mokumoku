@@ -65,6 +65,7 @@ import app.mokumoku.reader.ReaderExtrasOverlay
 import app.mokumoku.reader.ReaderPanel
 import app.mokumoku.reader.ReaderPlace
 import app.mokumoku.reader.ReaderSettingsSheet
+import app.mokumoku.reader.VolumeEnd
 import app.mokumoku.reader.capture
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
@@ -120,6 +121,7 @@ import eu.kanade.tachiyomi.util.view.setComposeContent
 import exh.util.defaultReaderType
 import exh.util.mangaType
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -139,6 +141,7 @@ import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.UrlUtils
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.history.interactor.GetTotalReadDuration
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
@@ -157,6 +160,9 @@ class ReaderActivity : BaseActivity() {
     companion object {
         // MOKU -->
         private const val BARS_ANIMATION = 450L
+
+        /** Ten minutes of reading: whoever has them knows how the pages are turned. */
+        private const val READER_SINCE = 10 * 60 * 1000L
         private val VOLUME = Regex("""\bvol(?:ume|umen)?\.?\s*(\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE)
         // MOKU <--
 
@@ -266,29 +272,52 @@ class ReaderActivity : BaseActivity() {
         startActivity(newIntent(this, mangaId, chapterId))
     }
 
+    /** A notice touched with another work open: goes to that chapter instead of staying in this one. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val manga = intent.getLongExtra("manga", -1)
+        val chapter = intent.getLongExtra("chapter", -1)
+        if (manga != -1L && chapter != -1L && chapter != viewModel.currentChapter?.id) reopen(manga, chapter)
+    }
+
     private fun openSwitched(target: SourceSwitcher.Target) {
         finish()
         startActivity(newIntent(this, target.mangaId, target.chapterId))
         toast(getString(R.string.moku_source_changed, target.sourceName))
     }
 
-    /** Called by the viewers between chapters. Offers a review when a volume or the whole series ends. */
+    private var volumeOffer: Job? = null
+
+    /** Called by the viewers between chapters. The series asks for its review; a volume only offers it, without covering. */
     fun onChapterEnd(transition: ChapterTransition) {
         if (transition !is ChapterTransition.Next) return
         val from = transition.from.chapter
         val id = from.id ?: return
         if (!from.read || viewModel.leavesNoTrace || !Injekt.get<MokuPreferences>().askForReview.get()) return
         val next = transition.to?.chapter
-        val ended = if (next == null) {
-            viewModel.manga?.status in listOf(SManga.COMPLETED.toLong(), SManga.PUBLISHING_FINISHED.toLong())
+        if (next == null) {
+            val isOver = viewModel.manga?.status in listOf(SManga.COMPLETED.toLong(), SManga.PUBLISHING_FINISHED.toLong())
+            if (!isOver || !extras.offered.add(id)) return
+            lifecycleScope.launch { currentWork()?.let { extras.panel.value = ReaderPanel.Review(it) } }
         } else {
-            val volume = volumeOf(from.name)
-            volume != null && volumeOf(next.name).let { it != null && it != volume }
+            val volume = volumeOf(from.name) ?: return
+            if (volumeOf(next.name).let { it == null || it == volume }) return
+            volumeOffer = lifecycleScope.launch {
+                currentWork()?.let { extras.volumeEnd.value = VolumeEnd(it, chapterLabel(volume)) }
+            }
         }
-        if (!ended || !extras.offered.add(id)) return
+    }
+
+    /** Opens the chapter that [load] brings, or says why it stays in this one. */
+    private fun goTo(target: ReaderChapter?, load: suspend () -> Unit) {
+        val id = target?.chapter?.id ?: return
         lifecycleScope.launch {
-            val work = currentWork() ?: return@launch
-            extras.panel.value = ReaderPanel.Review(work)
+            load()
+            if (viewModel.currentChapter?.id == id) {
+                moveToPageIndex(0)
+            } else {
+                toast(getString(if (isOnline()) R.string.moku_chapter_failed else R.string.moku_offline_chapter))
+            }
         }
     }
 
@@ -454,6 +483,7 @@ class ReaderActivity : BaseActivity() {
                 // MOKU -->
                 ReaderExtrasOverlay(
                     extras = extras,
+                    isReading = !state.menuVisible && !capturing,
                     onSwitched = ::openSwitched,
                     onRetry = ::reopen,
                     onLeave = ::finish,
@@ -894,6 +924,7 @@ class ReaderActivity : BaseActivity() {
             // SY <--
             showReadingModeToast(viewModel.getMangaReadingMode())
         }
+        showDirection()
 
         loadingIndicator = ReaderProgressIndicator(
             context = this,
@@ -942,6 +973,35 @@ class ReaderActivity : BaseActivity() {
         readingModeToast = toast(
             getString(if (ReadingMode.isPagerType(mode.flagValue)) R.string.moku_now_pages else R.string.moku_now_strip),
         )
+    }
+    // MOKU <--
+
+    // MOKU -->
+    private var firstPage: ReaderPage? = null
+
+    /** Once, to whoever has never read here. */
+    private fun showDirection() {
+        val knowsDirection = Injekt.get<MokuPreferences>().knowsDirection
+        if (viewModel.getMangaReadingMode() != ReadingMode.RIGHT_TO_LEFT.flagValue) {
+            extras.isShowingDirection.value = false
+            return
+        }
+        if (knowsDirection.get() || extras.isShowingDirection.value) return
+        lifecycleScope.launch {
+            if (Injekt.get<GetTotalReadDuration>().await() > READER_SINCE) {
+                knowsDirection.set(true)
+            } else {
+                readingModeToast?.cancel()
+                extras.isShowingDirection.value = true
+            }
+        }
+    }
+
+    private fun hideDirection(page: ReaderPage) {
+        val first = firstPage ?: return run { firstPage = page }
+        if (page == first || !extras.isShowingDirection.value) return
+        extras.isShowingDirection.value = false
+        Injekt.get<MokuPreferences>().knowsDirection.set(true)
     }
     // MOKU <--
 
@@ -1045,29 +1105,24 @@ class ReaderActivity : BaseActivity() {
      * Tells the presenter to load the next chapter and mark it as active. The progress dialog
      * should be automatically shown.
      */
-    private fun loadNextChapter() {
-        lifecycleScope.launch {
-            viewModel.loadNextChapter()
-            moveToPageIndex(0)
-        }
-    }
+    // MOKU: without connection it did nothing
+    private fun loadNextChapter() = goTo(viewModel.state.value.viewerChapters?.nextChapter, viewModel::loadNextChapter)
 
     /**
      * Tells the presenter to load the previous chapter and mark it as active. The progress dialog
      * should be automatically shown.
      */
-    private fun loadPreviousChapter() {
-        lifecycleScope.launch {
-            viewModel.loadPreviousChapter()
-            moveToPageIndex(0)
-        }
-    }
+    private fun loadPreviousChapter() = goTo(viewModel.state.value.viewerChapters?.prevChapter, viewModel::loadPreviousChapter)
 
     /**
      * Called from the viewer whenever a [page] is marked as active. It updates the values of the
      * bottom menu and delegates the change to the presenter.
      */
     fun onPageSelected(page: ReaderPage, hasExtraPage: Boolean = false) {
+        // MOKU: the volume that ended is behind
+        volumeOffer?.cancel()
+        extras.volumeEnd.value = null
+        hideDirection(page)
         // SY -->
         val currentPageText = if (hasExtraPage) {
             val invertDoublePage = (viewModel.state.value.viewer as? PagerViewer)?.config?.invertDoublePages ?: false

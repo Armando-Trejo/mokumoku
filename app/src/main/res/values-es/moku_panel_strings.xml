@@ -11,7 +11,7 @@
     <string name="moku_panel_accounts">Cuentas</string>
     <string name="moku_panel_active_today">Activas hoy</string>
     <string name="moku_panel_active_week">Activas en 7 días</string>
-    <string name="moku_panel_downloads">Descargas de la app</string>
+    <string name="moku_panel_downloads">Descargas desde la página</string>
     <string name="moku_panel_more_this_week">+%1$s en 7 días</string>
     <string name="moku_panel_yesterday">Ayer: %1$s</string>
     <string name="moku_panel_last_week">7 días antes: %1$s</string>
@@ -46,7 +46,7 @@
     <string name="moku_panel_versions">Versión que usan</string>
     <string name="moku_panel_by_version">Descargas por versión</string>
     <string name="moku_panel_other_versions">Anteriores</string>
-    <string name="moku_panel_downloads_note">Cuenta instalaciones nuevas y actualizaciones.</string>
+    <string name="moku_panel_downloads_note">Sin contar actualizaciones.</string>
 
     <string name="moku_panel_community">Comunidad</string>
     <string name="moku_panel_posts">Publicaciones</string>

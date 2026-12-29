@@ -652,7 +652,8 @@ class SearchScreen(private val initial: String = "") : Screen() {
                                 )
                             }
                         }
-                        state.missing?.let { title ->
+                        // Without a connection no source has answered.
+                        state.missing?.takeUnless { state.failed }?.let { title ->
                             item("missing") {
                                 Text(
                                     stringResource(R.string.moku_missing_work, title),

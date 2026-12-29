@@ -76,7 +76,8 @@ También:
 - **Encuentra con quién comentar.** Perfil y Comunidad te presentan a personas que leen lo mismo que tú.
 - **Recibe avisos.** Te llega una notificación cuando sale un capítulo de los mangas que guardaste o estás leyendo, también con datos móviles.
 - **Encuentra aunque escribas mal.** Busca por título, autor, género o formato. Solo salen obras con capítulos para leer.
-- **Lee sin internet.** Descarga capítulos y decide qué se baja con Wi‑Fi y qué con datos móviles.
+- **Vuelve a leer.** Si relees un título, sigues en la página donde te quedaste.
+- **Lee sin internet.** Descarga capítulos, o deja que los nuevos se descarguen solos, y decide qué se baja con Wi‑Fi y qué con datos móviles.
 - **Aprovecha tu plegable.** Con la pantalla abierta ves la información y los capítulos lado a lado, y lees dos páginas a la vez.
 - **Decide qué compartes.** Tu biblioteca y tu historial se guardan en tu teléfono. Tú eliges qué se ve en tu perfil.
 

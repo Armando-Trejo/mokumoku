@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -220,11 +221,19 @@ fun Seal(text: String, modifier: Modifier = Modifier, size: Dp = 34.dp, filled: 
 
 /** LEYENDO, RELECTURA… */
 @Composable
-fun Tag(text: String, modifier: Modifier = Modifier, color: Color = colors.onSurfaceVariant, maxLines: Int = 1) {
+fun Tag(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = colors.onSurfaceVariant,
+    maxLines: Int = 1,
+    /** A little smaller instead of cut, where there is hardly any room. */
+    isFitted: Boolean = false,
+) {
     Text(
         text.uppercase(Locale.getDefault()),
         modifier,
         style = MokuMeta,
+        autoSize = if (isFitted) TextAutoSize.StepBased(7.5.sp, MokuMeta.fontSize, .5.sp) else null,
         color = color,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
@@ -705,6 +714,8 @@ fun MokuSheet(
     onDismiss: () -> Unit,
     title: String? = null,
     scrollable: Boolean = true,
+    /** The list inside goes down to the edge of the screen, and leaves its own room below. */
+    isToEdge: Boolean = false,
     /** What stays in sight below a long content, such as the button that saves it. */
     footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -775,8 +786,9 @@ fun MokuSheet(
             Modifier.fillMaxWidth()
                 .then(if (footer != null) Modifier.weight(1f, fill = false) else Modifier)
                 .then(if (scrollable) Modifier.nestedScroll(swipe).verticalScroll(scroll) else Modifier)
-                .then(if (footer == null) Modifier.navigationBarsPadding().imePadding() else Modifier)
-                .padding(bottom = 18.dp),
+                .then(if (footer == null && !isToEdge) Modifier.navigationBarsPadding() else Modifier)
+                .then(if (footer == null) Modifier.imePadding() else Modifier)
+                .padding(bottom = if (isToEdge) 0.dp else 18.dp),
             content = content,
         )
         if (footer != null) {
@@ -794,6 +806,8 @@ fun MokuSheet(
 private fun SheetClose(onClick: () -> Unit, modifier: Modifier = Modifier) =
     MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_close), onClick, modifier.padding(horizontal = 10.dp))
 
+private const val SHORT_ANSWER = 13
+
 /** Question with a clear answer. */
 @Composable
 fun MokuDialog(
@@ -802,6 +816,9 @@ fun MokuDialog(
     confirm: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    /** A second answer that is not to leave it. */
+    other: String? = null,
+    onOther: () -> Unit = {},
 ) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         val shape = RoundedCornerShape(30.dp)
@@ -814,9 +831,19 @@ fun MokuDialog(
             Spacer(Modifier.height(8.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             Spacer(Modifier.height(22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MokuPill(stringResource(R.string.moku_cancel), onDismiss, Modifier.weight(1f), filled = false)
-                MokuPill(confirm, onConfirm, Modifier.weight(1f))
+            // Side by side only when both fit whole.
+            if (other == null && confirm.length <= SHORT_ANSWER) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MokuPill(stringResource(R.string.moku_cancel), onDismiss, Modifier.weight(1f), filled = false)
+                    MokuPill(confirm, onConfirm, Modifier.weight(1f))
+                }
+            } else {
+                MokuPill(confirm, onConfirm, Modifier.fillMaxWidth())
+                if (other != null) {
+                    Spacer(Modifier.height(10.dp))
+                    MokuPill(other, onOther, Modifier.fillMaxWidth(), filled = false)
+                }
+                TextAction(stringResource(R.string.moku_cancel), onDismiss, Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp))
             }
         }
     }
@@ -963,13 +990,12 @@ private fun StarShape(fill: Float, size: Dp, color: Color) {
     }
 }
 
-/** Tap or slide; each star is worth two halves. Tapping the same value clears it. */
+/** A tap gives whole stars. Sliding also gives the halves, and none at the left end. */
 @Composable
 fun StarsInput(rating: Double, onChange: (Double) -> Unit, modifier: Modifier = Modifier) {
     val spoken = stringResource(R.string.moku_rating_spoken, ratingLabel(rating))
-    val current = androidx.compose.runtime.rememberUpdatedState(rating)
     val change = androidx.compose.runtime.rememberUpdatedState(onChange)
-    fun at(x: Float, width: Int) = (ceil(x / width * 10) / 2.0).coerceIn(.5, 5.0)
+    fun at(x: Float, width: Int) = (ceil(x / width * 10) / 2.0).coerceIn(.0, 5.0)
     Row(
         modifier
             .semantics {
@@ -981,10 +1007,7 @@ fun StarsInput(rating: Double, onChange: (Double) -> Unit, modifier: Modifier = 
                 }
             }
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val value = at(offset.x, size.width)
-                    change.value(if (value == current.value) 0.0 else value)
-                }
+                detectTapGestures { offset -> change.value(ceil(at(offset.x, size.width)).coerceAtLeast(1.0)) }
             }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { event, _ ->

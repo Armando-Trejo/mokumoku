@@ -151,6 +151,12 @@ class MokuSettingsScreen : Screen() {
                 onClick = { navigator.push(ReadingScreen()) },
             )
             MokuRow(
+                stringResource(R.string.moku_chapter_notices),
+                icon = MokuIcons.Bell,
+                summary = stringResource(R.string.moku_notices_choice),
+                onClick = { navigator.push(ChapterNoticesScreen()) },
+            )
+            MokuRow(
                 stringResource(R.string.moku_data),
                 icon = MokuIcons.Download,
                 summary = stringResource(R.string.moku_data_summary),
@@ -414,7 +420,7 @@ class ReadingScreen : Screen() {
 }
 
 @Composable
-private fun SwitchRow(title: Int, summary: Int, preference: Preference<Boolean>) {
+internal fun SwitchRow(title: Int, summary: Int, preference: Preference<Boolean>) {
     val value by preference.collectAsState()
     MokuRow(
         stringResource(title),
@@ -716,6 +722,12 @@ fun AppRows() {
             icon = MokuIcons.Globe,
             summary = stringResource(R.string.moku_language_summary),
             onClick = { navigator.push(LanguageScreen()) },
+        )
+        MokuRow(
+            stringResource(R.string.moku_chapter_notices),
+            icon = MokuIcons.Bell,
+            summary = stringResource(R.string.moku_notices_choice),
+            onClick = { navigator.push(ChapterNoticesScreen()) },
         )
         MokuRow(
             stringResource(R.string.moku_data),

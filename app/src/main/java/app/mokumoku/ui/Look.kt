@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.mokumoku.core.Contrast
 import app.mokumoku.core.Halftone
 import app.mokumoku.core.MokuAccent
@@ -216,6 +218,7 @@ private fun AccentDot(label: String, argb: Int, selected: Boolean, onClick: () -
             label,
             Modifier.padding(top = 5.dp),
             style = MaterialTheme.typography.labelSmall,
+            autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = MaterialTheme.typography.labelSmall.fontSize),
             color = if (selected) colors.onBackground else colors.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,

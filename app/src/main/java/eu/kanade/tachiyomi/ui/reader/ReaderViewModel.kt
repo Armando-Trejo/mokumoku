@@ -10,7 +10,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.mokumoku.core.DataUse
 import app.mokumoku.core.MokuPreferences
+import app.mokumoku.data.FirstReads
 import app.mokumoku.data.Groups
+import app.mokumoku.data.NewChapters
+import app.mokumoku.data.Rereads
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.source.Borrowed
 import eu.kanade.domain.base.BasePreferences
@@ -95,6 +98,7 @@ import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.download.service.DownloadPreferences
+import tachiyomi.domain.history.interactor.GetHistory
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.history.interactor.UpsertHistory
 import tachiyomi.domain.history.model.HistoryUpdate
@@ -496,7 +500,7 @@ class ReaderViewModel @JvmOverloads constructor(
                         loader!!,
                         chapterList.first { chapterId == it.chapter.id },
                         // SY -->
-                        page,
+                        page ?: rereadPage(manga.id, chapterId), // MOKU
                         // SY <--
                     )
                     Result.success(true)
@@ -696,6 +700,7 @@ class ReaderViewModel @JvmOverloads constructor(
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        followReread(selectedChapter, page, hasExtraPage) // MOKU
 
         // Save last page read and mark as read if needed
         viewModelScope.launchNonCancellable {
@@ -722,10 +727,45 @@ class ReaderViewModel @JvmOverloads constructor(
     private val groups: Groups = Injekt.get()
     private val countedChapters = mutableSetOf<Long>()
     private val openedChapters = mutableSetOf<Long>()
+    private val rereads: Rereads = Injekt.get()
+    private val openedAsRead = mutableMapOf<Long, Boolean>()
     private var preloadedFrom: Long? = null
 
     /** The person does not want this work in their history or their numbers. Where they left off is still kept. */
     val leavesNoTrace get() = incognitoMode || manga?.let(moku::isTraceless) == true
+
+    private fun rereadPage(mangaId: Long, chapterId: Long): Int? =
+        chapterList.firstOrNull { it.chapter.id == chapterId }?.chapter?.takeIf { it.read }
+            ?.let { rereads.pageOf(mangaId, chapterId, it.chapter_number.toDouble()) }
+
+    /**
+     * A finished chapter stays read when it is opened again, so where this other reading goes is written apart.
+     * It has to be called before the progress is saved: the last page is what marks a chapter as read.
+     */
+    private fun followReread(current: ReaderChapter, page: ReaderPage, hasExtraPage: Boolean) {
+        val mangaId = manga?.id ?: return
+        val id = current.chapter.id ?: return
+        val wasRead = openedAsRead.getOrPut(id) { current.chapter.read }
+        if (incognitoMode) return
+        if (!wasRead) return rereads.pause(mangaId)
+        val number = current.chapter.chapter_number
+        val isElsewhere = (rereads.of(mangaId)?.finished ?: 0) > 0 && rereads.pageOf(mangaId, id, number.toDouble()) == null
+        if (isElsewhere && isLookBack(id)) return
+        val lastPage = (current.pages?.lastIndex ?: return) - if (hasExtraPage) 1 else 0
+        if (page.index < lastPage) return rereads.opened(mangaId, id, number.toDouble(), page.index)
+        val next = chapterList.dropWhile { it.chapter.id != id }.firstOrNull { it.chapter.chapter_number != number }?.chapter
+        if (next?.read == true) {
+            rereads.advanced(mangaId, next.id!!, next.chapter_number.toDouble())
+        } else {
+            rereads.forget(listOf(mangaId))
+        }
+    }
+
+    /** This close to something new, opening a chapter again is only looking back. */
+    private fun isLookBack(id: Long): Boolean =
+        chapterList.dropWhile { it.chapter.id != id }
+            .groupBy { it.chapter.chapter_number }.values.take(Rereads.APART)
+            .any { versions -> versions.none { it.chapter.read } || versions.any { openedAsRead[it.chapter.id] == false } }
 
     /** Where the person allowed it, keeps the next chapters ready so there is nothing to wait for. */
     private fun preloadNextChapters() {
@@ -765,7 +805,15 @@ class ReaderViewModel @JvmOverloads constructor(
      */
     private suspend fun recordOpened(readerChapter: ReaderChapter) {
         val id = readerChapter.chapter.id ?: return
-        if (!leavesNoTrace && openedChapters.add(id)) upsertHistory.await(HistoryUpdate(id, Date(), 0))
+        if (leavesNoTrace || !openedChapters.add(id)) return
+        if (readerChapter.chapter.read) keepFirstRead(readerChapter.chapter.manga_id ?: return, id)
+        upsertHistory.await(HistoryUpdate(id, Date(), 0))
+    }
+
+    /** The history is about to write over the day on which it was read. */
+    private suspend fun keepFirstRead(mangaId: Long, chapterId: Long) {
+        val readAt = Injekt.get<GetHistory>().await(mangaId).firstOrNull { it.chapterId == chapterId }?.readAt ?: return
+        Injekt.get<FirstReads>().keep(mangaId, chapterId, readAt.time)
     }
 
     private fun onChapterFinished(readerChapter: ReaderChapter) {
@@ -774,6 +822,11 @@ class ReaderViewModel @JvmOverloads constructor(
             social.registerChapterRead()
             // The one on the screen: with several sources together that is the work the group knows.
             manga?.let { groups.registerChapter(it, readerChapter.chapter.chapter_number) }
+        }
+        readerChapter.chapter.manga_id?.let { mangaId ->
+            viewModelScope.launchNonCancellable {
+                Injekt.get<NewChapters>().seen(mangaId, getChaptersByMangaId.await(mangaId), finished = id)
+            }
         }
         if (id.toString() in moku.preloaded.get()) {
             moku.preloaded.set(moku.preloaded.get() - id.toString())

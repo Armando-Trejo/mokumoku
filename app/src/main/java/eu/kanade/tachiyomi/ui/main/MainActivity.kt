@@ -748,10 +748,18 @@ class MainActivity : BaseActivity() {
                 navigator.popUntilRoot()
                 HomeScreen.Tab.Library(idToOpen)
             }
-            Constants.SHORTCUT_UPDATES -> HomeScreen.Tab.Updates
+            Constants.SHORTCUT_UPDATES -> {
+                // MOKU: the new chapters are on the first screen, and another title may be open over it
+                navigator.popUntilRoot()
+                HomeScreen.Tab.Updates
+            }
             Constants.SHORTCUT_HISTORY -> HomeScreen.Tab.History
             Constants.SHORTCUT_SOURCES -> HomeScreen.Tab.Browse(false)
-            Constants.SHORTCUT_EXTENSIONS -> HomeScreen.Tab.Browse(true)
+            Constants.SHORTCUT_EXTENSIONS -> {
+                // MOKU: whatever was open, the list opens over the first screen
+                navigator.popUntilRoot()
+                HomeScreen.Tab.Browse(true)
+            }
             Constants.SHORTCUT_DOWNLOADS -> {
                 navigator.popUntilRoot()
                 HomeScreen.Tab.More(toDownloads = true)

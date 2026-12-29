@@ -11,7 +11,7 @@
     <string name="moku_panel_accounts">Accounts</string>
     <string name="moku_panel_active_today">Active today</string>
     <string name="moku_panel_active_week">Active in 7 days</string>
-    <string name="moku_panel_downloads">App downloads</string>
+    <string name="moku_panel_downloads">Downloads from the page</string>
     <string name="moku_panel_more_this_week">+%1$s in 7 days</string>
     <string name="moku_panel_yesterday">Yesterday: %1$s</string>
     <string name="moku_panel_last_week">7 days before: %1$s</string>
@@ -46,7 +46,7 @@
     <string name="moku_panel_versions">Version they use</string>
     <string name="moku_panel_by_version">Downloads per version</string>
     <string name="moku_panel_other_versions">Earlier</string>
-    <string name="moku_panel_downloads_note">Counts new installs and updates.</string>
+    <string name="moku_panel_downloads_note">Not counting updates.</string>
 
     <string name="moku_panel_community">Community</string>
     <string name="moku_panel_posts">Posts</string>

@@ -12,7 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.NotificationManagerCompat.NotificationWithIdAndTag
 import androidx.core.content.PermissionChecker
 import androidx.core.content.getSystemService
-import tachiyomi.presentation.core.R
+import eu.kanade.tachiyomi.R
 
 val Context.notificationManager: NotificationManager
     get() = getSystemService()!!
@@ -60,7 +60,9 @@ fun Context.notificationBuilder(
     block: (NotificationCompat.Builder.() -> Unit)? = null,
 ): NotificationCompat.Builder {
     val builder = NotificationCompat.Builder(this, channelId)
-        .setColor(getColor(R.color.accent_blue))
+        // MOKU: every notice carries the logo and the black of the app. It is said once, here
+        .setSmallIcon(R.drawable.ic_komikku)
+        .setColor(getColor(R.color.ic_launcher))
     if (block != null) {
         builder.block()
     }

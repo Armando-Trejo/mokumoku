@@ -83,7 +83,7 @@ FROM history;
 getFinishedChapters:
 SELECT
 C.manga_id,
-C.chapter_number,
+H.chapter_id,
 H.last_read,
 H.time_read
 FROM history H

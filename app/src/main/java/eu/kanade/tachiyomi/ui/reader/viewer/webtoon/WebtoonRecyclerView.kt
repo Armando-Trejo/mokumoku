@@ -236,7 +236,8 @@ class WebtoonRecyclerView @JvmOverloads constructor(
     }
 
     fun onManualScroll() {
-        isManuallyScrolling = true
+        // MOKU: a sideways swipe does not scroll, so nothing would turn this off and taps would stop working.
+        isManuallyScrolling = scrollState != SCROLL_STATE_IDLE
     }
 
     inner class GestureListener : GestureDetectorWithLongTap.Listener() {

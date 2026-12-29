@@ -43,7 +43,7 @@ class AdminRepository(
     private val known = store.getString(Preference.appStateKey("moku_admin"), "")
 
     /** See [PanelMath.remember]. */
-    private val seenDownloads = store.getString(Preference.appStateKey("moku_panel_downloads"), "")
+    private val seenDownloads = store.getString(Preference.appStateKey("moku_panel_page_downloads"), "")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + StartGuard.quiet)
 

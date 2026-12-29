@@ -54,6 +54,7 @@ import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuMeta
 import app.mokumoku.theme.Stars
 import app.mokumoku.theme.Tag
+import app.mokumoku.theme.TextAction
 import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -119,13 +120,16 @@ data object DiarioTab : Tab {
                 }
                 if (diary.isEmpty()) {
                     Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        EmptyState(
-                            "記",
-                            stringResource(R.string.moku_diary_empty_title),
-                            stringResource(R.string.moku_diary_empty_text),
-                            action = stringResource(R.string.moku_log_reading),
-                            onAction = { isPicking = true },
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            EmptyState(
+                                "記",
+                                stringResource(R.string.moku_diary_empty_title),
+                                stringResource(R.string.moku_diary_empty_text),
+                                action = stringResource(R.string.moku_log_reading),
+                                onAction = { isPicking = true },
+                            )
+                            TextAction(stringResource(R.string.moku_diary_history), { navigator.push(HistoryScreen()) })
+                        }
                     }
                 } else {
                     val months = remember(diary) { diary.groupBy { YearMonth.from(LocalDate.ofEpochDay(it.day)) }.toList() }

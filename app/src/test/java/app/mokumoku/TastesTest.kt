@@ -8,10 +8,33 @@ import app.mokumoku.data.genresOf
 import app.mokumoku.data.isCopyOf
 import app.mokumoku.data.shownWorks
 import io.kotest.matchers.shouldBe
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.manga.interactor.GetCustomMangaInfo
+import tachiyomi.domain.manga.model.CustomMangaInfo
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.CustomMangaRepository
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.addSingletonFactory
 
 class TastesTest {
+    companion object {
+        @JvmStatic
+        @BeforeAll
+        fun before() {
+            // Manga reads custom info through Injekt
+            Injekt.addSingletonFactory {
+                GetCustomMangaInfo(
+                    object : CustomMangaRepository {
+                        override fun get(mangaId: Long) = null
+                        override fun set(mangaInfo: CustomMangaInfo) = Unit
+                        override fun keepOnly(mangaIds: Set<Long>) = Unit
+                    },
+                )
+            }
+        }
+    }
+
     private fun work(id: String, title: String = id, source: Long = 1) = WorkRef(id, title, source = source, url = "/$id")
     private fun manga(title: String, genres: List<String>? = null, url: String = "/x") =
         Manga.create().copy(source = 9, url = url, ogTitle = title, ogGenre = genres)

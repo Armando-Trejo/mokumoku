@@ -33,7 +33,6 @@ class MangaDexSessionNotifier {
                 setContentTitle(context.stringResource(KMR.strings.mangadex_session_expired_notification_title))
                 setContentText(text)
                 setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                setSmallIcon(R.drawable.ic_komikku)
                 setColor(ContextCompat.getColor(context, R.color.ic_launcher))
                 setContentIntent(NotificationReceiver.openMangadexSettingsPendingActivity(context))
                 setAutoCancel(true)

@@ -86,7 +86,8 @@ class LibraryPreferences(
 
     val markDuplicateReadChapterAsRead: Preference<Set<String>> = preferenceStore.getStringSet(
         "mark_duplicate_read_chapter_read",
-        emptySet(),
+        // MOKU: whoever read a chapter does not get it again in another version
+        setOf(MARK_DUPLICATE_CHAPTER_READ_NEW, MARK_DUPLICATE_CHAPTER_READ_EXISTING),
     )
 
     // region Filter

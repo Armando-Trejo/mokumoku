@@ -9,6 +9,7 @@ import app.mokumoku.data.Discovery
 import app.mokumoku.data.FamousWorks
 import app.mokumoku.data.FamousWorks.Shelf
 import app.mokumoku.data.NewChapters
+import app.mokumoku.data.Rereads
 import app.mokumoku.data.SameWorks
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.SourceSetup
@@ -75,7 +76,9 @@ data class HeroItem(
     val memo = MokuMemo.from(manga.memo)
 }
 
-class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<MokuPreferences>().kind)) {
+class HomeModel : StateScreenModel<HomeModel.State>(
+    Injekt.get<MokuPreferences>().let { State(kind = it.kind, isReadingLoading = it.isReading.get()) },
+) {
 
     @Immutable
     data class State(
@@ -83,6 +86,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         val isOffline: Boolean = false,
         /** What was read lately, the last one first. */
         val reading: List<ReadingItem> = emptyList(),
+        /** There will be something in [reading], once it is known. */
+        val isReadingLoading: Boolean = false,
         val popular: List<Manga> = emptyList(),
         val latest: List<Manga> = emptyList(),
         val rising: List<Manga> = emptyList(),
@@ -100,6 +105,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         val saved: Set<Long> = emptySet(),
         /** Saved works with chapters that arrived since they were last opened. */
         val arrived: List<Manga> = emptyList(),
+        /** The last chapter of each one of them. */
+        val arrivedChapters: Map<Long, Chapter> = emptyMap(),
         /** Comics with a free licence, always there. */
         val free: List<Manga> = emptyList(),
         /** The only kind of works to show, null for all. The lists above already come like that, except those of the reader. */
@@ -150,6 +157,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
     private val data: DataUse = Injekt.get()
     private val kindOf: WorkKinds = Injekt.get()
     private val setup: SourceSetup = Injekt.get()
+    private val rereads: Rereads = Injekt.get()
     private var opening: Job? = null
     private var loading: Job? = null
 
@@ -161,7 +169,8 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
                 // The same work may have been read from several sources.
                 .map { read -> same.together(read) { it.first }.take(MAX_READING) }
                 .combine(newChapters.worksFlow.distinctUntilChanged()) { recent, news -> recent to news }
-                .collectLatest { (recent, news) ->
+                .combine(rereads.places) { (recent, news), places -> Triple(recent, news, places) }
+                .collectLatest { (recent, news, places) ->
                     val items = recent.mapNotNull { copies ->
                         val (mangaId, chapterId) = copies.first()
                         val chapters = copies.flatMap { getChapters.await(it.first) }
@@ -172,17 +181,27 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
                             // The last source may be behind the one that was read before.
                             ?: chapters.filter { it.mangaId != mangaId && it.chapterNumber > (chapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0) }
                                 .minByOrNull { it.chapterNumber }
-                        val manga = getManga.await(next?.mangaId ?: mangaId) ?: return@mapNotNull null
+                        val hasNews = next != null && copies.any { it.first in news }
+                        // What was open last goes first, even when it was read before. Something new goes before that.
+                        val place = copies.firstNotNullOfOrNull { places[it.first]?.takeIf { place -> place.isLast && !hasNews } }
+                        val again = Rereads.chapterOf(place, chapters, next?.chapterNumber)
+                        val upNext = again ?: next
+                        val manga = getManga.await(upNext?.mangaId ?: mangaId) ?: return@mapNotNull null
                         ReadingItem(
                             manga,
-                            next?.id,
-                            next?.chapterNumber,
-                            numbers.values.count { all -> all.any { it.read } },
+                            upNext?.id,
+                            upNext?.chapterNumber,
+                            if (again != null) {
+                                numbers.keys.count { it >= 0 && it < again.chapterNumber }
+                            } else {
+                                numbers.values.count { all -> all.any { it.read } }
+                            },
                             numbers.size,
-                            copies.any { it.first in news },
+                            hasNews,
                         )
                     }
-                    mutableState.update { it.copy(reading = items) }
+                    mutableState.update { it.copy(reading = items, isReadingLoading = false) }
+                    preferences.isReading.set(items.isNotEmpty())
                     val last = recent.firstOrNull()?.let { getManga.await(it.first().first) }
                     // It names the last work: once that one leaves the history, nothing here may still say it.
                     if (state.value.because?.first != last?.title) mutableState.update { it.copy(because = null) }
@@ -196,9 +215,18 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
                 .collectLatest { ids -> mutableState.update { it.copy(saved = ids) } }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
-            newChapters.worksFlow.distinctUntilChanged().collectLatest { ids ->
-                val works = same.together(ids.toList()) { it }.mapNotNull { getManga.await(it.first()) }
-                mutableState.update { it.copy(arrived = works) }
+            combine(newChapters.worksFlow, Injekt.get<GetLibraryManga>().subscribe()) { ids, saved ->
+                // How many go along, to notice one more in the same work.
+                val unread = saved.associate { it.id to it.unreadCount }
+                ids.filter { unread[it] != 0L }.associateWith { unread[it] }
+            }.distinctUntilChanged().collectLatest { unread ->
+                val works = same.together(unread.keys.toList()) { it }.mapNotNull { getManga.await(it.first()) }
+                val chapters = works.mapNotNull { work ->
+                    getChapters.await(work.id).filter { !it.read }.maxByOrNull { it.chapterNumber }?.let { work.id to it }
+                }.toMap()
+                // What came out today goes first.
+                val inOrder = works.filter { it.id in chapters }.sortedByDescending { chapters.getValue(it.id).arrivedAt }
+                mutableState.update { it.copy(arrived = inOrder, arrivedChapters = chapters) }
             }
         }
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
@@ -374,8 +402,6 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
 
     fun remindSetupLater() = setup.remindLater()
 
-    fun openedNews(mangaId: Long) = newChapters.forget(mangaId)
-
     fun toggleSaved(mangaId: Long) {
         screenModelScope.launch(Dispatchers.IO + StartGuard.quiet) {
             updateManga.awaitUpdateFavorite(mangaId, mangaId !in state.value.saved)
@@ -399,3 +425,6 @@ class HomeModel : StateScreenModel<HomeModel.State>(State(kind = Injekt.get<Moku
         const val MOBILE_AGE = 180 * SocialRepository.MINUTE
     }
 }
+
+/** When it came out, or when it reached the phone for the sources that do not say. */
+val Chapter.arrivedAt get() = dateUpload.takeIf { it > 0 } ?: dateFetch

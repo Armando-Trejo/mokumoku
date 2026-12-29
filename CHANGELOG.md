@@ -1,5 +1,18 @@
 # Cambios
 
+## 1.16.0
+
+- Si vuelves a leer un título, «Continuar» te lleva a la página donde te quedaste y se conserva la fecha de tu primera lectura.
+- Inicio marca los capítulos que salieron hoy, y la biblioteca dice cuántos te faltan de cada título.
+- La biblioteca se ordena por lo más reciente, por capítulo nuevo o por nombre. Ahí mismo están tus categorías.
+- En títulos largos puedes ir directo a un capítulo. En Explorar puedes ver solo títulos terminados.
+- El aviso de capítulo nuevo te lleva a donde ibas, aunque tengas otro título abierto.
+- Las descargas siguen aunque cierres la app. En Ajustes → Datos y descargas puedes hacer que lo nuevo se descargue solo o borrar todas las descargas.
+- Al terminar un tomo, un botón pequeño te deja calificarlo sin tapar la lectura.
+- La primera vez que lees un manga, el lector te dice hacia dónde deslizar.
+- Al leer en tira, los controles vuelven a abrirse siempre al tocar la pantalla.
+- Todos los avisos llevan el icono de MokuMoku. El de fuentes abre la lista para actualizarlas.
+
 ## 1.15.0
 
 - Los avisos de capítulo nuevo ya llegan. La app revisa lo que lees y lo que guardaste, también con datos móviles. Si el teléfono los tiene bloqueados, Inicio te lo dice y se activan con un toque. Si prefieres solo Wi‑Fi, cámbialo en Ajustes → Datos y descargas.

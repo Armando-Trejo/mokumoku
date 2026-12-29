@@ -57,6 +57,14 @@ object MokuIcons {
     val StarFilled by lazy { icon("StarFilled", STAR, STAR) }
     val Reread by lazy { icon("Reread", "M5 12a7 7 0 0 1 12.200-4.700L19 9 M19 4.800V9h-4.200 M19 12a7 7 0 0 1-12.200 4.700L5 15 M5 19.200V15h4.200") }
     val Download by lazy { icon("Download", "M12 4.500v10.500 M7.500 10.800L12 15.300l4.500-4.500 M5 19.500h14") }
+    /** Kept in the phone: a tick alone reads as "read". */
+    val Downloaded by lazy {
+        icon(
+            "Downloaded",
+            "M8.500 3.500h7A1.500 1.500 0 0 1 17 5v14a1.500 1.500 0 0 1-1.500 1.500h-7A1.500 1.500 0 0 1 7 19V5a1.500 1.500 0 0 1 1.500-1.500z " +
+                "M9.700 12.200l1.700 1.700 3-3.400",
+        )
+    }
     val Check by lazy { icon("Check", "M5 12.500l4.700 4.700L19 7.500") }
     val Lock by lazy { icon("Lock", "M7 11h10a1.500 1.500 0 0 1 1.500 1.500v6A1.500 1.500 0 0 1 17 20H7a1.500 1.500 0 0 1-1.500-1.500v-6A1.500 1.500 0 0 1 7 11z M8.500 11V8a3.500 3.500 0 0 1 7 0v3") }
     val Comment by lazy { icon("Comment", "M6 5h12a2 2 0 0 1 2 2v7.500a2 2 0 0 1-2 2h-6L7.500 20v-3.500H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z") }

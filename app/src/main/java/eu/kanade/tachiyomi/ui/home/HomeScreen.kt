@@ -29,6 +29,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabNavigator
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreen
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.ui.libraryUpdateError.LibraryUpdateErrorScreen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -137,6 +138,10 @@ object HomeScreen : Screen() {
                         if (it is Tab.Library && it.mangaIdToOpen != null) {
                             navigator.push(MangaScreen(it.mangaIdToOpen))
                         }
+                        // MOKU: the new chapters are near the top of the first screen
+                        if (it is Tab.Updates) InicioTab.onReselect(navigator)
+                        // MOKU: the notice of the sources opens the list where they are updated
+                        if (it is Tab.Browse && it.toExtensions) navigator.push(ExtensionsScreen(isOnlyInstalled = true))
                         if (it is Tab.More) {
                             if (it.toDownloads) {
                                 navigator.push(DownloadQueueScreen)

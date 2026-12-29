@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -35,6 +37,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,13 +62,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -74,9 +83,11 @@ import app.mokumoku.data.Discovery
 import app.mokumoku.data.Friend
 import app.mokumoku.data.MokuStore
 import app.mokumoku.data.NewChapters
+import app.mokumoku.data.Rereads
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.WorkReview
 import app.mokumoku.data.chapterLabel
+import app.mokumoku.data.toRead
 import app.mokumoku.data.toWorkRef
 import app.mokumoku.source.Borrowed
 import app.mokumoku.source.Category
@@ -97,6 +108,7 @@ import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuPill
 import app.mokumoku.theme.MokuRow
 import app.mokumoku.theme.MokuSheet
+import app.mokumoku.theme.MokuTextField
 import app.mokumoku.theme.Seal
 import app.mokumoku.theme.SectionTitle
 import app.mokumoku.theme.Spinner
@@ -110,6 +122,7 @@ import app.mokumoku.theme.colors
 import app.mokumoku.theme.grain
 import app.mokumoku.theme.guideTarget
 import app.mokumoku.theme.isNarrow
+import app.mokumoku.theme.isWide
 import app.mokumoku.theme.plural
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -180,7 +193,10 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             emptyList()
         }
     }
-    LaunchedEffect(manga.id) { Injekt.get<NewChapters>().forget(manga.id) }
+    val read = state.chapters.count { it.chapter.read }
+    LaunchedEffect(manga.id, state.chapters.size, read) {
+        if (state.chapters.isNotEmpty()) Injekt.get<NewChapters>().seen(manga.id, state.chapters.map { it.chapter })
+    }
     val chapters = state.processedChapters
     val isSelecting = chapters.any { it.selected }
     val list = rememberLazyListState()
@@ -192,9 +208,19 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
             hero == null || -hero.offset > hero.size * .62f
         }
     }
-    StatusBarArt.Effect(!isCompact)
+    // The button of the bar comes in once the one of the page is gone, so that there are never two.
+    val barHeight = WindowInsets.statusBars.getTop(LocalDensity.current) + with(LocalDensity.current) { 62.dp.roundToPx() }
+    val isReadGone by remember(barHeight) {
+        derivedStateOf {
+            val actions = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "actions" }
+            actions == null || actions.offset + actions.size / 2 < barHeight
+        }
+    }
+    // With two columns the clock is over the cover and the battery over the page: both go on the page.
+    StatusBarArt.Effect(!isCompact && !isWide())
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var isGrouping by rememberSaveable { mutableStateOf(false) }
+    var isGoingTo by rememberSaveable { mutableStateOf(false) }
     var showDownloads by rememberSaveable { mutableStateOf(false) }
     var isLogging by rememberSaveable { mutableStateOf(false) }
     var showAllReviews by rememberSaveable { mutableStateOf(false) }
@@ -207,17 +233,38 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         val inOrder = state.chapters.map { it.chapter }.sortedBy { it.chapterNumber }
         // After the last chapter read, or the one left halfway; from the very first when nothing was read.
         val last = inOrder.indexOfLast { it.read || it.lastPageRead > 0 }
-        inOrder.drop(last.coerceAtLeast(0)).firstOrNull { !it.read } ?: inOrder.firstOrNull { !it.read }
+        val toRead = inOrder.toRead().toSet()
+        inOrder.drop(last.coerceAtLeast(0)).firstOrNull { it in toRead } ?: inOrder.firstOrNull { it in toRead }
     }
     val first = remember(state.chapters) { state.chapters.minByOrNull { it.chapter.chapterNumber }?.chapter }
+    val rereads = remember { Injekt.get<Rereads>() }
+    val place by remember(manga.id) { rereads.changes(manga.id) }.collectAsState(remember(manga.id) { rereads.of(manga.id) })
+    val again = remember(state.chapters, place) { Rereads.chapterOf(place, state.chapters.map { it.chapter }, next?.chapterNumber) }
+    // The button goes on with what was open last, and the other way is offered below it.
+    val isRereading = again != null && place?.isLast == true
+    val upNext = if (isRereading) again else next
+    // A chapter opened ahead of the others does not hide the one that was left behind.
+    val skipped = remember(state.chapters, next) {
+        val before = state.chapters.map { it.chapter }.sortedBy { it.chapterNumber }
+            .takeWhile { next == null || it.chapterNumber < next.chapterNumber }
+        val index = before.indexOf(before.toRead().firstOrNull())
+        before.getOrNull(index)?.takeIf { next != null && (it.lastPageRead > 0 || index > 0) }
+    }
+    val otherWay = when {
+        again == null -> skipped?.let { R.string.moku_go_to_unread to it }
+        !isRereading -> R.string.moku_go_on_rereading to again
+        next != null -> R.string.moku_go_to_unread to (skipped ?: next)
+        first != null && first.chapterNumber < again.chapterNumber -> R.string.moku_read_from_start to first
+        else -> null
+    }
     // The bar shares its width with the title.
-    val shortLabel = if (hasStarted && next != null) {
-        stringResource(R.string.moku_chapter_short, chapterLabel(next.chapterNumber))
+    val shortLabel = if (hasStarted && upNext != null) {
+        stringResource(R.string.moku_chapter_short, chapterLabel(upNext.chapterNumber))
     } else {
         stringResource(R.string.moku_read)
     }
     val readLabel = when {
-        hasStarted && next != null -> stringResource(R.string.moku_continue_chapter, chapterLabel(next.chapterNumber))
+        hasStarted && upNext != null -> stringResource(R.string.moku_continue_chapter, chapterLabel(upNext.chapterNumber))
         hasStarted -> stringResource(R.string.moku_read_again)
         else -> stringResource(R.string.moku_read)
     }
@@ -228,7 +275,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     val isStuck = first == null && !state.isRefreshingData && !better.isBusy && better.hasLooked
     // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
     val isWaiting = isMissingStart && !hasStarted && !manga.favorite && !better.hasLooked
-    val onRead: () -> Unit = { if (isWaiting) better.willRead = true else (next ?: first)?.let(actions.open) }
+    val onRead: () -> Unit = { if (isWaiting) better.willRead = true else (upNext ?: first)?.let(actions.open) }
     LaunchedEffect(better.willRead, isWaiting, first?.id, state.isRefreshingData) {
         if (better.willRead && !isWaiting && first != null && !state.isRefreshingData) {
             better.willRead = false
@@ -325,6 +372,13 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                             size = 50.dp,
                         )
                     }
+                    otherWay?.let { (text, chapter) ->
+                        TextAction(
+                            stringResource(text, chapterLabel(chapter.chapterNumber)),
+                            { actions.open(chapter) },
+                            Modifier.padding(start = MokuGutter - 10.dp),
+                        )
+                    }
                 }
                 if (better.found != null || better.isBusy || better.cameFrom != null) {
                     item("better") { BetterEditionCard(better, manga, hasStarted, isOnlyWay = first == null) }
@@ -362,6 +416,8 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                         better,
                         guide,
                         { showDownloads = true },
+                        { isGoingTo = true },
+                        { chapter -> place?.page?.takeIf { chapter.id == again?.id } },
                     ) { chapter ->
                         navigator.push(
                             CommentsScreen(work, chapterLabel(chapter.chapterNumber), manga.id, chapter.id),
@@ -390,12 +446,13 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 reviewItems(social, reviews, user?.uid, work.canonicalId, showAllReviews, { showAllReviews = true }) { isLogging = true }
             }
 
-            val bar = @Composable { WorkBar(manga.title, shortLabel, isCompact, first != null, guide, actions.back, onRead) { showMenu = true } }
+            val bar = @Composable { WorkBar(manga.title, shortLabel, isCompact, first != null && isReadGone, guide, actions.back, onRead) { showMenu = true } }
             if (hasRoom) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.width(side).fillMaxHeight()) {
                         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 32.dp)) { aboutWork() }
                         bar()
+                        StatusBarBand()
                     }
                     VerticalDivider(color = colors.outlineVariant)
                     LazyColumn(
@@ -450,6 +507,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
         )
     }
     if (showEditions) EditionsSheet(manga, hasStarted) { showEditions = false }
+    if (isGoingTo) GoToChapter(state.chapters.map { it.chapter }, actions.open) { isGoingTo = false }
     if (showDownloads) {
         DownloadSheet({ showDownloads = false }) {
             askNotices()
@@ -671,6 +729,9 @@ private fun MissingChapters(title: String, source: String, coverage: Coverage, b
     }
 }
 
+/** From here on, looking for a chapter by scrolling takes a while. */
+private const val LONG_SERIES = 30
+
 /** Enough to begin; what comes after the list should not be a thousand rows away. */
 private const val FIRST_CHAPTERS = 15
 private const val MORE_CHAPTERS = 20
@@ -690,6 +751,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
     better: BetterEdition,
     guide: GuideState,
     onDownload: () -> Unit,
+    onGoTo: () -> Unit,
+    /** Where the chapter that is being read again was left. */
+    pageAgain: (Chapter) -> Int?,
     onComments: (Chapter) -> Unit,
 ) {
     item("chapters") {
@@ -704,7 +768,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
                     plural(R.string.moku_one_chapter, R.string.moku_many_chapters, chapters.size),
                     Modifier.weight(1f),
                     // Next to three buttons, on a narrow phone it does not fit at its size.
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = MaterialTheme.typography.titleLarge.fontSize),
                     maxLines = 1,
                     style = MaterialTheme.typography.titleLarge,
                 )
@@ -715,6 +779,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
                 MokuIconButton(MokuIcons.ListIcon, stringResource(R.string.moku_sort_filter), actions.sortAndFilter)
             }
             AddedChapters(better, Modifier.padding(horizontal = MokuGutter, vertical = 4.dp))
+            if (chapters.size > LONG_SERIES) {
+                TextAction(stringResource(R.string.moku_go_to_chapter), onGoTo, Modifier.padding(start = 10.dp), colors.onBackground)
+            }
         }
     }
     if (chapters.isEmpty()) {
@@ -745,7 +812,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.chapterItems(
             }
         }
         item("c" + item.id, "chapter") {
-            ChapterRow(item, hasVolumes, isSelecting, actions, guide.takeIf { index == 0 }) { onComments(item.chapter) }
+            ChapterRow(item, hasVolumes, isSelecting, actions, guide.takeIf { index == 0 }, pageAgain(item.chapter)) { onComments(item.chapter) }
         }
     }
     val left = chapters.size - shown
@@ -777,9 +844,11 @@ private fun ChapterRow(
     isSelecting: Boolean,
     actions: WorkActions,
     guide: GuideState?,
+    pageAgain: Int?,
     onComments: () -> Unit,
 ) {
     val chapter = item.chapter
+    val page = if (chapter.read) pageAgain else chapter.lastPageRead.toInt()
     val haptic = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
@@ -795,7 +864,7 @@ private fun ChapterRow(
             .padding(start = MokuGutter, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).alpha(if (chapter.read) .5f else 1f)) {
+        Column(Modifier.weight(1f).alpha(if (page == null) .5f else 1f)) {
             Text(
                 (if (hasVolumes) chapter.name.replaceFirst(VOLUME, "").removePrefix(" · ") else chapter.name).ifBlank { stringResource(R.string.moku_chapter_short, chapterLabel(chapter.chapterNumber)) },
                 style = MaterialTheme.typography.titleSmall,
@@ -804,11 +873,7 @@ private fun ChapterRow(
             )
             val facts = listOfNotNull(
                 relativeTime(chapter.dateUpload).ifBlank { null },
-                if (!chapter.read && chapter.lastPageRead > 0) {
-                    stringResource(R.string.moku_page_n, chapter.lastPageRead + 1)
-                } else {
-                    null
-                },
+                page?.takeIf { it > 0 }?.let { stringResource(R.string.moku_page_n, it + 1) },
                 // The longest one goes last: it is what gets cut.
                 chapter.scanlator?.ifBlank { null },
                 // Another source has it.
@@ -849,7 +914,7 @@ private fun DownloadButton(
             ) { Spinner(modifier = Modifier.size(20.dp)) }
         }
         Download.State.DOWNLOADED -> MokuIconButton(
-            MokuIcons.Check,
+            MokuIcons.Downloaded,
             stringResource(R.string.moku_delete_download),
             { onDelete(listOf(item.chapter)) },
         )
@@ -857,6 +922,49 @@ private fun DownloadButton(
             MokuIcons.Download,
             stringResource(R.string.moku_download),
             { onDownload(listOf(item), ChapterDownloadAction.START) },
+        )
+    }
+}
+
+/** In a long series, the chapter is written instead of looked for. */
+@Composable
+private fun GoToChapter(chapters: List<Chapter>, onOpen: (Chapter) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val number = text.replace(',', '.').toDoubleOrNull()
+    val found = remember(number, chapters) { chapters.firstOrNull { number != null && chapterLabel(it.chapterNumber) == chapterLabel(number) } }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val read = {
+        if (found != null) {
+            onDismiss()
+            onOpen(found)
+        }
+    }
+    MokuSheet(
+        onDismiss,
+        stringResource(R.string.moku_go_to_chapter),
+        footer = {
+            MokuPill(
+                when {
+                    found != null -> stringResource(R.string.moku_read_chapter, chapterLabel(found.chapterNumber))
+                    number != null -> stringResource(R.string.moku_chapter_not_here, chapterLabel(number))
+                    else -> stringResource(R.string.moku_read)
+                },
+                read,
+                Modifier.fillMaxWidth(),
+                icon = MokuIcons.Book.takeIf { found != null || number == null },
+                enabled = found != null,
+            )
+        },
+    ) {
+        MokuTextField(
+            text,
+            { text = it },
+            stringResource(R.string.moku_go_to_chapter_hint),
+            Modifier.focusRequester(focus),
+            maxLength = 6,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { read() }),
         )
     }
 }

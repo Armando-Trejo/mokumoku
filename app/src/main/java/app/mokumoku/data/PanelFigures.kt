@@ -63,6 +63,9 @@ data class PanelState(val figures: PanelFigures? = null, val isLoading: Boolean 
 /** The sums of the panel. */
 object PanelMath {
     private const val CHART_DAYS = 30
+
+    /** What the installers for a single kind of processor have in their name. */
+    private val PROCESSORS = listOf("arm64", "armeabi", "x86")
     private const val WEEKS = 8
     private const val FEWEST_WEEKS = 4
 
@@ -107,15 +110,21 @@ object PanelMath {
 
     private fun numbers(version: String) = version.split('.', '-').map { it.toIntOrNull() ?: 0 }
 
-    /** The published versions with the times that any of their installers was downloaded, the newest first. */
+    /**
+     * The published versions with the times that each one was downloaded from the page, the newest first. Updating from
+     * the app does not count: it takes the installer of the phone's processor, and the page gives the one for all.
+     */
     fun releasesIn(json: String): List<VersionFigure> = Json.parseToJsonElement(json).jsonArray.map { it.jsonObject }
         .filter { it["draft"]?.jsonPrimitive?.booleanOrNull != true }
         .mapNotNull { release ->
             val version = release.text("tag_name")?.removePrefix("v")?.ifBlank { null } ?: return@mapNotNull null
-            val downloads = release["assets"]?.jsonArray.orEmpty().map { it.jsonObject }
+            val installers = release["assets"]?.jsonArray.orEmpty().map { it.jsonObject }
                 .filter { it.text("name").orEmpty().endsWith(".apk") }
-                .sumOf { it["download_count"]?.jsonPrimitive?.intOrNull ?: 0 }
-            VersionFigure(version, downloads)
+                .associate { it.text("name").orEmpty() to (it["download_count"]?.jsonPrimitive?.intOrNull ?: 0) }
+            // Every installer of every version was downloaded at least once, even those that no phone uses: not a person.
+            val automatic = if (installers.size > 1) installers.values.min() else 0
+            val fromPage = installers.filterKeys { name -> PROCESSORS.none { it in name } }.values.sum()
+            VersionFigure(version, (fromPage - automatic).coerceAtLeast(0))
         }
         .sortedWith { one, other -> compareVersions(other.version, one.version) }
 

@@ -10,6 +10,7 @@ import app.mokumoku.data.Edition
 import app.mokumoku.data.Editions
 import app.mokumoku.data.KnownWork
 import app.mokumoku.data.MokuStore
+import app.mokumoku.data.Rereads
 import app.mokumoku.data.TitleIndex
 import app.mokumoku.data.TitleMatch
 import app.mokumoku.data.mangaDexId
@@ -71,6 +72,7 @@ class EditionFinder(
     private val setCustomInfo: SetCustomMangaInfo,
     private val windows: SourceWindows,
     private val lending: ChapterLending,
+    private val rereads: Rereads,
 ) {
     /** A source and the place of its language, see [Edition.language]. */
     class Place(val source: Source, val language: Int, val trust: Float) {
@@ -615,6 +617,7 @@ class EditionFinder(
     /** The source that is left goes on lending what the new one lacks. */
     suspend fun inherit(from: Manga, to: Manga) {
         lending.inherit(from, to)
+        rereads.carry(from.id, to.id)
         lately.get(from.id)?.let { found ->
             lately.put(to.id, Found(found.editions.filter { it.manga.source != to.source }, found.isComplete, found.at))
         }

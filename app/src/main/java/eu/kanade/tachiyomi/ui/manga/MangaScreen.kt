@@ -30,7 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.mokumoku.ui.CategorySheet
+import app.mokumoku.ui.DeleteDownloadsDialog
+import app.mokumoku.ui.DuplicateDialog
 import app.mokumoku.ui.LibraryCoverSheet
+import app.mokumoku.ui.shareWork
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
@@ -46,14 +50,11 @@ import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.browse.components.BulkFavoriteDialogs
-import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.components.NavigatorAdaptiveSheet
 import eu.kanade.presentation.manga.ChapterSettingsDialog
-import eu.kanade.presentation.manga.DuplicateMangaDialog
 import eu.kanade.presentation.manga.EditCoverAction
 import eu.kanade.presentation.manga.MangaScreen
 import eu.kanade.presentation.manga.components.ClearMangaDialog
-import eu.kanade.presentation.manga.components.DeleteChaptersDialog
 import eu.kanade.presentation.manga.components.MangaCoverDialog
 import eu.kanade.presentation.manga.components.ScanlatorFilterDialog
 import eu.kanade.presentation.manga.components.SetIntervalDialog
@@ -324,7 +325,7 @@ class MangaScreen(
                 delete = screenModel::showDeleteChapterDialog,
                 download = screenModel::runChapterDownloadActions.takeIf { !isLocal },
                 downloadMany = screenModel::runDownloadAction.takeIf { !isLocal },
-                share = { shareManga(context, screenModel.manga, screenModel.source) }.takeIf { isHttpSource },
+                share = { shareManga(context, screenModel.manga) }.takeIf { isHttpSource },
                 categories = screenModel::showChangeCategoryDialog.takeIf { successState.manga.favorite },
                 changeCover = { isChangingCover = true }.takeIf { successState.manga.favorite },
             ),
@@ -345,18 +346,19 @@ class MangaScreen(
         when (val dialog = successState.dialog) {
             null -> {}
             is MangaScreenModel.Dialog.ChangeCategory -> {
-                ChangeCategoryDialog(
-                    initialSelection = dialog.initialSelection,
-                    onDismissRequest = onDismissRequest,
-                    onEditCategories = { navigator.push(CategoryScreen()) },
-                    onConfirm = { include, _ ->
-                        screenModel.moveMangaToCategoriesAndAddToLibrary(dialog.manga, include)
-                    },
+                // MOKU: with the look of the rest of the app
+                CategorySheet(
+                    dialog.initialSelection,
+                    onDismiss = onDismissRequest,
+                    onEdit = { navigator.push(CategoryScreen()) },
+                    onSave = { screenModel.moveMangaToCategoriesAndAddToLibrary(dialog.manga, it) },
                 )
             }
             is MangaScreenModel.Dialog.DeleteChapters -> {
-                DeleteChaptersDialog(
-                    onDismissRequest = onDismissRequest,
+                // MOKU: says which one
+                DeleteDownloadsDialog(
+                    dialog.chapters,
+                    onDismiss = onDismissRequest,
                     onConfirm = {
                         screenModel.toggleAllSelection(false)
                         screenModel.deleteChapters(dialog.chapters)
@@ -365,15 +367,19 @@ class MangaScreen(
             }
 
             is MangaScreenModel.Dialog.DuplicateManga -> {
-                DuplicateMangaDialog(
-                    duplicates = dialog.duplicates,
-                    onDismissRequest = onDismissRequest,
-                    onConfirm = { screenModel.toggleFavorite(onRemoved = {}, checkDuplicate = false) },
-                    onOpenManga = { navigator.push(MangaScreen(it.id)) },
-                    onMigrate = { screenModel.showMigrateDialog(it) },
-                    // KMK -->
-                    targetManga = dialog.manga,
-                    // KMK <--
+                // MOKU: two answers, and the one they have goes first
+                val saved = dialog.duplicates.first().manga
+                DuplicateDialog(
+                    saved.title,
+                    onDismiss = onDismissRequest,
+                    onOpen = {
+                        onDismissRequest()
+                        navigator.push(MangaScreen(saved.id))
+                    },
+                    onSave = {
+                        onDismissRequest()
+                        screenModel.toggleFavorite(onRemoved = {}, checkDuplicate = false)
+                    },
                 )
             }
 
@@ -562,15 +568,9 @@ class MangaScreen(
     }
 
     @Suppress("LocalVariableName")
-    private fun shareManga(context: Context, manga_: Manga?, source_: Source?) {
-        try {
-            getMangaUrl(manga_, source_)?.let { url ->
-                val intent = url.toUri().toShareIntent(context, type = "text/plain")
-                context.startActivity(intent)
-            }
-        } catch (e: Exception) {
-            context.toast(e.message)
-        }
+    private fun shareManga(context: Context, manga_: Manga?) {
+        // MOKU: with the title and the page of the app, a bare link says nothing to who gets it
+        context.shareWork(manga_?.title ?: return)
     }
 
     /**

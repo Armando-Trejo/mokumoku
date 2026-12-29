@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import coil3.asDrawable
@@ -33,6 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -68,21 +68,12 @@ class LibraryUpdateNotifier(
     }
 
     /**
-     * Bitmap of the app for notifications.
-     */
-    private val notificationBitmap by lazy {
-        BitmapFactory.decodeResource(context.resources, R.drawable.komikku)
-    }
-
-    /**
      * Cached progress notification to avoid creating a lot.
      */
     val progressNotificationBuilder by lazy {
         context.notificationBuilder(Notifications.CHANNEL_LIBRARY_PROGRESS) {
             setContentTitle(context.stringResource(MR.strings.app_name))
-            setSmallIcon(R.drawable.ic_refresh_24dp)
             setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-            setLargeIcon(notificationBitmap)
             setOngoing(true)
             setOnlyAlertOnce(true)
             addAction(R.drawable.ic_close_24dp, context.stringResource(MR.strings.action_cancel), cancelIntent)
@@ -145,7 +136,6 @@ class LibraryUpdateNotifier(
             setStyle(
                 NotificationCompat.BigTextStyle().bigText(context.stringResource(MR.strings.notification_size_warning)),
             )
-            setSmallIcon(R.drawable.ic_warning_white_24dp)
             setColor(ContextCompat.getColor(context, R.color.ic_launcher))
             setTimeoutAfter(Downloader.WARNING_NOTIF_TIMEOUT_MS)
             setContentIntent(NotificationHandler.openUrl(context, HELP_WARNING_URL))
@@ -168,7 +158,6 @@ class LibraryUpdateNotifier(
         ) {
             setContentTitle(context.pluralStringResource(MR.plurals.notification_update_error, failed, failed))
             setContentText(context.stringResource(MR.strings.action_show_errors))
-            setSmallIcon(R.drawable.ic_komikku)
             setColor(ContextCompat.getColor(context, R.color.ic_launcher))
 
             setContentIntent(NotificationReceiver.openErrorLogPendingActivity(context))
@@ -209,9 +198,7 @@ class LibraryUpdateNotifier(
                 }
             }
 
-            setSmallIcon(R.drawable.ic_komikku)
             setColor(ContextCompat.getColor(context, R.color.ic_launcher))
-            setLargeIcon(notificationBitmap)
 
             setGroup(Notifications.GROUP_NEW_CHAPTERS)
             setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
@@ -237,12 +224,24 @@ class LibraryUpdateNotifier(
         announced += manga to arrived
         showUpdateSummary(announced)
         if (!securityPreferences.hideNotificationContent.get()) {
-            context.notify(manga.id.hashCode(), createNewChaptersNotification(manga, arrived))
+            context.notify(manga.id.hashCode(), createNewChaptersNotification(manga, arrived, isCaughtUp(manga, arrived)))
         }
+    }
+
+    /** Whether the first of the chapters that [arrived] is the next one to read. If not, opening it would skip the others. */
+    private suspend fun isCaughtUp(manga: Manga, arrived: Array<Chapter>): Boolean {
+        val chapters = Injekt.get<GetChaptersByMangaId>().await(manga.id)
+        val reached = chapters.filter { it.read || it.lastPageRead > 0 }.maxByOrNull { it.chapterNumber } ?: return false
+        val between = reached.chapterNumber..<arrived.first().chapterNumber
+        return reached.read && chapters.none { !it.read && it.chapterNumber > reached.chapterNumber && it.chapterNumber in between }
     }
     // MOKU <--
 
-    private suspend fun createNewChaptersNotification(manga: Manga, chapters: Array<Chapter>): Notification {
+    private suspend fun createNewChaptersNotification(
+        manga: Manga,
+        chapters: Array<Chapter>,
+        isCaughtUp: Boolean,
+    ): Notification {
         val icon = withTimeoutOrNull(ICON_WAIT) { getMangaIcon(manga) } // MOKU: the notice does not wait for a cover
         return context.notificationBuilder(Notifications.CHANNEL_NEW_CHAPTERS) {
             setContentTitle(manga.title)
@@ -250,7 +249,6 @@ class LibraryUpdateNotifier(
             val description = getNewChaptersDescription(chapters)
             setContentText(description)
 
-            setSmallIcon(R.drawable.ic_komikku)
             setColor(ContextCompat.getColor(context, R.color.ic_launcher))
 
             if (icon != null) {
@@ -264,7 +262,14 @@ class LibraryUpdateNotifier(
             priority = NotificationCompat.PRIORITY_HIGH
 
             // Open first chapter on tap
-            setContentIntent(NotificationReceiver.openChapterPendingActivity(context, manga, chapters.first()))
+            // MOKU: only when it is the next one to read. Otherwise the page of the work, which goes on where it was left
+            setContentIntent(
+                if (isCaughtUp) {
+                    NotificationReceiver.openChapterPendingActivity(context, manga, chapters.first())
+                } else {
+                    NotificationReceiver.openChapterPendingActivity(context, manga, Notifications.ID_NEW_CHAPTERS)
+                },
+            )
             setAutoCancel(true)
 
             // Mark chapters as read action

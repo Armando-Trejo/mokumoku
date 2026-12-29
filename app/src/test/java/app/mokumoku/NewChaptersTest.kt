@@ -45,5 +45,14 @@ class NewChaptersTest {
         turns.flatten().toSet() shouldBe works.toSet()
     }
 
+    @Test
+    fun `what is new comes after the last one read, not the ones that were skipped`() {
+        val started = chapters(1.0, 2.0, 3.0) + chapters(4.0, 5.0).map { it.copy(id = 5, read = true) } + chapters(6.0, 6.5)
+        NewChapters.ahead(started) shouldBe 2
+        NewChapters.ahead(started.map { it.copy(id = (it.chapterNumber * 10).toLong()) }, finished = 60) shouldBe 1
+        NewChapters.ahead(chapters(1.0, 2.0)) shouldBe 2
+        NewChapters.ahead(chapters(1.0, 2.0).map { it.copy(read = true) }) shouldBe 0
+    }
+
     private fun read(work: Long, vararg days: Long) = days.map { ReadChapter(work, it, 0) }
 }

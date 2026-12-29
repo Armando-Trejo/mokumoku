@@ -138,8 +138,8 @@ data object PerfilTab : Tab {
         val panels by store.panels.collectAsState()
         val lists by store.lists.collectAsState()
         val user by social.user.collectAsState()
-        val hours by produceState(0L, profile.chaptersRead) {
-            value = TimeUnit.MILLISECONDS.toHours(Injekt.get<GetTotalReadDuration>().await())
+        val minutes by produceState(0L, profile.chaptersRead) {
+            value = TimeUnit.MILLISECONDS.toMinutes(Injekt.get<GetTotalReadDuration>().await())
         }
         val list = rememberLazyListState()
         val open = rememberWorkNavigator()
@@ -275,7 +275,7 @@ data object PerfilTab : Tab {
                         StreakCard(profile, rememberReadChapters(profile).orEmpty()) { navigator.push(ChallengesScreen()) }
                     }
                 }
-                item("stats") { Stats(profile, diary, hours) }
+                item("stats") { Stats(profile, diary, minutes) }
                 item("year") {
                     MokuRow(
                         stringResource(R.string.moku_year_title),
@@ -508,12 +508,12 @@ fun FavoriteRow(favorites: List<WorkRef>, onOpen: (Int) -> Unit, onAdd: ((Int) -
 }
 
 @Composable
-private fun Stats(profile: MokuProfile, diary: List<DiaryEntry>, hours: Long) {
+private fun Stats(profile: MokuProfile, diary: List<DiaryEntry>, minutes: Long) {
     val rated = diary.filter { it.rating > 0 }
     val stats = buildList {
         add(profile.chaptersRead.toString() to R.string.moku_stat_chapters)
         add(diary.size.toString() to R.string.moku_stat_entries)
-        add((if (hours > 0) "$hours h" else "0 h") to R.string.moku_stat_time)
+        add((if (minutes < 60) "$minutes min" else "${minutes / 60} h") to R.string.moku_stat_time)
         add((if (rated.isEmpty()) "—" else "%.1f".format(rated.map { it.rating }.average())) to R.string.moku_stat_average)
         add(profile.bestStreak.toString() to R.string.moku_stat_best)
     }

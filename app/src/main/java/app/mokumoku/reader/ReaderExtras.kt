@@ -7,12 +7,18 @@ import android.view.PixelCopy
 import android.view.Window
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,15 +56,24 @@ import kotlin.coroutines.resume
 /** What MokuMoku shows on top of the page. Only one at a time. */
 sealed interface ReaderPanel {
     data class Crop(val page: Bitmap, val work: WorkRef, val chapter: String) : ReaderPanel
-    data class Review(val work: WorkRef) : ReaderPanel
+
+    /** With [volume] only that one was finished, and the note says which. */
+    data class Review(val work: WorkRef, val volume: String? = null) : ReaderPanel
     data class Comments(val work: WorkRef, val chapter: String, val mangaId: Long, val chapterId: Long) : ReaderPanel
 
     /** [blocking] when there is no page behind it to go back to. */
     data class Failed(val mangaId: Long, val chapterId: Long, val blocking: Boolean) : ReaderPanel
 }
 
+/** The volume that was just finished, while its last page is still near. */
+data class VolumeEnd(val work: WorkRef, val volume: String)
+
 class ReaderExtras {
     val panel = MutableStateFlow<ReaderPanel?>(null)
+    val volumeEnd = MutableStateFlow<VolumeEnd?>(null)
+
+    /** Says which way the pages are turned, until the first one is. */
+    val isShowingDirection = MutableStateFlow(false)
 
     /** Hides page number and filters for the instant a panel is captured. */
     val capturing = MutableStateFlow(false)
@@ -96,19 +111,42 @@ suspend fun Window.capture(): Bitmap? {
 @Composable
 fun ReaderExtrasOverlay(
     extras: ReaderExtras,
+    /** With only the page on screen. */
+    isReading: Boolean,
     onSwitched: (SourceSwitcher.Target) -> Unit,
     onRetry: (mangaId: Long, chapterId: Long) -> Unit,
     onLeave: () -> Unit,
 ) {
     MokuTheme {
         val panel by extras.panel.collectAsStateFlow()
+        val volumeEnd by extras.volumeEnd.collectAsStateFlow()
+        val isShowingDirection by extras.isShowingDirection.collectAsStateFlow()
         Box(Modifier.fillMaxSize()) {
+            if (isShowingDirection && isReading && panel == null) DirectionHint(Modifier.align(Alignment.BottomCenter))
+            volumeEnd?.takeIf { isReading && panel == null }?.let { end ->
+                MokuPill(
+                    stringResource(R.string.moku_rate_volume, end.volume),
+                    {
+                        extras.volumeEnd.value = null
+                        extras.panel.value = ReaderPanel.Review(end.work, end.volume)
+                    },
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 40.dp)
+                        .background(MaterialTheme.colorScheme.background, CircleShape),
+                    MokuIcons.StarFilled,
+                    filled = false,
+                )
+            }
             when (val current = panel) {
                 is ReaderPanel.Crop -> CropScreen(current, extras::close)
                 is ReaderPanel.Review -> EntrySheet(
                     work = current.work,
                     onDismiss = extras::close,
-                    heading = stringResource(R.string.moku_finished_heading),
+                    heading = current.volume?.let { stringResource(R.string.moku_volume_finished_heading, it) }
+                        ?: stringResource(R.string.moku_finished_heading),
+                    note = current.volume?.let { stringResource(R.string.moku_volume_note, it) + " " }.orEmpty(),
                 )
                 is ReaderPanel.Comments -> MokuSheet(
                     onDismiss = extras::close,
@@ -207,5 +245,28 @@ private fun FailedScreen(
         Box(Modifier.height(8.dp))
         if (!offline) TextAction(stringResource(R.string.moku_try_again), onRetry)
         TextAction(stringResource(R.string.moku_go_back), onClose)
+    }
+}
+
+/** Manga goes from right to left, and nobody who comes from other books expects it. */
+@Composable
+private fun DirectionHint(modifier: Modifier) {
+    Row(
+        modifier
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 40.dp)
+            .background(MaterialTheme.colorScheme.background, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.moku_direction_hint),
+            Modifier.weight(1f, fill = false),
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Icon(MokuIcons.PagesRight, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onBackground)
     }
 }

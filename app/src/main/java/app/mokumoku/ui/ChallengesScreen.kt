@@ -47,6 +47,8 @@ import app.mokumoku.data.MokuStore
 import app.mokumoku.data.ReadChapter
 import app.mokumoku.data.ReadingLog
 import app.mokumoku.data.currentStreak
+import app.mokumoku.data.daysRead
+import app.mokumoku.data.runUntil
 import app.mokumoku.theme.MokuCard
 import app.mokumoku.theme.MokuChip
 import app.mokumoku.theme.MokuGutter
@@ -155,7 +157,9 @@ class ChallengesScreen : Screen() {
 @Composable
 fun StreakCard(profile: MokuProfile, chapters: List<ReadChapter>, onClick: (() -> Unit)? = null) {
     val today = remember { LocalDate.now() }
-    val streak = profile.currentStreak()
+    // The number and the days under it come from the same place, so that they always agree.
+    val read = remember(chapters, profile) { profile.daysRead(chapters) }
+    val streak = read.runUntil(today.toEpochDay())
     MokuCard(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, onClick) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(streak.toString(), style = MaterialTheme.typography.displayLarge, maxLines = 1)
@@ -168,7 +172,7 @@ fun StreakCard(profile: MokuProfile, chapters: List<ReadChapter>, onClick: (() -
                     stringResource(
                         when {
                             streak == 0 -> R.string.moku_streak_start
-                            profile.lastReadDay == today.toEpochDay() -> R.string.moku_streak_done
+                            today.toEpochDay() in read -> R.string.moku_streak_done
                             else -> R.string.moku_streak_keep
                         },
                     ),
@@ -179,10 +183,6 @@ fun StreakCard(profile: MokuProfile, chapters: List<ReadChapter>, onClick: (() -
             if (onClick != null) Icon(MokuIcons.Chevron, null, Modifier.size(20.dp), colors.onSurfaceVariant)
         }
         Spacer(Modifier.height(16.dp))
-        // The streak also counts what is no longer in the history.
-        val read = remember(chapters, profile) {
-            chapters.mapTo(HashSet()) { it.day } + (0 until profile.streak).map { profile.lastReadDay - it }
-        }
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, Arrangement.SpaceBetween) {
             (6 downTo 0).forEach { ago ->
                 val day = today.minusDays(ago.toLong())

@@ -276,14 +276,14 @@ class MokuStore(context: Application, private val json: Json) {
 
     companion object {
         fun caughtUp(profile: MokuProfile, chapters: List<ReadChapter>, today: Long): MokuProfile {
-            val days = chapters.mapTo(HashSet()) { it.day }
+            val days = profile.daysRead(chapters)
             val last = if (today in days) today else today - 1
-            val run = generateSequence(last) { it - 1 }.takeWhile { it in days }.count()
+            val run = days.runUntil(today)
             val goesOn = run > profile.currentStreak(today)
             val caughtUp = profile.copy(
                 streak = if (goesOn) run else profile.streak,
                 lastReadDay = if (goesOn) maxOf(last, profile.lastReadDay) else profile.lastReadDay,
-                bestStreak = maxOf(profile.bestStreak, ReadingLog.longestRun(chapters.map { it.day })),
+                bestStreak = maxOf(profile.bestStreak, ReadingLog.longestRun(days)),
                 chaptersRead = maxOf(profile.chaptersRead, chapters.size),
             )
             return if (caughtUp == profile) profile else caughtUp.copy(updatedAt = System.currentTimeMillis())
@@ -300,3 +300,11 @@ class MokuStore(context: Application, private val json: Json) {
 /** The streak as of today: it is over once a full day passes without reading. */
 fun MokuProfile.currentStreak(today: Long = LocalDate.now().toEpochDay()): Int =
     if (lastReadDay >= today - 1) streak else 0
+
+/** Every day with something read: those of the history, and those of the streak, which may no longer be in it. */
+fun MokuProfile.daysRead(chapters: List<ReadChapter>): Set<Long> =
+    chapters.flatMapTo(HashSet()) { it.days } + (0 until streak).map { lastReadDay - it }
+
+/** The days in a row up to today, or up to yesterday while there is still time to read today. */
+fun Set<Long>.runUntil(today: Long): Int =
+    generateSequence(if (today in this) today else today - 1) { it - 1 }.takeWhile { it in this }.count()

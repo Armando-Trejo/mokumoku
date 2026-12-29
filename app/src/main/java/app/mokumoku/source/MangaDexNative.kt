@@ -267,6 +267,7 @@ class MangaDexNative : HttpSource() {
         category.origins.forEach { addQueryParameter("originalLanguage[]", it) }
         category.tags.forEach { addQueryParameter("includedTags[]", it) }
         if (category.tags.size > 1) addQueryParameter("includedTagsMode", "AND")
+        if (category.isFinished) addQueryParameter("status[]", "completed")
         addQueryParameter("order[${order.key}]", "desc")
     }
 

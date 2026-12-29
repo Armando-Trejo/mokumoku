@@ -640,19 +640,19 @@ class MangaScreenModel(
             // the app), which would crash the app instead of showing in the snackbar
         } catch (e: Throwable) {
             // KMK <--
-            // MOKU: a failed connection comes with a technical text that only says it in English
+            // MOKU: what comes with the failure is technical, a code or a text in English
             val isOffline = e is UnknownHostException || e is ConnectException || e is SocketTimeoutException || e is SSLException
             val message = if (e is NoChaptersException) {
                 context.stringResource(MR.strings.no_chapters_error)
             } else {
                 logcat(LogPriority.ERROR, e)
-                if (isOffline) context.getString(R.string.moku_refresh_failed) else with(context) { e.formattedMessage }
+                context.getString(if (isOffline) R.string.moku_refresh_failed else R.string.moku_refresh_source_failed)
             }
 
             // MOKU: the page already explains that there are no chapters
             if (e !is NoChaptersException) {
                 updateSuccessState { it.copy(hasFailed = true) }
-                val isExplained = isOffline && successState?.chapters?.isEmpty() == true
+                val isExplained = successState?.chapters?.isEmpty() == true
                 if (!isExplained) {
                     screenModelScope.launch {
                         snackbarHostState.showSnackbar(message = message)
@@ -877,6 +877,8 @@ class MangaScreenModel(
 
                     // Choose a category
                     else -> {
+                        // MOKU: saved from the first touch; the sheet only asks where
+                        if (!updateManga.awaitUpdateFavorite(manga.id, true)) return@launchIO
                         showTrackDialogAfterCategorySelection = true
                         showChangeCategoryDialog()
                     }

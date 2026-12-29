@@ -71,14 +71,15 @@ class PanelTest {
             [
               {"tag_name": "v1.9.0", "draft": false, "assets": [{"name": "a.apk", "download_count": 4}]},
               {"tag_name": "v1.14.0", "draft": false, "assets": [
-                {"name": "arm64.apk", "download_count": 9},
-                {"name": "universal.apk", "download_count": 2},
+                {"name": "MokuMoku-1.14.0-arm64-v8a.apk", "download_count": 9},
+                {"name": "MokuMoku-1.14.0-x86.apk", "download_count": 1},
+                {"name": "MokuMoku-1.14.0.apk", "download_count": 3},
                 {"name": "notes.txt", "download_count": 50}
               ]},
               {"tag_name": "v1.15.0", "draft": true, "assets": []}
             ]
         """
-        PanelMath.releasesIn(json) shouldBe listOf(VersionFigure("1.14.0", 11), VersionFigure("1.9.0", 4))
+        PanelMath.releasesIn(json) shouldBe listOf(VersionFigure("1.14.0", 2), VersionFigure("1.9.0", 4))
     }
 
     @Test

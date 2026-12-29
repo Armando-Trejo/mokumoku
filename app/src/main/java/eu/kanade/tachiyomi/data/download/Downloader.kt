@@ -122,12 +122,25 @@ class Downloader(
     @Volatile
     var isPaused: Boolean = false
 
+    // MOKU -->
+    private val isRestored = MutableStateFlow(false)
+
     init {
         launchNow {
-            val chapters = async { store.restore() }
-            addAllToQueue(chapters.await())
+            try {
+                val chapters = async(Dispatchers.IO) { store.restore() }
+                addAllToQueue(chapters.await())
+            } finally {
+                isRestored.value = true
+            }
         }
     }
+
+    /** Waits for what was left to download when the app was closed. */
+    suspend fun awaitQueue() {
+        isRestored.first { it }
+    }
+    // MOKU <--
 
     /**
      * Starts the downloader. It doesn't do anything if it's already running or there isn't anything
@@ -266,7 +279,7 @@ class Downloader(
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             logcat(LogPriority.ERROR, e)
-            notifier.onError(e.message)
+            notifier.onError() // MOKU
             stop()
         }
     }
@@ -351,7 +364,7 @@ class Downloader(
 
         val mangaDir = provider.getMangaDir(/* SY --> */ download.manga.ogTitle /* SY <-- */, download.source).getOrElse { e ->
             download.status = Download.State.ERROR
-            notifier.onError(e.message, download.chapter.name, download.manga.title, download.manga.id)
+            notifier.onError(null, download.chapter.name, download.manga.title, download.manga.id)
             return
         }
 
@@ -455,7 +468,7 @@ class Downloader(
             // If the page list threw, it will resume here
             logcat(LogPriority.ERROR, error)
             download.status = Download.State.ERROR
-            notifier.onError(error.message, download.chapter.name, download.manga.title, download.manga.id)
+            notifier.onError(null, download.chapter.name, download.manga.title, download.manga.id)
         }
     }
 
@@ -504,7 +517,7 @@ class Downloader(
             // Mark this page as error and allow to download the remaining
             page.progress = 0
             page.status = Page.State.Error(e)
-            notifier.onError(e.message, download.chapter.name, download.manga.title, download.manga.id)
+            notifier.onError(null, download.chapter.name, download.manga.title, download.manga.id)
         }
     }
 

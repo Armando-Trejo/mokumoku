@@ -186,7 +186,8 @@ fun ShelfTile(title: String, kanji: String, summary: String?, height: Dp, modifi
 @Composable
 fun Category.title(): String {
     val parts = Audience.entries.filter { it.key == demographic }.map { stringResource(it.label) } +
-        listOfNotNull(format?.let { stringResource(it.label) }) + genres.map { genreLabel(it) }
+        listOfNotNull(format?.let { stringResource(it.label) }) + genres.map { genreLabel(it) } +
+        listOfNotNull(if (isFinished) stringResource(R.string.moku_finished_works) else null)
     return if (parts.isEmpty()) stringResource(R.string.moku_catalogue) else parts.joinToString(" · ")
 }
 
@@ -256,7 +257,8 @@ class CategoryModel(initial: Category) : StateScreenModel<CategoryModel.State>(S
                 }
                 var hasMore = true
                 var asked = 0
-                if (current.order == CategoryOrder.POPULAR) {
+                // The list inside the app does not know what has ended.
+                if (current.order == CategoryOrder.POPULAR && !current.category.isFinished) {
                     val waiting = known ?: native.getKnownCategory(current.category, isAny).let { (ids, size) ->
                         // The catalogue goes on where the list ends.
                         page = size / MangaDexNative.CATEGORY_SIZE
@@ -429,6 +431,10 @@ private fun FilterSheet(current: Category, onDismiss: () -> Unit, onApply: (Cate
                     val isOn = draft.format == it
                     MokuChip(stringResource(it.label), isOn, { draft = draft.copy(format = if (isOn) null else it) })
                 }
+            }
+            group(R.string.moku_status) {
+                val isOn = draft.isFinished
+                MokuChip(stringResource(R.string.moku_finished_works), isOn, { draft = draft.copy(isFinished = !isOn) })
             }
             group(R.string.moku_genres) {
                 GenreTags.all.forEach {

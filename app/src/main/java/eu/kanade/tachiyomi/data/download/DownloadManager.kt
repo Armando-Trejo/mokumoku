@@ -19,6 +19,7 @@ import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.util.lang.launchIO
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.category.interactor.GetCategories
@@ -63,6 +64,7 @@ class DownloadManager(
 
     // For use by DownloadService only
     fun downloaderStart() = downloader.start()
+    suspend fun awaitQueue() = downloader.awaitQueue() // MOKU
     fun downloaderPause() = downloader.pause() // MOKU: waiting for the network keeps the queue
     fun downloaderStop(reason: String? = null) = downloader.stop(reason)
 
@@ -97,6 +99,17 @@ class DownloadManager(
         downloader.clearQueue()
         downloader.stop()
     }
+
+    // MOKU -->
+    fun downloadedBytes(): Long = provider.downloadedBytes()
+
+    /** Erases all that was downloaded, and stops what was waiting. */
+    suspend fun deleteAll() = withIOContext {
+        clearQueue()
+        provider.deleteAll()
+        cache.invalidateCache()
+    }
+    // MOKU <--
 
     /**
      * Returns the download from queue if the chapter is queued for download
@@ -276,7 +289,10 @@ class DownloadManager(
     fun deleteManga(manga: Manga, source: Source, removeQueued: Boolean = true) {
         launchIO {
             if (removeQueued) {
+                // MOKU: with nothing left to download, its notice goes too
+                val wasRunning = downloader.isRunning
                 downloader.removeFromQueue(manga)
+                if (wasRunning && queueState.value.isEmpty()) downloader.stop()
             }
             provider.findMangaDir(/* SY --> */ manga.ogTitle /* SY <-- */, source)?.delete()
             cache.removeManga(manga)

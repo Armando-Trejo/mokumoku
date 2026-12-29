@@ -1,6 +1,7 @@
 package app.mokumoku.ui
 
 import android.content.Context
+import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -58,6 +59,7 @@ import app.mokumoku.data.NewChapters
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.data.Traces
 import app.mokumoku.data.WorkRef
+import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.MokuDialog
@@ -87,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.domain.source.interactor.UpdateMangaFromRemote
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.history.interactor.GetNextChapters
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.Manga
@@ -174,10 +177,10 @@ fun WorkSheet(
                 },
                 onRate = { step = WorkStep.RATE },
                 onDownload = { step = WorkStep.DOWNLOAD }.takeIf { shown == null || actions.isOnline(shown) },
-                onShare = shown?.let(actions::link)?.let { link ->
+                onShare = shown?.let {
                     {
                         onDismiss()
-                        context.startActivity(link.toUri().toShareIntent(context, type = "text/plain"))
+                        context.shareWork(it.title)
                     }
                 },
             )
@@ -192,7 +195,7 @@ fun WorkSheet(
             }
             MokuRow(stringResource(R.string.moku_list_add), icon = MokuIcons.ListIcon, onClick = { step = WorkStep.LISTS })
             ReadMark(mangaId, actions) { step = WorkStep.READ }
-            WorkTraces(mangaId, onDismiss)
+            WorkTraces(mangaId, actions, onDismiss)
         }
         WorkStep.RATE -> work?.let { EntrySheet(it, onDismiss, mine) }
         WorkStep.DOWNLOAD -> DownloadSheet(onDismiss) { action ->
@@ -206,7 +209,11 @@ fun WorkSheet(
             val count = chapters?.let { (all, unread) -> if (isRead) unread else all } ?: 0
             MokuDialog(
                 stringResource(if (isRead) R.string.moku_all_read_title else R.string.moku_all_unread_title),
-                stringResource(if (isRead) R.string.moku_all_read_text else R.string.moku_all_unread_text, count, title),
+                if (count == 1) {
+                    stringResource(if (isRead) R.string.moku_all_read_one else R.string.moku_all_unread_one, title)
+                } else {
+                    stringResource(if (isRead) R.string.moku_all_read_text else R.string.moku_all_unread_text, count, title)
+                },
                 stringResource(if (isRead) R.string.moku_mark_read else R.string.moku_mark_unread),
                 onConfirm = {
                     manga?.let { run { actions.setReadStatus.await(it, isRead) } }
@@ -320,9 +327,17 @@ private fun ReadMark(mangaId: Long, actions: WorkSheetActions, onClick: () -> Un
     )
 }
 
+/** Recommends a work, with the page where the app is. */
+fun Context.shareWork(title: String) {
+    val text = getString(R.string.moku_share_work, title) + "\n" + HOME_PAGE
+    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+}
+
+private const val HOME_PAGE = "https://armando-trejo.github.io/mokumoku/"
+
 /** What the app keeps of the reading, and whether it says that there is more to read. */
 @Composable
-private fun WorkTraces(mangaId: Long, onDismiss: () -> Unit) {
+private fun WorkTraces(mangaId: Long, actions: WorkSheetActions, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val traces = remember { Injekt.get<Traces>() }
@@ -330,8 +345,14 @@ private fun WorkTraces(mangaId: Long, onDismiss: () -> Unit) {
     val traceless by traces.traceless.collectAsState(emptyList())
     val isTraceless = traceless.any { it.id == mangaId }
     val forgotten = stringResource(R.string.moku_history_removed)
-    fun change(isOn: Boolean) {
+    var leaving by remember { mutableStateOf<Manga?>(null) }
+    var isHiding by remember { mutableStateOf(false) }
+    fun hide(isOn: Boolean) {
         scope.launch { withContext(NonCancellable) { traces.setTraceless(mangaId, isOn) } }
+    }
+    fun change(isOn: Boolean) {
+        // It also takes away what was read until today, and that does not come back.
+        if (isOn && works.any { mangaId in it.ids }) isHiding = true else hide(isOn)
     }
     val newChapters = remember { Injekt.get<NewChapters>() }
     var notices by remember { mutableStateOf(newChapters.notices) }
@@ -363,14 +384,53 @@ private fun WorkTraces(mangaId: Long, onDismiss: () -> Unit) {
         MokuRow(
             stringResource(R.string.moku_history_remove),
             icon = MokuIcons.Trash,
-            onClick = {
-                scope.launch {
-                    withContext(NonCancellable) { traces.forget(mangaId) }
-                    context.toast(forgotten)
-                    onDismiss()
-                }
-            },
+            onClick = { scope.launch { leaving = actions.getManga.await(mangaId) } },
             trailing = {},
+        )
+    }
+    if (isHiding) {
+        MokuDialog(
+            stringResource(R.string.moku_traceless_title),
+            stringResource(R.string.moku_traceless_text),
+            confirm = stringResource(R.string.moku_traceless_confirm),
+            onConfirm = {
+                isHiding = false
+                hide(true)
+            },
+            onDismiss = { isHiding = false },
+        )
+    }
+    leaving?.let { manga ->
+        val hasDownloads = remember(manga.id) { actions.hasDownloads(manga) }
+        fun leave(isAll: Boolean) {
+            scope.launch {
+                withContext(NonCancellable) {
+                    traces.forget(mangaId)
+                    if (isAll) actions.remove(manga)
+                }
+                context.toast(forgotten)
+                onDismiss()
+            }
+        }
+        val hasMore = manga.favorite || hasDownloads
+        MokuDialog(
+            stringResource(R.string.moku_forget_title),
+            stringResource(
+                when {
+                    manga.favorite -> R.string.moku_forget_text_saved
+                    hasDownloads -> R.string.moku_forget_text_downloads
+                    else -> R.string.moku_forget_text
+                },
+            ),
+            confirm = stringResource(if (hasMore) R.string.moku_forget_only else R.string.moku_forget),
+            onConfirm = { leave(isAll = false) },
+            onDismiss = { leaving = null },
+            other = when {
+                manga.favorite -> stringResource(R.string.moku_forget_saved_too)
+                hasDownloads -> stringResource(R.string.moku_forget_downloads_too)
+                else -> null
+            },
+            onOther = { leave(isAll = true) },
         )
     }
 }
@@ -448,13 +508,15 @@ private class WorkSheetActions(
 
     suspend fun save(mangaId: Long, isSaved: Boolean) = updateManga.awaitUpdateFavorite(mangaId, isSaved)
 
-    fun isOnline(manga: Manga): Boolean = sources.get(manga.source) is HttpSource
+    fun hasDownloads(manga: Manga): Boolean = downloads.getDownloadCount(manga) > 0
 
-    fun link(manga: Manga): String? = try {
-        (sources.get(manga.source) as? HttpSource)?.getMangaUrl(manga.toSManga())
-    } catch (_: Exception) {
-        null
+    /** Out of the library, with what was downloaded. */
+    suspend fun remove(manga: Manga) {
+        save(manga.id, false)
+        downloads.deleteManga(manga, sources.getOrStub(manga.source))
     }
+
+    fun isOnline(manga: Manga): Boolean = sources.get(manga.source) is HttpSource
 
     suspend fun download(context: Context, manga: Manga, action: DownloadAction) = try {
         val wanted = withContext(Dispatchers.IO) {
@@ -482,4 +544,20 @@ private class WorkSheetActions(
     } catch (_: Exception) {
         context.toast(context.getString(R.string.moku_download_offline))
     }
+}
+
+/** Which downloads are erased, and that the chapters are still there. */
+@Composable
+fun DeleteDownloadsDialog(chapters: List<Chapter>, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    MokuDialog(
+        title = chapters.singleOrNull()?.let { stringResource(R.string.moku_erase_one_title, chapterLabel(it.chapterNumber)) }
+            ?: stringResource(R.string.moku_erase_many_title, chapters.size),
+        text = stringResource(R.string.moku_erase_text),
+        confirm = stringResource(R.string.moku_history_clear_yes),
+        onConfirm = {
+            onDismiss()
+            onConfirm()
+        },
+        onDismiss = onDismiss,
+    )
 }

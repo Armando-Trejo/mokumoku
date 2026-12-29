@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -38,21 +40,27 @@ import app.mokumoku.core.SaverImages
 import app.mokumoku.data.ChapterNotices
 import app.mokumoku.data.NewChapters
 import app.mokumoku.theme.MokuChip
+import app.mokumoku.theme.MokuDialog
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuIcons
 import app.mokumoku.theme.MokuRow
+import app.mokumoku.theme.MokuSwitch
 import app.mokumoku.theme.TextAction
 import app.mokumoku.theme.colors
+import app.mokumoku.theme.plural
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
 import eu.kanade.tachiyomi.util.system.isOnline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
@@ -71,11 +79,56 @@ class DataScreen : Screen() {
                 summary = stringResource(R.string.moku_download_queue_summary),
                 onClick = { navigator.push(DownloadQueueScreen) },
             )
+            EraseDownloads()
         }
     }
 }
 
-/** What may use mobile data. The same in the welcome and in Ajustes. */
+/** How much the downloaded chapters take, and how to get that room back. */
+@Composable
+private fun EraseDownloads() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val manager = remember { Injekt.get<DownloadManager>() }
+    val amount by produceState(manager.getDownloadCount()) {
+        Injekt.get<DownloadCache>().changes.collect { value = manager.getDownloadCount() }
+    }
+    val bytes by produceState(0L, amount) { value = withContext(Dispatchers.IO) { manager.downloadedBytes() } }
+    var isAsking by remember { mutableStateOf(false) }
+    if (amount == 0) return
+    val size = Formatter.formatShortFileSize(context, bytes).takeIf { bytes > 0 }
+    val chapters = plural(R.string.moku_one_chapter, R.string.moku_many_chapters, amount)
+    MokuRow(
+        stringResource(R.string.moku_erase_all),
+        icon = MokuIcons.Trash,
+        summary = listOfNotNull(chapters, size).joinToString(" · "),
+        onClick = { isAsking = true },
+        trailing = {},
+    )
+    if (isAsking) {
+        MokuDialog(
+            stringResource(R.string.moku_erase_all_title),
+            stringResource(R.string.moku_erase_all_text),
+            confirm = stringResource(R.string.moku_history_clear_yes),
+            onConfirm = {
+                isAsking = false
+                scope.launch(NonCancellable) { manager.deleteAll() }
+            },
+            onDismiss = { isAsking = false },
+        )
+    }
+}
+
+/** When a new chapter is announced. */
+class ChapterNoticesScreen : Screen() {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        SettingsPage(R.string.moku_chapter_notices, navigator::pop) { ChapterNoticesChoice() }
+    }
+}
+
+/** What is downloaded by itself, and what may use mobile data. */
 @Composable
 fun DataChoices() {
     val preferences = remember { Injekt.get<MokuPreferences>() }
@@ -98,13 +151,22 @@ fun DataChoices() {
         MokuChip(stringResource(R.string.moku_wifi_and_mobile), isMobile, { onChange(true) })
     }
 
-    ChapterNoticesChoice()
     DataGroup(R.string.moku_downloads, R.string.moku_downloads_summary) {
         network(!isWifiOnly) {
             downloads.downloadOnlyOverWifi.set(!it)
             resume()
         }
     }
+    Spacer(Modifier.height(8.dp))
+    SwitchRow(R.string.moku_auto_download, R.string.moku_auto_download_summary, downloads.downloadNewChapters)
+    val slots by downloads.removeAfterReadSlots.collectAsState()
+    fun eraseRead(isOn: Boolean) = downloads.removeAfterReadSlots.set(if (isOn) 0 else -1)
+    MokuRow(
+        stringResource(R.string.moku_auto_erase),
+        summary = stringResource(R.string.moku_auto_erase_summary),
+        onClick = { eraseRead(slots < 0) },
+        trailing = { MokuSwitch(slots >= 0, ::eraseRead) },
+    )
     DataGroup(R.string.moku_preload, R.string.moku_preload_summary) {
         listOf(0, 1, 3, 5).forEach {
             MokuChip(
@@ -144,7 +206,7 @@ private fun ChapterNoticesChoice() {
         isSavingBattery = context.getSystemService<PowerManager>()?.isIgnoringBatteryOptimizations(context.packageName) == false
         onPauseOrDispose {}
     }
-    DataGroup(R.string.moku_chapter_notices, R.string.moku_chapter_notices_summary) {
+    DataGroup(null, R.string.moku_chapter_notices_summary) {
         ChapterNotices.entries.forEach {
             val label = when (it) {
                 ChapterNotices.OFF -> R.string.moku_off

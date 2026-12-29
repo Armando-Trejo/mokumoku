@@ -24,6 +24,8 @@ class Traces(
     private val social: SocialRepository,
     private val log: ReadingLog,
     private val same: SameWorks,
+    private val rereads: Rereads,
+    private val firstReads: FirstReads,
 ) {
     /** A work that was read: the last chapter, and its copies in every source. */
     data class Work(val last: HistoryWithRelations, val ids: List<Long>)
@@ -47,6 +49,8 @@ class Traces(
         val copies = same.of(mangaId)
         val finished = log.chapters().count { it.mangaId in copies }
         removeHistory.awaitManga(copies.toList())
+        rereads.forget(copies)
+        firstReads.forget(copies)
         if (finished > 0) social.forgetChapters(finished)
         val erased = copies.mapNotNull { getManga.await(it) }
         social.unshare { work -> erased.any { work.isCopyOf(it) } }
@@ -54,6 +58,8 @@ class Traces(
 
     suspend fun forgetAll() {
         if (!removeHistory.awaitAll()) return
+        rereads.forgetAll()
+        firstReads.forgetAll()
         social.forgetChapters(null)
         social.unshare { true }
     }

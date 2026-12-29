@@ -229,8 +229,8 @@ class FamousWorks(
                 "$name:Page(perPage:$size){media(type:MANGA,isAdult:false,format_not:NOVEL,${filter(kind)}$filters)" +
                     "{id title{romaji english}}}"
             val isOther = kind != null && kind != WorkFormat.MANGA
-            // Strips are a younger thing, and so are their classics.
-            val classicBefore = if (isOther) 2017 else 2006
+            // The best score among few votes says little. Strips have fewer readers there.
+            val enoughReaders = if (isOther) 5_000 else 20_000
             val strips = if (kind != null) {
                 ""
             } else {
@@ -242,7 +242,7 @@ class FamousWorks(
                 list("airing", "status:RELEASING,sort:POPULARITY_DESC") +
                 strips +
                 list("fresh", "startDate_greater:${year - 1}0101,sort:POPULARITY_DESC") +
-                list("classic", "startDate_lesser:${classicBefore}0101,sort:POPULARITY_DESC") + "}"
+                list("classic", "status:FINISHED,popularity_greater:$enoughReaders,sort:SCORE_DESC") + "}"
         }
     }
 }

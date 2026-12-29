@@ -1,5 +1,6 @@
 package app.mokumoku.ui
 
+import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
@@ -107,6 +108,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import uy.kohesive.injekt.Injekt
@@ -188,11 +190,23 @@ data object InicioTab : Tab {
                     // One reminder at a time. Missing a new chapter matters more than having fewer sources.
                     if (state.areNoticesBlocked && (state.reading.isNotEmpty() || state.saved.isNotEmpty())) {
                         item("notices", "reminder") {
-                            Reminder(R.string.moku_notices_off_title, R.string.moku_notices_off_text, allowNotices, model::hideNoticeReminder)
+                            Reminder(
+                                R.string.moku_notices_off_title,
+                                R.string.moku_notices_off_text,
+                                R.string.moku_notices_off_action,
+                                allowNotices,
+                                model::hideNoticeReminder,
+                            )
                         }
                     } else if (state.isSetupPending && !state.isOffline && !state.isEmpty) {
                         item("setup", "reminder") {
-                            Reminder(R.string.moku_welcome_sources, R.string.moku_setup_reminder, { navigator.push(SourcesScreen()) }, model::remindSetupLater)
+                            Reminder(
+                                R.string.moku_welcome_sources,
+                                R.string.moku_setup_reminder,
+                                R.string.moku_setup_reminder_action,
+                                { navigator.push(SourcesScreen()) },
+                                model::remindSetupLater,
+                            )
                         }
                     }
                     if (state.isOffline && !state.isEmpty) {
@@ -209,11 +223,15 @@ data object InicioTab : Tab {
                     }
                     if (state.readingShown.isNotEmpty()) {
                         item("reading", "reading") {
-                            ReadingRail(state.readingShown, { model.openedNews(it) }, { navigator.push(HistoryScreen()) }, { showOptions(it.id, it.title) })
+                            ReadingRail(state.readingShown, { navigator.push(HistoryScreen()) }, { showOptions(it.id, it.title) })
                         }
+                    } else if (state.isReadingLoading) {
+                        item("reading", "reading") { ReadingRailLoading { navigator.push(HistoryScreen()) } }
                     }
                     if (state.arrivedShown.isNotEmpty()) {
-                        item("arrived", RAIL) { Rail(stringResource(R.string.moku_arrived), "着", state.arrivedShown, false) }
+                        item("arrived", RAIL) {
+                            Rail(stringResource(R.string.moku_arrived), "着", state.arrivedShown, false, { state.arrivedChapters[it.id]?.whenArrived() })
+                        }
                     }
                     if (!state.isEmpty || state.isLoading) {
                         fun shelf(shelf: FamousWorks.Shelf) = state.famous[shelf].orEmpty()
@@ -264,7 +282,7 @@ data object InicioTab : Tab {
 
     /** Something left to turn on, one at a time. It can be put away, and it goes alone once it is done. */
     @Composable
-    private fun Reminder(title: Int, text: Int, onOpen: () -> Unit, onHide: () -> Unit) {
+    private fun Reminder(title: Int, text: Int, action: Int, onOpen: () -> Unit, onHide: () -> Unit) {
         MokuCard(
             Modifier.fillMaxWidth().padding(horizontal = MokuGutter).padding(top = 20.dp, bottom = 4.dp),
             onOpen,
@@ -278,6 +296,8 @@ data object InicioTab : Tab {
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
+                    // The whole card opens it. This says what the touch does.
+                    Text(stringResource(action), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
                 }
                 MokuIconButton(MokuIcons.Close, stringResource(R.string.moku_close), onHide)
             }
@@ -441,9 +461,21 @@ data object InicioTab : Tab {
         }
     }
 
+    /** The same room as [ReadingRail], so that nothing moves when it arrives. */
+    @Composable
+    private fun ReadingRailLoading(onAll: () -> Unit) {
+        Column(Modifier.padding(top = 26.dp)) {
+            SectionTitle(stringResource(R.string.moku_reading_now), seal = "読", action = stringResource(R.string.moku_see_all), onAction = onAll)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.padding(start = MokuGutter).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                repeat(2) { Box(Modifier.size(272.dp, 128.dp).skeleton()) }
+            }
+        }
+    }
+
     /** What is being read, with the chapter that comes next. */
     @Composable
-    private fun ReadingRail(works: List<ReadingItem>, onOpened: (Long) -> Unit, onAll: () -> Unit, onMore: (Manga) -> Unit) {
+    private fun ReadingRail(works: List<ReadingItem>, onAll: () -> Unit, onMore: (Manga) -> Unit) {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
         Column(Modifier.padding(top = 26.dp)) {
@@ -455,7 +487,6 @@ data object InicioTab : Tab {
                     MokuCard(
                         Modifier.width(272.dp),
                         {
-                            onOpened(manga.id)
                             if (item.chapterId != null) {
                                 context.read(manga.id, item.chapterId)
                             } else {
@@ -506,7 +537,14 @@ data object InicioTab : Tab {
     }
 
     @Composable
-    private fun Rail(title: String, seal: String, works: List<Manga>, loading: Boolean, onAll: (() -> Unit)? = null) {
+    private fun Rail(
+        title: String,
+        seal: String,
+        works: List<Manga>,
+        loading: Boolean,
+        caption: @Composable (Manga) -> String? = { null },
+        onAll: (() -> Unit)? = null,
+    ) {
         if (works.isEmpty() && !loading) return
         val navigator = LocalNavigator.currentOrThrow
         Column(Modifier.padding(top = 26.dp)) {
@@ -517,7 +555,7 @@ data object InicioTab : Tab {
                     repeat(4) { Box(Modifier.size(122.dp, 183.dp).skeleton()) }
                 }
             } else {
-                WorkRail(works) { navigator.push(MangaScreen(it.id, fromSource = true)) }
+                WorkRail(works, caption = caption) { navigator.push(MangaScreen(it.id, fromSource = true)) }
             }
         }
     }
@@ -584,7 +622,7 @@ data object InicioTab : Tab {
 
 /** Covers that slide sideways. */
 @Composable
-fun WorkRail(works: List<Manga>, width: Dp = 122.dp, onOpen: (Manga) -> Unit) {
+fun WorkRail(works: List<Manga>, width: Dp = 122.dp, caption: @Composable (Manga) -> String? = { null }, onOpen: (Manga) -> Unit) {
     val showOptions = rememberWorkMenu { id -> works.firstOrNull { it.id == id }?.let(onOpen) }
     LazyRow(contentPadding = PaddingValues(horizontal = MokuGutter), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(works, key = { _, item -> item.id }) { index, manga ->
@@ -597,9 +635,18 @@ fun WorkRail(works: List<Manga>, width: Dp = 122.dp, onOpen: (Manga) -> Unit) {
                 ) { onOpen(manga) }
                 Spacer(Modifier.height(9.dp))
                 Text(manga.title, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                caption(manga)?.let { Tag(it, Modifier.padding(top = 3.dp), maxLines = 2) }
             }
         }
     }
+}
+
+/** «Cap. 143 · hoy» */
+@Composable
+private fun Chapter.whenArrived(): String {
+    val name = stringResource(R.string.moku_chapter_short, chapterLabel(chapterNumber))
+    if (arrivedAt <= 0) return name
+    return name + " · " + DateUtils.getRelativeTimeSpanString(arrivedAt, System.currentTimeMillis(), DateUtils.DAY_IN_MILLIS)
 }
 
 /** Shelves to look through without a title in mind. */

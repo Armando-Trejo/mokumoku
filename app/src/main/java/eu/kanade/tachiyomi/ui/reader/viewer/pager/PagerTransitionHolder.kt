@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderButton
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderTransitionView
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -129,9 +130,12 @@ class PagerTransitionHolder(
      * Sets the error state on the pages container.
      */
     private fun setError(error: Throwable) {
+        val isOnline = context.isOnline() // MOKU
         val textView = AppCompatTextView(context).apply {
             wrapContent()
-            text = context.getString(eu.kanade.tachiyomi.R.string.moku_failed_title)
+            text = context.getString(
+                if (isOnline) eu.kanade.tachiyomi.R.string.moku_failed_title else eu.kanade.tachiyomi.R.string.moku_offline_chapter,
+            )
         }
 
         val retryBtn = ReaderButton(context).apply {
@@ -148,7 +152,7 @@ class PagerTransitionHolder(
 
         pagesContainer.addView(textView)
         // MOKU -->
-        transition.to?.let { chapter ->
+        transition.to?.takeIf { isOnline }?.let { chapter ->
             pagesContainer.addView(
                 ReaderButton(context).apply {
                     viewer = this@PagerTransitionHolder.viewer

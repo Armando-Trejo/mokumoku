@@ -707,7 +707,7 @@
     <string name="track_activity_name">Iniciar sesión en el servicio</string>
     <string name="create_backup_file_error">No se ha podido crear un archivo de copia de seguridad</string>
     <string name="exception_unknown_host">«%s» no parece estar disponible</string>
-    <string name="exception_http">HTTP %d, prueba abriendo la página web en WebView</string>
+    <string name="exception_http">La fuente no respondió (error %d)</string>
     <string name="exception_offline">Sin conexión a Internet</string>
     <string name="unlock_app_title">Desbloquear %s</string>
     <string name="action_move_to_bottom_all_for_series">Mover al último puesto</string>

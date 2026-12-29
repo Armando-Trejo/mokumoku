@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,12 +41,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.mokumoku.data.SocialRepository
+import app.mokumoku.data.SourceSetup
 import app.mokumoku.theme.MokuGutter
 import app.mokumoku.theme.MokuMark
 import app.mokumoku.theme.MokuPill
@@ -96,6 +100,8 @@ fun WelcomeContent(isFirstTime: Boolean, onDone: () -> Unit) {
         }
     }
 
+    val isCatalogShort by remember { Injekt.get<SourceSetup>().isPending }.collectAsState(false)
+
     // Back from signing in there is nothing left to ask.
     LaunchedEffect(user, pager.currentPage) {
         if (user != null && page == WelcomePage.ACCOUNT) onDone()
@@ -142,7 +148,8 @@ fun WelcomeContent(isFirstTime: Boolean, onDone: () -> Unit) {
                         },
                     ),
                     { if (isLast) onDone() else go(1) },
-                    filled = page != WelcomePage.ACCOUNT,
+                    // Where the page has a button of its own, that one is the main one.
+                    filled = page != WelcomePage.ACCOUNT && !(page == WelcomePage.SOURCES && isCatalogShort),
                 )
             }
         }
@@ -175,6 +182,7 @@ private fun Hello() = Column(Modifier.fillMaxSize()) {
     val drawn = remember { Animatable(0f) }
     LaunchedEffect(Unit) { drawn.animateTo(1f, tween(1100, 150, LinearOutSlowInEasing)) }
     Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 180.dp).halftone(ToneFrom.TopEnd, alpha = 2f, cell = 12.dp)) {
+        ClockShade()
         MokuMark(
             84.dp,
             Modifier.align(Alignment.BottomStart).padding(start = MokuGutter, bottom = 18.dp).clearAndSetSemantics {},
@@ -188,6 +196,14 @@ private fun Hello() = Column(Modifier.fillMaxSize()) {
     }
 }
 
+/** The dots fade under the clock and the battery, so that both can be read. */
+@Composable
+private fun ClockShade() = Box(
+    Modifier.fillMaxWidth().height(80.dp).background(
+        Brush.verticalGradient(.45f to colors.background, 1f to colors.background.copy(alpha = 0f)),
+    ),
+)
+
 @Composable
 private fun Choice(seal: String, title: Int, text: Int, content: @Composable ColumnScope.() -> Unit) = Page {
     Seal(seal, Modifier.padding(start = MokuGutter, bottom = 16.dp), 44.dp, filled = true)
@@ -200,6 +216,7 @@ private fun Account() {
     val navigator = LocalNavigator.currentOrThrow
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().weight(1f).heightIn(min = 120.dp).halftone(ToneFrom.TopEnd, alpha = 1.6f, cell = 10.dp)) {
+            ClockShade()
             Seal("友", Modifier.align(Alignment.BottomStart).padding(start = MokuGutter), 72.dp, filled = true)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 12.dp)) {

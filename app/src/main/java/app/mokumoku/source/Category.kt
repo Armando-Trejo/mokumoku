@@ -20,12 +20,14 @@ data class Category(
     val format: WorkFormat? = null,
     /** Names of [GenreTags]. */
     val genres: List<String> = emptyList(),
+    /** Only what has its end. */
+    val isFinished: Boolean = false,
 ) : Serializable {
     val origins get() = format?.origins.orEmpty()
     val tags get() = genres.mapNotNull(GenreTags::id) + listOfNotNull(format?.tag)
     /** Whether the sources of the reader can be asked for it. */
-    val isStrip get() = format in STRIPS && demographic == null && genres.isEmpty()
-    val isEmpty get() = demographic == null && format == null && genres.isEmpty()
+    val isStrip get() = format in STRIPS && demographic == null && genres.isEmpty() && !isFinished
+    val isEmpty get() = demographic == null && format == null && genres.isEmpty() && !isFinished
 
     private companion object {
         val STRIPS = setOf(WorkFormat.WEBTOON, WorkFormat.MANHWA, WorkFormat.MANHUA)

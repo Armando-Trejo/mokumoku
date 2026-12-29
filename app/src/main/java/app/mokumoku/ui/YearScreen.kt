@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -263,7 +265,12 @@ private fun YearPage(year: YearInManga) {
             stats.forEach { (value, label) ->
                 Column(Modifier.weight(1f)) {
                     Line(value.toString(), if (value > 9999) 22 else 29, FontWeight.ExtraBold)
-                    Line(stringResource(label), 12, color = soft)
+                    BasicText(
+                        stringResource(label),
+                        style = TextStyle(soft, 12.sp, FontWeight.Medium, fontFamily = Urbanist),
+                        maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp),
+                    )
                 }
             }
         }

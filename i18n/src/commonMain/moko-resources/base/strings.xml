@@ -1002,7 +1002,7 @@
 
     <!-- Common exceptions -->
     <!-- Do not translate "WebView" -->
-    <string name="exception_http">HTTP %d, check website in WebView</string>
+    <string name="exception_http">The source did not respond (error %d)</string>
     <string name="exception_offline">No Internet connection</string>
     <string name="exception_unknown_host">Couldn\'t reach %s</string>
 

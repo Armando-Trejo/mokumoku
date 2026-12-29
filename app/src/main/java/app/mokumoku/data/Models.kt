@@ -2,6 +2,7 @@ package app.mokumoku.data
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import tachiyomi.domain.chapter.model.Chapter
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.UUID
@@ -218,3 +219,9 @@ fun newId(): String = UUID.randomUUID().toString().replace("-", "").take(20)
 /** 12.0 -> "12", 12.5 -> "12.5". Numbers come from sources as floats, so 10.1 arrives as 10.1000003. */
 fun chapterLabel(number: Double): String =
     if (number < 0) "—" else BigDecimal(number).setScale(3, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+/** What is still to be read. The same chapter may be there in several versions, and reading one of them is enough. */
+fun List<Chapter>.toRead(): List<Chapter> {
+    val read = filter { it.read && it.isRecognizedNumber }.map { it.chapterNumber }.toSet()
+    return filter { !it.read && it.chapterNumber !in read }
+}

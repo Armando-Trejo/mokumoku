@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import android.content.pm.ServiceInfo
-import android.graphics.BitmapFactory
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
@@ -49,10 +48,8 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notification = applicationContext.notificationBuilder(Notifications.CHANNEL_DOWNLOADER_PROGRESS) {
             setContentTitle(applicationContext.getString(R.string.download_notifier_downloader_title))
-            setSmallIcon(android.R.drawable.stat_sys_download)
             // KMK -->
             setColor(ContextCompat.getColor(applicationContext, eu.kanade.tachiyomi.R.color.ic_launcher))
-            setLargeIcon(BitmapFactory.decodeResource(context.resources, eu.kanade.tachiyomi.R.drawable.komikku))
             // KMK <--
         }.build()
         return ForegroundInfo(
@@ -68,6 +65,7 @@ class DownloadJob(private val context: Context, workerParams: WorkerParameters) 
 
     // MOKU --> Waits asleep for the allowed network instead of failing, and stops by itself when it is lost
     override suspend fun doWork(): Result {
+        downloadManager.awaitQueue()
         // Just connected, the network takes some seconds to be ready
         withTimeoutOrNull(SETTLE) { applicationContext.networkStateFlow().first { isAllowed(it) } }
             ?: isAllowed(applicationContext.activeNetworkState()).let { if (!it) return Result.retry() }

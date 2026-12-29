@@ -18,6 +18,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.File
 import java.io.IOException
 
 /**
@@ -37,6 +38,14 @@ class DownloadProvider(
 
     private val downloadsDir: UniFile?
         get() = storageManager.getDownloadsDirectory()
+
+    // MOKU -->
+    fun downloadedBytes(): Long = downloadsDir?.filePath?.let { DiskUtil.getDirectorySize(File(it)) } ?: 0
+
+    fun deleteAll() {
+        downloadsDir?.listFiles()?.forEach { if (it.isDirectory) it.delete() }
+    }
+    // MOKU <--
 
     /**
      * Returns the download directory for a manga. For internal use only.

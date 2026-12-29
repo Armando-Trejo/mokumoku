@@ -1,6 +1,8 @@
 package app.mokumoku.theme
 
 import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
@@ -43,11 +45,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +73,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -148,6 +153,10 @@ class GuideState internal constructor(start: String? = null, route: List<String>
 
     val isShowing get() = current != null
 
+    /** It ended because the button was touched. */
+    internal var wasUsed = false
+        private set
+
     internal val hasButtons get() = steps.any { isThere(it.key) }
 
     private fun isThere(key: String) = key in places || steps.any { it.key == key && it.reveal != null }
@@ -155,6 +164,7 @@ class GuideState internal constructor(start: String? = null, route: List<String>
     internal fun begin() {
         refresh()
         shown = null
+        wasUsed = false
         route = steps.map { it.key }.filter(::isThere)
         current = route.firstOrNull()
     }
@@ -175,6 +185,11 @@ class GuideState internal constructor(start: String? = null, route: List<String>
     fun close() {
         onSeen()
         current = null
+    }
+
+    internal fun use() {
+        wasUsed = true
+        close()
     }
 
     /** Waits for the button to be in its place. One that does not turn up is passed over. */
@@ -302,17 +317,26 @@ fun GuideLayer(guide: GuideState, isReady: Boolean, modifier: Modifier = Modifie
     LaunchedEffect(guide, guide.current) { guide.goToCurrent() }
     val latestEnd by rememberUpdatedState(onEnd)
     LaunchedEffect(guide) {
-        snapshotFlow { guide.isShowing }.dropWhile { !it }.collectLatest { if (!it) latestEnd() }
+        snapshotFlow { guide.isShowing }.dropWhile { !it }.collectLatest { if (!it && !guide.wasUsed) latestEnd() }
     }
     BackHandler(guide.isShowing, guide::close)
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     AnimatedVisibility(guide.isShowing, modifier.fillMaxSize(), fadeIn(tween(240)), fadeOut(tween(180))) {
-        GuideVeil(guide)
+        GuideVeil(guide) { at ->
+            guide.use()
+            scope.launch {
+                // The page takes touches again once this is gone.
+                repeat(2) { withFrameNanos {} }
+                view.press(at)
+            }
+        }
     }
 }
 
-/** Dims the page around the button. A touch anywhere goes on. */
+/** Dims the page around the button. A touch anywhere goes on; on the button, it also does what it does. */
 @Composable
-private fun GuideVeil(guide: GuideState) {
+private fun GuideVeil(guide: GuideState, onUse: (Offset) -> Unit) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     val hole = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
     val opening = remember { Animatable(0f) }
@@ -329,11 +353,17 @@ private fun GuideVeil(guide: GuideState) {
         }
     }
     val shade = if (moku.isDark) .74f else .56f
+    val press = Modifier.pointerInput(guide) {
+        detectTapGestures { at ->
+            val spot = hole.value.translate(-origin).inflate(6.dp.toPx())
+            if (opening.value < 1f || !spot.contains(at)) guide.next() else onUse(at + origin)
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
             .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(guide) { detectTapGestures { guide.next() } }
+            .then(if (guide.isShowing) press else Modifier)
             .drawBehind {
                 if (opening.value == 0f) return@drawBehind drawRect(Color.Black, alpha = shade)
                 val spot = hole.value.translate(-origin).inflate(6.dp.toPx())
@@ -367,6 +397,16 @@ private fun GuideVeil(guide: GuideState) {
                 }
             }
         }
+    }
+}
+
+/** The touch that was meant for what is under the guide. */
+private fun View.press(at: Offset) {
+    val start = SystemClock.uptimeMillis()
+    listOf(MotionEvent.ACTION_DOWN to start, MotionEvent.ACTION_UP to start + 60).forEach { (action, time) ->
+        val event = MotionEvent.obtain(start, time, action, at.x, at.y, 0)
+        dispatchTouchEvent(event)
+        event.recycle()
     }
 }
 

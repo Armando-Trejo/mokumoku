@@ -35,6 +35,11 @@ class NewChapters(
         if (id.toString() in works.get()) works.getAndSet { it - id.toString() }
     }
 
+    /** What is new stays marked until it is read. Someone far behind only needs to see it once. */
+    fun seen(id: Long, chapters: List<Chapter>, finished: Long? = null) {
+        if (ahead(chapters, finished) !in 1..ALMOST_UP_TO_DATE) forget(id)
+    }
+
     /** Works whose new chapters are not wanted. */
     private val muted: Preference<Set<String>> = preferenceStore.getStringSet("moku_muted_works", emptySet())
     val mutedFlow: Flow<Set<Long>> = muted.changes().map { all -> all.mapNotNull { it.toLongOrNull() }.toSet() }
@@ -50,7 +55,7 @@ class NewChapters(
     suspend fun followed(saved: Set<String>): List<Pair<Manga, Long>> {
         val titles = saved.mapTo(HashSet()) { it.lowercase() }
         val chapters = log.chapters()
-        val lastRead = chapters.groupingBy { it.mangaId }.fold(0L) { last, chapter -> maxOf(last, chapter.millis) }
+        val lastRead = chapters.groupingBy { it.mangaId }.fold(0L) { last, chapter -> maxOf(last, chapter.readAt) }
         return beingRead(chapters, LocalDate.now().toEpochDay())
             .mapNotNull { getManga.await(it) }
             .filter { !it.favorite && !isMuted(it.id) && titles.add(it.title.lowercase()) }
@@ -95,6 +100,7 @@ class NewChapters(
         private const val PROGRAM = 1
         private const val MAX_FOLLOWED = 30
         private const val A_FEW = 3
+        private const val ALMOST_UP_TO_DATE = 5
         private const val RECENT_DAYS = 90
         private const val TRIED_DAYS = 30
         private const val MOBILE_FIRST = 15
@@ -116,6 +122,13 @@ class NewChapters(
             if (rest.size <= MOBILE_TURN) return works
             val start = (turn * MOBILE_TURN % rest.size).toInt()
             return works.take(MOBILE_FIRST) + (rest + rest).subList(start, start + MOBILE_TURN)
+        }
+
+        /** How much there is to read after the last chapter read. The old ones that were skipped do not count. */
+        fun ahead(chapters: List<Chapter>, finished: Long? = null): Int {
+            val (read, unread) = chapters.partition { it.read || it.id == finished }
+            val last = read.maxOfOrNull { it.chapterNumber } ?: return unread.size
+            return unread.map { it.chapterNumber }.filter { it > last }.distinct().size
         }
 
         /**

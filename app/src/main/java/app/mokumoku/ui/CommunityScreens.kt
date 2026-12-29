@@ -253,7 +253,6 @@ class CommunityScreen : Screen() {
                 work,
                 { sharing = null },
                 startsAsReread = store.diary.value.any { it.work.canonicalId == work.canonicalId },
-                isPost = true,
             )
         }
     }

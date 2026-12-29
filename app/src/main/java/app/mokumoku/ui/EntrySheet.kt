@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,7 +92,7 @@ private const val REVIEW_LENGTH = 1000
 
 /**
  * Stars, reread, spoiler, a panel and a couple of lines. The same sheet everywhere a work is logged.
- * With [isPost] it was opened to be seen by others, and it says so.
+ * The button says whether others are going to see it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -98,8 +101,9 @@ fun EntrySheet(
     onDismiss: () -> Unit,
     entry: DiaryEntry? = null,
     heading: String? = null,
+    /** What the note says before anything is written. */
+    note: String = "",
     startsAsReread: Boolean = false,
-    isPost: Boolean = false,
 ) {
     val social = remember { Injekt.get<SocialRepository>() }
     val store = remember { Injekt.get<MokuStore>() }
@@ -110,13 +114,42 @@ fun EntrySheet(
     var reread by rememberSaveable { mutableStateOf(entry?.reread ?: startsAsReread) }
     var spoiler by rememberSaveable { mutableStateOf(entry?.spoiler ?: false) }
     var hidden by rememberSaveable { mutableStateOf(entry?.hidden ?: false) }
-    var review by rememberSaveable { mutableStateOf(entry?.review.orEmpty()) }
+    var review by rememberSaveable { mutableStateOf(entry?.review ?: note) }
     var day by rememberSaveable { mutableLongStateOf(entry?.day ?: today) }
     var panelId by rememberSaveable { mutableStateOf(entry?.panelId) }
     var askDelete by remember { mutableStateOf(false) }
     val workPanels = panels.filter { it.work.canonicalId == work.canonicalId }
 
-    MokuSheet(onDismiss) {
+    val isShared = remember { social.canPost && social.user.value != null }
+    val isSeen = isShared && !hidden && (entry == null || entry.hidden)
+    val saved = stringResource(if (isSeen) R.string.moku_published else R.string.moku_entry_saved)
+    MokuSheet(
+        onDismiss,
+        // In sight also with the keyboard open.
+        footer = {
+            MokuPill(
+                stringResource(if (isSeen) R.string.moku_publish else R.string.moku_save),
+                {
+                    val panel = workPanels.firstOrNull { it.id == panelId }
+                    social.saveEntry(
+                        (entry ?: DiaryEntry(work = work, day = day)).copy(
+                            day = day,
+                            rating = rating,
+                            reread = reread,
+                            spoiler = spoiler,
+                            hidden = hidden,
+                            review = review.trim(),
+                            panelId = panel?.id,
+                            panelUrl = panel?.url,
+                        ),
+                    )
+                    context.toast(saved)
+                    onDismiss()
+                },
+                Modifier.fillMaxWidth(),
+            )
+        },
+    ) {
         Row(
             Modifier.padding(horizontal = MokuGutter, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -203,29 +236,6 @@ fun EntrySheet(
                 enabled = day < today,
             )
         }
-        val isSeen = isPost && !hidden
-        val saved = stringResource(if (isSeen) R.string.moku_published else R.string.moku_entry_saved)
-        MokuPill(
-            stringResource(if (isSeen) R.string.moku_publish else R.string.moku_save),
-            {
-                val panel = workPanels.firstOrNull { it.id == panelId }
-                social.saveEntry(
-                    (entry ?: DiaryEntry(work = work, day = day)).copy(
-                        day = day,
-                        rating = rating,
-                        reread = reread,
-                        spoiler = spoiler,
-                        hidden = hidden,
-                        review = review.trim(),
-                        panelId = panel?.id,
-                        panelUrl = panel?.url,
-                    ),
-                )
-                context.toast(saved)
-                onDismiss()
-            },
-            Modifier.fillMaxWidth().padding(horizontal = MokuGutter),
-        )
         if (entry != null) {
             TextAction(stringResource(R.string.moku_delete_entry), { askDelete = true }, Modifier.align(Alignment.CenterHorizontally))
         }
@@ -294,7 +304,7 @@ fun WorkPickerSheet(title: String, onPick: (WorkRef) -> Unit, onDismiss: () -> U
 
     val wanted = CanonicalResolver.normalize(query)
     val shown = (library.filter { CanonicalResolver.normalize(it.title).contains(wanted) } + found).distinctBy { it.canonicalId }
-    MokuSheet(onDismiss, title, scrollable = false) {
+    MokuSheet(onDismiss, title, scrollable = false, isToEdge = true) {
         MokuTextField(
             query,
             { query = it },
@@ -302,7 +312,10 @@ fun WorkPickerSheet(title: String, onPick: (WorkRef) -> Unit, onDismiss: () -> U
             Modifier.padding(horizontal = MokuGutter),
             icon = MokuIcons.Search,
         )
-        LazyColumn(Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 460.dp).padding(top = 10.dp)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 500.dp).padding(top = 10.dp),
+            contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        ) {
             items(shown, key = { it.canonicalId }) { work ->
                 Row(
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(work) }
@@ -320,7 +333,11 @@ fun WorkPickerSheet(title: String, onPick: (WorkRef) -> Unit, onDismiss: () -> U
                         Spinner()
                     } else if (shown.isEmpty()) {
                         Text(
-                            stringResource(if (query.isBlank()) R.string.moku_picker_hint else R.string.moku_no_results_title),
+                            if (query.isBlank()) {
+                                stringResource(R.string.moku_picker_hint)
+                            } else {
+                                stringResource(R.string.moku_no_results_title, query.trim())
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )

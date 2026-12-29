@@ -34,6 +34,7 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.toDomainChapter
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -224,32 +225,23 @@ private fun ChapterText(
         )
 
         Text(
-            text = buildAnnotatedString {
-                if (downloaded) {
-                    appendInlineContent(DOWNLOADED_ICON_ID)
-                    append(' ')
-                }
-                append(name)
-            },
+            text = name,
             fontSize = 20.sp,
             maxLines = 5,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.titleLarge,
-            inlineContent = persistentMapOf(
-                DOWNLOADED_ICON_ID to InlineTextContent(
-                    Placeholder(
-                        width = 22.sp,
-                        height = 22.sp,
-                        placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = stringResource(MR.strings.label_downloaded),
-                    )
-                },
-            ),
         )
+
+        // MOKU: with words, a check mark there reads as "already read"
+        if (downloaded) {
+            Text(
+                text = androidx.compose.ui.res.stringResource(R.string.moku_transition_downloaded),
+                modifier = Modifier
+                    .secondaryItemAlpha()
+                    .padding(top = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         scanlator?.let {
             Text(

@@ -15,6 +15,13 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.getEnum
 import tachiyomi.domain.manga.model.Manga
 
+/** What goes first in the library. */
+enum class LibraryOrder(@StringRes val label: Int) {
+    RECENT(R.string.moku_order_recent),
+    NEW(R.string.moku_order_new_chapter),
+    TITLE(R.string.moku_order_title),
+}
+
 /** Languages a person can read manga in. [code] is the one MangaDex uses. */
 enum class MangaLanguage(val code: String, val short: String, @StringRes val label: Int) {
     SPANISH_LATAM("es-la", "ES-LA", R.string.moku_lang_es_la),
@@ -49,6 +56,14 @@ class MokuPreferences(
     val accent: Preference<Int> = preferenceStore.getInt("moku_accent", 0)
 
     val halftone: Preference<Halftone> = preferenceStore.getEnum("moku_halftone", Halftone.DOTS)
+
+    /** Something was being read the last time, so Inicio keeps its place while it loads. */
+    val isReading: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("moku_is_reading"), false)
+
+    /** Whoever reads for the first time already knows which way the pages are turned. */
+    val knowsDirection: Preference<Boolean> = preferenceStore.getBoolean(Preference.appStateKey("moku_knows_direction"), false)
+
+    val libraryOrder: Preference<LibraryOrder> = preferenceStore.getEnum("moku_library_order", LibraryOrder.RECENT)
 
     /** 0 to 100. */
     val halftoneStrength: Preference<Int> = preferenceStore.getInt("moku_halftone_strength", 55)
