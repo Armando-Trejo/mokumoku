@@ -520,6 +520,8 @@ data object InicioTab : Tab {
                                 Text(
                                     if (item.chapterId != null) {
                                         stringResource(R.string.moku_continue_chapter, chapterLabel(item.chapterNumber ?: 0.0))
+                                    } else if (item.isElsewhere) {
+                                        stringResource(R.string.moku_find_in_language)
                                     } else {
                                         stringResource(R.string.moku_up_to_date)
                                     },

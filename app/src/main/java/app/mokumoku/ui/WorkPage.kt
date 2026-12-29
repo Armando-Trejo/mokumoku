@@ -77,6 +77,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.mokumoku.core.MokuPreferences
 import app.mokumoku.data.CanonicalResolver
 import app.mokumoku.data.Coverage
 import app.mokumoku.data.Discovery
@@ -91,6 +92,7 @@ import app.mokumoku.data.toRead
 import app.mokumoku.data.toWorkRef
 import app.mokumoku.source.Borrowed
 import app.mokumoku.source.Category
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.GenreTags
 import app.mokumoku.source.MangaDexChapters
 import app.mokumoku.source.MokuMemo
@@ -167,7 +169,8 @@ class WorkActions(
 )
 
 @Composable
-fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState, actions: WorkActions) {
+fun WorkPage(given: MangaScreenModel.State.Success, snackbar: SnackbarHostState, actions: WorkActions) {
+    val state = rememberReadable(given)
     val manga = state.manga
     val navigator = LocalNavigator.currentOrThrow
     val askNotices = rememberNoticePermission()
@@ -270,10 +273,11 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
     }
     val isMissingStart = first != null && first.chapterNumber >= 2
     val coverage = remember(state.chapters) { Coverage.of(state.chapters.map { it.chapter.chapterNumber.toFloat() }) }
-    val better = rememberBetterEdition(state, hasStarted, actions.refresh)
+    // What was read in another language is not listed, but it is carried over to the edition that is found.
+    val hasProgress = hasStarted || given.chapters.any { it.chapter.read || it.chapter.lastPageRead > 0 }
+    val better = rememberBetterEdition(state, hasProgress, actions.refresh)
     // Without chapters, nothing is said until the other sources were asked.
     val isStuck = first == null && !state.isRefreshingData && !better.isBusy && better.hasLooked
-    val english by store.englishWorks.collectAsState()
     // Nothing in the chosen languages, here or elsewhere: the card says it, and the empty list adds nothing.
     val saysNoLanguage = isStuck && !state.hasFailed && better.found?.isEnglishOnly != false && !state.source.isLocalOrStub()
     // Nobody wants to begin a story by its end: while its first chapters are being looked for, reading waits for them.
@@ -391,14 +395,7 @@ fun WorkPage(state: MangaScreenModel.State.Success, snackbar: SnackbarHostState,
                 if (isStuck && state.hasFailed) {
                     item("failed") { CouldNotLoad(onChangeSource) }
                 } else if (saysNoLanguage) {
-                    item("nolanguage") {
-                        val readInEnglish = {
-                            store.readInEnglish(manga.id)
-                            actions.refresh()
-                        }
-                        val hasEnglish = english[manga.id.toString()] == false
-                        NothingInLanguages(manga.title, readInEnglish.takeIf { hasEnglish })
-                    }
+                    item("nolanguage") { NothingInLanguages(manga.title) }
                 }
                 item("about") { About(manga) }
                 if (mine != null) {
@@ -685,26 +682,38 @@ private fun CouldNotLoad(onChangeSource: (() -> Unit)?) {
 
 /** The chapters depend on the languages, so the way to change them is where they are missed. */
 @Composable
-private fun NothingInLanguages(title: String, onEnglish: (() -> Unit)?) {
+private fun NothingInLanguages(title: String) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     MokuCard(Modifier.fillMaxWidth().padding(horizontal = MokuGutter, vertical = 10.dp)) {
-        Text(stringResource(if (onEnglish != null) R.string.moku_english_here_title else R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.moku_nothing_yours_title), style = MaterialTheme.typography.titleMedium)
         Text(
-            stringResource(if (onEnglish != null) R.string.moku_english_here_text else R.string.moku_nothing_yours_text),
+            stringResource(R.string.moku_nothing_yours_text),
             Modifier.padding(top = 4.dp, bottom = 12.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ExpandPill(title)
-            if (onEnglish != null) {
-                MokuPill(stringResource(R.string.moku_read_in_english), onEnglish, icon = MokuIcons.Globe, filled = false)
-            } else {
-                MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
-            }
+            MokuPill(stringResource(R.string.moku_change_languages), { isOpen = true }, icon = MokuIcons.Globe, filled = false)
         }
     }
     if (isOpen) LanguageSheet { isOpen = false }
+}
+
+/**
+ * The page as the reader may see it: only the chapters in their languages. What they read in another one
+ * stays stored, and comes back if they choose that language.
+ */
+@Composable
+private fun rememberReadable(given: MangaScreenModel.State.Success): MangaScreenModel.State.Success {
+    val finder = remember { Injekt.get<EditionFinder>() }
+    val preferences = remember { Injekt.get<MokuPreferences>() }
+    val languages by preferences.languagesFlow.collectAsStateFlow(preferences.languages)
+    return remember(given, languages) {
+        val isReadable = finder.readable(given.manga)
+        val chapters = given.chapters.filter { isReadable(it.chapter.url, it.chapter.scanlator) }
+        if (chapters.size == given.chapters.size) given else given.copy(chapters = chapters)
+    }
 }
 
 /** Said before reading: what is missing here, that it was already looked for, and where it may be. */

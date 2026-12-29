@@ -141,7 +141,9 @@ import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.core.common.util.system.UrlUtils
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.chapter.interactor.GetChapter
 import tachiyomi.domain.history.interactor.GetTotalReadDuration
+import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
@@ -327,6 +329,24 @@ class ReaderActivity : BaseActivity() {
     var isScrollingThroughPages = false
         private set
 
+    // MOKU -->
+    private suspend fun isReadable(mangaId: Long, chapterId: Long): Boolean {
+        val work = Injekt.get<GetManga>().await(mangaId) ?: return true
+        val chapter = Injekt.get<GetChapter>().await(chapterId) ?: return true
+        return Injekt.get<EditionFinder>().readable(work)(chapter.url, chapter.scanlator)
+    }
+
+    private fun openPageOf(mangaId: Long) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .setAction(Constants.SHORTCUT_MANGA)
+                .putExtra(Constants.MANGA_EXTRA, mangaId)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        finish()
+    }
+    // MOKU <--
+
     /**
      * Called when the activity is created. Initializes the presenter and configuration.
      */
@@ -368,6 +388,13 @@ class ReaderActivity : BaseActivity() {
             NotificationReceiver.dismissNotification(this, manga.hashCode(), Notifications.ID_NEW_CHAPTERS)
 
             lifecycleScope.launchNonCancellable {
+                // MOKU -->
+                // From any shortcut, what is not in the reader's languages opens its page, which looks for it.
+                if (!isReadable(manga, chapter)) {
+                    withUIContext { openPageOf(manga) }
+                    return@launchNonCancellable
+                }
+                // MOKU <--
                 val initResult = viewModel.init(manga, chapter/* SY --> */, page/* SY <-- */)
                 if (!initResult.getOrDefault(false)) {
                     val exception = initResult.exceptionOrNull() ?: IllegalStateException("Unknown err")

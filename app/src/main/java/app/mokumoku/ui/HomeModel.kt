@@ -62,6 +62,8 @@ data class ReadingItem(
     val finished: Int,
     val total: Int,
     val hasNews: Boolean,
+    /** Whether none of its chapters is in a language of the reader. */
+    val isElsewhere: Boolean = false,
 ) {
     val progress get() = if (total == 0) 0f else finished.toFloat() / total
 }
@@ -170,21 +172,32 @@ class HomeModel : StateScreenModel<HomeModel.State>(
                 .map { read -> same.together(read) { it.first }.take(MAX_READING) }
                 .combine(newChapters.worksFlow.distinctUntilChanged()) { recent, news -> recent to news }
                 .combine(rereads.places) { (recent, news), places -> Triple(recent, news, places) }
+                // What can be offered depends on the languages of the reader and on the sources being loaded.
+                .combine(combine(preferences.languagesFlow, sourceManager.isInitialized) { a, b -> a to b }) { read, _ ->
+                    read
+                }
                 .collectLatest { (recent, news, places) ->
                     val items = recent.mapNotNull { copies ->
                         val (mangaId, chapterId) = copies.first()
                         val chapters = copies.flatMap { getChapters.await(it.first) }
                         // The same chapter may be there in several versions.
                         val numbers = chapters.groupBy(::number)
+                        // Only what can be opened is offered. What was read in another language still counts.
+                        val readable = copies.mapNotNull { getManga.await(it.first) }
+                            .associate { it.id to finder.readable(it) }
+                        val canOpen = { chapter: Chapter ->
+                            readable[chapter.mangaId]?.invoke(chapter.url, chapter.scanlator) != false
+                        }
+                        val readUpTo = chapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0
                         val next = getNextChapters.await(mangaId, chapterId, onlyUnread = true)
-                            .firstOrNull { chapter -> numbers[number(chapter)].orEmpty().none { it.read } }
+                            .firstOrNull { canOpen(it) && numbers[number(it)].orEmpty().none { copy -> copy.read } }
                             // The last source may be behind the one that was read before.
-                            ?: chapters.filter { it.mangaId != mangaId && it.chapterNumber > (chapters.filter { it.read }.maxOfOrNull { it.chapterNumber } ?: 0.0) }
+                            ?: chapters.filter { canOpen(it) && it.mangaId != mangaId && it.chapterNumber > readUpTo }
                                 .minByOrNull { it.chapterNumber }
                         val hasNews = next != null && copies.any { it.first in news }
                         // What was open last goes first, even when it was read before. Something new goes before that.
                         val place = copies.firstNotNullOfOrNull { places[it.first]?.takeIf { place -> place.isLast && !hasNews } }
-                        val again = Rereads.chapterOf(place, chapters, next?.chapterNumber)
+                        val again = Rereads.chapterOf(place, chapters.filter(canOpen), next?.chapterNumber)
                         val upNext = again ?: next
                         val manga = getManga.await(upNext?.mangaId ?: mangaId) ?: return@mapNotNull null
                         ReadingItem(
@@ -198,6 +211,7 @@ class HomeModel : StateScreenModel<HomeModel.State>(
                             },
                             numbers.size,
                             hasNews,
+                            isElsewhere = chapters.isNotEmpty() && chapters.none(canOpen),
                         )
                     }
                     mutableState.update { it.copy(reading = items, isReadingLoading = false) }

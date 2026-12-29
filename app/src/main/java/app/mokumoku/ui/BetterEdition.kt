@@ -124,7 +124,9 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
         }
         fun numbers() = latest.chapters.map { it.chapter.chapterNumber.toFloat() }
         suspend fun look(): Edition? = withContext(Dispatchers.IO) {
-            if (!better.hasOthers || !finder.isPoor(manga, numbers())) return@withContext null
+            // A source in another language is always worth leaving, even with only the built-in one to go to.
+            val isWorthIt = better.hasOthers || finder.isInOtherLanguage(manga)
+            if (!isWorthIt || !finder.isPoor(manga, numbers())) return@withContext null
             finder.better(manga, numbers()) {
                 better.progress = it
                 better.isUnheard = it.isUnheard
@@ -160,12 +162,16 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
                 return@LaunchedEffect
             }
             better.isOtherLanguage = finder.isInOtherLanguage(manga)
-            if (isSettled || better.isOtherLanguage || edition.isEnglishOnly) {
+            // With nothing here for them to read, they are taken to their edition, saved or not.
+            val hasNothing = latest.chapters.isEmpty() && (!latest.hasFailed || better.isOtherLanguage)
+            if (!hasNothing && (isSettled || better.isOtherLanguage)) {
                 better.found = edition
                 better.hasLooked = true
             } else {
                 better.isMoving = true
-                val id = withContext(Dispatchers.IO) { finder.move(manga, edition, keepsProgress = false, isOwnIdea = true) }
+                val id = withContext(Dispatchers.IO) {
+                    finder.move(manga, edition, keepsProgress = isSettled, isOwnIdea = true)
+                }
                 if (better.willRead) finder.readOnArrival(id)
                 navigator.replace(MangaScreen(id, fromSource = true))
             }

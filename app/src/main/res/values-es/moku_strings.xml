@@ -769,15 +769,11 @@
     <string name="moku_silent_sources_text">Toca una para buscar directamente en ella.</string>
     <string name="moku_reading_in">Idiomas de lectura: %1$s</string>
     <string name="moku_reading_in_text">Solo ves capítulos en estos idiomas. El primero es tu preferido.</string>
-    <string name="moku_other_languages">En otros idiomas</string>
     <string name="moku_better_only">La puedes leer en %1$s</string>
     <string name="moku_change_languages">Cambiar idiomas</string>
     <string name="moku_better_yours">Disponible en tus idiomas en %1$s</string>
-    <string name="moku_nothing_yours_title">Esta fuente no tiene el título en tus idiomas</string>
-    <string name="moku_nothing_yours_text">Otra fuente puede tenerlo. Accede a todo el catálogo, o agrega otro idioma de lectura.</string>
-    <string name="moku_english_here_title">Aquí solo está en inglés</string>
-    <string name="moku_english_here_text">Otra fuente puede tenerlo en tu idioma. Si quieres, también puedes leerlo en inglés.</string>
-    <string name="moku_read_in_english">Leer en inglés</string>
+    <string name="moku_nothing_yours_title">No está en tus idiomas</string>
+    <string name="moku_nothing_yours_text">Ya buscamos en tus fuentes y no apareció. Accede a todo el catálogo o agrega otro idioma de lectura.</string>
     <string name="moku_history">Historial de lectura</string>
     <string name="moku_history_summary">Lo que has leído y cómo quitarlo</string>
     <string name="moku_history_note">Solo lo ves tú. Toca ⋮ junto a una obra para quitarla de aquí y del inicio.</string>
@@ -817,6 +813,7 @@
     <string name="moku_reading_now">Lo que estás leyendo</string>
     <string name="moku_new_chapter">Capítulo nuevo</string>
     <string name="moku_up_to_date">Vas al día</string>
+    <string name="moku_find_in_language">Buscar en tu idioma</string>
     <string name="moku_announce">Avisarme de capítulos nuevos</string>
     <string name="moku_crop_borders">Quitar márgenes blancos</string>
     <string name="moku_home_community">Lo que comentan otros lectores</string>

@@ -295,12 +295,16 @@ class LibraryUpdateJob(private val context: Context, workerParams: WorkerParamet
     /** Runs [update] and announces the chapters that it brings to [manga], although it is cut after having saved them. */
     private suspend fun announcing(manga: Manga, update: suspend () -> List<Chapter>): List<Chapter> {
         val before = chapterRepository.getChapterByMangaId(manga.id)
+        // MOKU: what is not in a language of the reader is neither announced nor downloaded
+        val isReadable = Injekt.get<EditionFinder>().readable(manga)
         val arrived = try {
-            update()
+            update().filter { isReadable(it.url, it.scanlator) }
         } catch (e: CancellationException) {
             val ids = before.mapTo(HashSet()) { it.id }
             withContext(NonCancellable) {
-                announce(manga, before, chapterRepository.getChapterByMangaId(manga.id).filter { it.id !in ids })
+                val added = chapterRepository.getChapterByMangaId(manga.id)
+                    .filter { it.id !in ids && isReadable(it.url, it.scanlator) }
+                announce(manga, before, added)
             }
             throw e
         }

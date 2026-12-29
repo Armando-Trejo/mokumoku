@@ -28,17 +28,6 @@ object ChapterLanguages {
             ?: MangaLanguage.ENGLISH.code.takeIf { WRITTEN_ENGLISH.containsMatchIn(text) }
     }
 
-    /**
-     * The languages with which a work is listed. English joins the chosen ones when the reader asked for it on that
-     * work, or has read some of it in English: what was taken in English goes on in English.
-     * [taken] has the groups of the chapters that the reader read or started.
-     */
-    fun forWork(languages: List<MangaLanguage>, isAsked: Boolean, taken: List<String?>): List<MangaLanguage> {
-        val english = MangaLanguage.ENGLISH
-        val isTaken = isAsked || taken.any { of(it) == english.code }
-        return if (isTaken && english !in languages) languages + english else languages
-    }
-
     fun isForeign(scanlator: String?, languages: List<MangaLanguage>): Boolean =
         of(scanlator)?.let { tag -> languages.none { it.matches(tag) } } == true
 

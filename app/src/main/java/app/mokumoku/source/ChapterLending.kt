@@ -234,10 +234,12 @@ class ChapterLending(
         if (ChapterMix.isByVolumes(chapters.map { it.name })) return emptyList()
         val source = sourceManager.get(lender.source) ?: return emptyList()
         val language = sourceManager.get(manga.source)?.let { tongue(it, own) } ?: return emptyList()
+        // Never in a language that the reader does not read.
+        if (preferences.languages.none { it.code.substringBefore('-') == language }) return emptyList()
         if (tongue(source, chapters) != language && source.lang != "all") return emptyList()
         if (ChapterMix.restarts(chapters.map { number(lender.title, it) }, chapters.map { it.name })) return emptyList()
         return chapters.mapNotNull { given ->
-            if (written(source, given)?.let { it != language } == true) return@mapNotNull null
+            if (written(source, given)?.let { it.substringBefore('-') != language } == true) return@mapNotNull null
             val number = number(lender.title, given)
             val chapter = SChapter.create().also { it.copyFrom(given) }
             chapter.url = Borrowed.address(lender.source, given.url)
@@ -255,7 +257,7 @@ class ChapterLending(
     private fun tongue(source: Source): String? = source.lang.takeIf { it !in MANY }?.substringBefore('-')
 
     private fun tongue(source: Source, chapters: List<SChapter>): String = tongue(source)
-        ?: chapters.mapNotNull { written(source, it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        ?: chapters.mapNotNull { written(source, it)?.substringBefore('-') }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
         ?: preferences.languages.firstOrNull()?.code.orEmpty().substringBefore('-')
 
     /** The language that a source with many writes next to who translates. */

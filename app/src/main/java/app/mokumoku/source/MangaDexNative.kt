@@ -330,6 +330,30 @@ class MangaDexNative : HttpSource() {
             .distinctBy { it.address }
     }
 
+    /**
+     * What the work is called in the languages of the reader. Their sources list it under that name, and the built-in
+     * index does not say which of its names is in which language.
+     */
+    suspend fun namesIn(mangaDexId: String): List<String> {
+        val codes = preferences.languages.map(MangaLanguage::code)
+            .flatMap { if (it.startsWith("es")) listOf("es-la", "es") else listOf(it) }
+            .distinct()
+        val key = "$mangaDexId ${codes.joinToString()}"
+        localNames[key]?.let { return it }
+        val url = apiUrl("manga") {
+            addQueryParameter("ids[]", mangaDexId)
+            ALL_RATINGS.forEach { addQueryParameter("contentRating[]", it) }
+        }
+        val work = get<MdList<MdManga>>(url).data.firstOrNull() ?: return emptyList()
+        val names = (listOf(work.attributes.title) + work.attributes.altTitles)
+            .flatMap { name -> codes.mapNotNull { name.localized(it) } }
+            .distinct()
+        localNames[key] = names
+        return names
+    }
+
+    private val localNames = ConcurrentHashMap<String, List<String>>()
+
     /** Works that match a title in any language, for finding the shared id of a work. */
     suspend fun findByTitle(title: String): List<Pair<SManga, List<String>>> {
         val url = apiUrl("manga") {

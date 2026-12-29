@@ -1,7 +1,6 @@
 package mihon.domain.source.interactor
 
 import app.mokumoku.core.MokuPreferences
-import app.mokumoku.data.MokuStore
 import app.mokumoku.data.OwnChapters
 import app.mokumoku.source.Borrowed
 import app.mokumoku.source.ChapterLanguages
@@ -43,7 +42,6 @@ class UpdateMangaFromRemote(
     private val downloadManager: DownloadManager,
     // MOKU
     private val mokuPreferences: MokuPreferences,
-    private val mokuStore: MokuStore,
     private val historyRepository: HistoryRepository,
     private val lending: ChapterLending,
 ) {
@@ -200,15 +198,12 @@ class UpdateMangaFromRemote(
                 } else {
                     // SY <--
                     // MOKU --> a source of many languages only brings those that the reader chose
-                    val taken = chapters.filter { it.read || it.bookmark || it.lastPageRead > 0 }.map { it.scanlator }
-                    val languages =
-                        ChapterLanguages.forWork(mokuPreferences.languages, mokuStore.isReadInEnglish(manga.id), taken)
+                    val languages = mokuPreferences.languages
                     val kept = if (source.lang == "all" && fetchChapters) {
                         ChapterLanguages.keep(update.chapters, languages)
                     } else {
                         ChapterLanguages.Kept(update.chapters)
                     }
-                    if (source.lang == "all" && fetchChapters) mokuStore.noteEnglish(manga.id, kept.isOnlyEnglish)
                     val history = if (kept.hasOthers) {
                         historyRepository.getHistoryByMangaId(manga.id).associateBy { it.chapterId }
                     } else {

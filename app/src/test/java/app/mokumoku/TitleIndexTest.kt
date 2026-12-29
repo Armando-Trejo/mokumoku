@@ -91,6 +91,11 @@ class TitleIndexTest {
     }
 
     @Test
+    fun `a name translated in other words is still close to what was written`() {
+        TitleMatch.score("El principio despues del fin", "El comienzo después del fin") shouldBeGreaterThan .55f
+    }
+
+    @Test
     fun `the shelf forgives accents and mistakes but not other works`() {
         TitleMatch.score("pokemon", "Pokémon Adventures") shouldBeGreaterThan TitleMatch.GOOD
         TitleMatch.score("berzerk", "Berserk") shouldBeGreaterThan TitleMatch.GOOD

@@ -24,17 +24,6 @@ class ChapterLanguagesTest {
     }
 
     @Test
-    fun `english joins a work that was asked for or read in english`() {
-        val both = spanish + MangaLanguage.ENGLISH
-
-        ChapterLanguages.forWork(spanish, isAsked = false, taken = emptyList()) shouldBe spanish
-        ChapterLanguages.forWork(spanish, isAsked = false, taken = listOf("ES-LA · A", null)) shouldBe spanish
-        ChapterLanguages.forWork(spanish, isAsked = true, taken = emptyList()) shouldBe both
-        ChapterLanguages.forWork(spanish, isAsked = false, taken = listOf("EN · B")) shouldBe both
-        ChapterLanguages.forWork(both, isAsked = true, taken = emptyList()) shouldBe both
-    }
-
-    @Test
     fun `the english of mangadex, written without brackets, is told apart`() {
         ChapterLanguages.of("EN · GT Scans") shouldBe "en"
         ChapterLanguages.of("EN") shouldBe "en"

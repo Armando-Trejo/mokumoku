@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
 import app.mokumoku.core.StartGuard
 import app.mokumoku.data.CanonicalResolver
@@ -116,6 +115,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import mihon.domain.manga.model.toDomainManga
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
@@ -139,8 +139,6 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val byAuthor: List<FoundWork> = emptyList(),
         /** What sources with few answers gave and is called something else: often the same work by another name. */
         val others: List<FoundWork> = emptyList(),
-        /** What can only be read in languages that the reader did not choose. */
-        val foreign: List<FoundWork> = emptyList(),
         /** Where else what is in the library is, by its id. */
         val alsoIn: Map<Long, List<String>> = emptyMap(),
         /** Sources that did not answer here and can be searched on their own. */
@@ -156,7 +154,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         val failed: Boolean = false,
     ) {
         val isEmpty get() = mine.isEmpty() && works.isEmpty() && byAuthor.isEmpty() && others.isEmpty() &&
-            foreign.isEmpty() && instead.isEmpty()
+            instead.isEmpty()
     }
 
     data class Place(val id: Long, val name: String, val language: Int = 0)
@@ -217,6 +215,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         private val changes = Channel<Unit>(Channel.CONFLATED)
         private lateinit var names: TitleIndex.Names
         private lateinit var hits: Map<String, TitleHit>
+        private val trusted = ConcurrentHashMap.newKeySet<String>()
 
         /** The title that was asked in place of what was written, and its work. */
         private var guess: TitleHit? = null
@@ -236,12 +235,24 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             // The list inside the app understands what was meant; the sources only know exact words.
             val found = guarded { titles.search(wanted, languages = codes) }.orEmpty()
             hits = found.associateBy { it.work.mangaDexId }
+            trusted.clear()
             val best = found.maxByOrNull { it.fame }
             val isWritten = best == null || best.work.titles.any { CanonicalResolver.normalize(it).contains(normal) }
             val meant = if (isWritten) wanted else best.work.title
             guess = best.takeIf { !isWritten }
             mutableState.update { it.copy(corrected = guess?.work?.title) }
             val sure = best?.work?.takeIf { best.quality > SURE }
+            val local = sure?.let { work ->
+                withTimeoutOrNull(NAMES_WAIT) { guarded { native().namesIn(work.mangaDexId) } }
+            }.orEmpty()
+            if (sure != null && local.isNotEmpty()) {
+                val known = names
+                val translated = local.flatMap(Editions::foldedNames).toSet()
+                names = TitleIndex.Names(
+                    byName = { name -> known.byName(name) ?: sure.takeIf { name in translated } },
+                    byId = known.byId,
+                )
+            }
 
             val painter = launch {
                 for (change in changes) {
@@ -257,8 +268,9 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                 delay(4_000)
                 countChapters()
             }
-            val places = finder.places(withForeign = true)
-            val queries = finder.queries(meant, sure)
+            val places = finder.places()
+            val queries = (local.take(LOCAL_QUERIES) + finder.queries(meant, sure))
+                .distinctBy(CanonicalResolver::normalize)
             this@SearchModel.asked = queries to sure
             val asked = AtomicInteger()
             val permits = Semaphore(EditionFinder.AT_ONCE)
@@ -321,7 +333,9 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
 
         private fun looksLikeIt(edition: Edition): Boolean {
             val work = workOf(edition)
-            return (work != null && work.mangaDexId in hits) || score(edition.manga) >= TitleMatch.GOOD ||
+            val id = edition.manga.mangaDexId()
+            return (work != null && work.mangaDexId in hits) || (id != null && id in trusted) ||
+                score(edition.manga) >= TitleMatch.GOOD ||
                 work?.titles.orEmpty().any { TitleMatch.score(wanted, it) >= TitleMatch.GOOD }
         }
 
@@ -366,7 +380,6 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                     works = Editions.settle(it.works, shown),
                     byAuthor = others.take(12),
                     others = extra.take(12),
-                    foreign = elsewhere.take(12).map { work -> work.withPortrait(work.known?.let { portraits[it.mangaDexId] }) },
                     alsoIn = alsoIn,
                     corrected = it.corrected.takeIf { !isAsWritten },
                 )
@@ -390,11 +403,9 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         /** False when the catalogue did not answer. */
         private suspend fun askCatalogue(found: List<TitleHit>, meant: String, sure: KnownWork?): Boolean = coroutineScope {
             val native = native()
-            val isEnglishExtra = MangaLanguage.ENGLISH !in languages
-            val inEnglish = listOf(MangaLanguage.ENGLISH.code)
             // Works lose and win chapters: the one that was surely meant is always asked again.
             val (listed, others) = found.map { it.work }
-                .partition { it.isIn(codes) || it === sure || (isEnglishExtra && it.isWhole(inEnglish)) }
+                .partition { it.isIn(codes) || it === sure }
             val byList = async { guarded { native.getByIds(listed.take(MAX_LISTED).map { it.mangaDexId }) } }
             // Without chapters there, their name and cover still serve for what other sources have.
             launch {
@@ -402,9 +413,15 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                 changes.trySend(Unit)
             }
             // What the list does not know: newer or less read works.
-            val byName = async { guarded { fromCatalogue(native, meant, found.isEmpty()) } }
+            val byName = async { guarded { fromCatalogue(native, meant, found.isEmpty()) }?.also { trust(native, it) } }
             val asWritten = async {
-                if (guess == null) null else guarded { native.getSearchManga(1, wanted, native.getFilterList()).mangas.take(MAX_LISTED) }
+                if (guess == null) {
+                    null
+                } else {
+                    guarded { native.getSearchManga(1, wanted, native.getFilterList()).mangas.take(MAX_LISTED) }
+                        // The guess may be another work: MangaDex knows this one by the name that was written.
+                        ?.also { trust(native, it) }
+                }
             }
             val byAuthor = async {
                 if (normal.length < 4 || normal.any(Char::isDigit)) null else guarded { native.getByAuthor(wanted) }
@@ -417,9 +434,8 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
                 add(
                     works.mapIndexedNotNull { index, work ->
                         val id = ids[index]
-                        val isEnglish = isEnglishExtra && names.byId(id)?.isWhole(inEnglish) == true
                         val language = when (reach[id]) {
-                            Reach.NOTHING -> if (isEnglish) Edition.ENGLISH else return@mapIndexedNotNull null
+                            Reach.NOTHING -> return@mapIndexedNotNull null
                             null -> if (names.byId(id)?.isIn(codes) == true) 0 else return@mapIndexedNotNull null
                             else -> 0
                         }
@@ -438,6 +454,21 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             byList.await() != null || byName.await() != null
         }
 
+        /** MangaDex also searches by translated names: what it answers first is meant, even if written another way. */
+        private suspend fun trust(native: MangaDexNative, answers: List<SManga>) = coroutineScope {
+            answers.take(TRUSTED).forEach { work ->
+                launch {
+                    val id = work.url.substringAfterLast('/')
+                    val known = listOf(work.title) + names.byId(id)?.titles.orEmpty()
+                    // The list inside the app seldom has the names in the reader's language.
+                    val isMeant = known.any(::isClose) || guarded { native.namesIn(id) }.orEmpty().any(::isClose)
+                    if (isMeant) trusted += id
+                }
+            }
+        }
+
+        private fun isClose(name: String) = TitleMatch.score(wanted, name) >= CLOSE
+
         /** Only finds what is written as it is, so what was understood is asked instead. */
         private suspend fun fromCatalogue(native: MangaDexNative, meant: String, isUnknown: Boolean): List<SManga> =
             native.getSearchManga(1, meant, native.getFilterList()).mangas.take(MAX_LISTED).ifEmpty {
@@ -450,7 +481,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         /** The first results say how much of the story each edition has, and open the one that has most. */
         private suspend fun countChapters() {
             show()
-            val first = state.value.works.ifEmpty { state.value.foreign }.take(PROBED_WORKS)
+            val first = state.value.works.take(PROBED_WORKS)
             coroutineScope {
                 first.forEach { work ->
                     val own = work.editions.filterNot { it.isForeign }.ifEmpty { work.editions }
@@ -519,6 +550,12 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
         const val PROBED_WORKS = 3
         const val PROBED_EDITIONS = 5
         const val COMPARED = 16
+        const val LOCAL_QUERIES = 2
+        const val NAMES_WAIT = 3_000L
+
+        /** How many answers of MangaDex to a title are believed, and how alike the name has to be. */
+        const val TRUSTED = 3
+        const val CLOSE = .55f
 
         /** With more answers than these, a source is answering with anything. */
         const val FEW = 5
@@ -681,8 +718,6 @@ class SearchScreen(private val initial: String = "") : Screen() {
                         items(state.byAuthor, key = { "a${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
                         if (state.others.isNotEmpty()) heading("others", R.string.moku_other_answers)
                         items(state.others, key = { "o${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
-                        if (state.foreign.isNotEmpty()) heading("foreign", R.string.moku_other_languages)
-                        items(state.foreign, key = { "f${it.key}" }) { work -> FoundRow(work, onMore = { options(work) }) { open(work) } }
                         if (state.instead.isNotEmpty()) heading("instead", R.string.moku_read_instead)
                         items(state.instead, key = { "i${it.id}" }) { ResultRow(it, null, onMore = { options(it) }) { open(it) } }
                         state.progress?.takeIf { state.isSearching && it.asked < it.total }?.let { progress ->

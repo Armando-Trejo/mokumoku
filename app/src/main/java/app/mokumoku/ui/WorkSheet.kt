@@ -61,6 +61,7 @@ import app.mokumoku.data.Traces
 import app.mokumoku.data.WorkRef
 import app.mokumoku.data.chapterLabel
 import app.mokumoku.data.toWorkRef
+import app.mokumoku.source.EditionFinder
 import app.mokumoku.theme.Cover
 import app.mokumoku.theme.MokuDialog
 import app.mokumoku.theme.MokuGutter
@@ -522,7 +523,9 @@ private class WorkSheetActions(
         val wanted = withContext(Dispatchers.IO) {
             // Never opened, its chapters are not known yet.
             if (getChapters.await(manga.id).isEmpty()) updateFromRemote(manga, fetchDetails = false, fetchChapters = true)
+            val readable = Injekt.get<EditionFinder>().readable(manga)
             val missing = getNextChapters.await(manga.id)
+                .filter { readable(it.url, it.scanlator) }
                 .distinctBy { if (it.chapterNumber >= 0) it.chapterNumber else -1.0 - it.id }
                 .filterNot { downloads.isChapterDownloaded(it.name, it.scanlator, it.url, manga.ogTitle, manga.source) }
             when (action) {

@@ -2,7 +2,6 @@ package mihon.domain.source.interactor
 
 import app.mokumoku.core.MangaLanguage
 import app.mokumoku.core.MokuPreferences
-import app.mokumoku.data.MokuStore
 import app.mokumoku.source.ChapterLending
 import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import eu.kanade.domain.manga.model.toSManga
@@ -63,8 +62,6 @@ class UpdateMangaFromRemoteTest {
         every { counted(any()) } returns null
     }
 
-    private val mokuStore = mockk<MokuStore>(relaxed = true)
-
     private val updateMangaFromRemote = UpdateMangaFromRemote(
         sourceManager = mockk(),
         chapterRepository = chapterRepository,
@@ -76,7 +73,6 @@ class UpdateMangaFromRemoteTest {
         mokuPreferences = mockk<MokuPreferences> { every { languages } returns listOf(MangaLanguage.SPANISH_LATAM) },
         historyRepository = historyRepository,
         lending = lending,
-        mokuStore = mokuStore,
     )
 
     @Test
@@ -227,7 +223,7 @@ class UpdateMangaFromRemoteTest {
     }
 
     @Test
-    fun `what is only in english is not listed unless the reader asked for it on that work`() = runBlocking<Unit> {
+    fun `what is only in english is not listed for a reader who did not choose english`() = runBlocking<Unit> {
         val old = Chapter.create().copy(id = 8, url = "/en1", scanlator = "EN · A")
         coEvery { chapterRepository.getChapterByMangaId(any(), any()) } returns listOf(old)
         coEvery { chapterRepository.removeChaptersWithIds(any()) } returns Unit
@@ -243,15 +239,6 @@ class UpdateMangaFromRemoteTest {
 
         coVerify { chapterRepository.removeChaptersWithIds(listOf(8L)) }
         coVerify(exactly = 0) { syncChaptersWithSource.await(any(), any(), any(), any(), any()) }
-        // The manga is a spy: asking it for its id in there would be taken as part of the check.
-        verify { mokuStore.noteEnglish(1L, true) }
-
-        every { mokuStore.isReadInEnglish(any()) } returns true
-        updateMangaFromRemote(source, manga, fetchDetails = false, fetchChapters = true).isSuccess shouldBe true
-
-        coVerify {
-            syncChaptersWithSource.await(match { list -> list.size == 2 }, any(), any(), any(), any())
-        }
     }
 
     private companion object {

@@ -16,6 +16,7 @@ import app.mokumoku.data.NewChapters
 import app.mokumoku.data.Rereads
 import app.mokumoku.data.SocialRepository
 import app.mokumoku.source.Borrowed
+import app.mokumoku.source.EditionFinder
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.model.toDbChapter
 import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
@@ -277,7 +278,7 @@ class ReaderViewModel @JvmOverloads constructor(
     private val chapterList by lazy {
         val manga = manga!!
         // SY -->
-        val (chapters, mangaMap) = runBlocking {
+        val (listed, mangaMap) = runBlocking {
             if (manga.source == MERGED_SOURCE_ID) {
                 getMergedChaptersByMangaId.await(manga.id, applyFilter = true) to
                     state.value.mergedManga
@@ -296,6 +297,12 @@ class ReaderViewModel @JvmOverloads constructor(
             )
         }
         // SY <--
+
+        // MOKU -->
+        // Next and previous never lead to a language that the reader did not choose.
+        val isReadable = Injekt.get<EditionFinder>().readable(manga)
+        val chapters = listed.filter { it.id == chapterId || isReadable(it.url, it.scanlator) }
+        // MOKU <--
 
         val selectedChapter = chapters.find { it.id == chapterId }
             ?: error("Requested chapter of id $chapterId not found in chapter list")
@@ -776,8 +783,9 @@ class ReaderViewModel @JvmOverloads constructor(
         preloadedFrom = current
         val mangas = state.value.mergedManga ?: mapOf(manga.id to manga)
         viewModelScope.launchIO {
+            val isReadable = Injekt.get<EditionFinder>().readable(manga) // MOKU
             val pending = getNextChapters.await(manga.id, current)
-                .filter { it.id != current }
+                .filter { it.id != current && isReadable(it.url, it.scanlator) }
                 .take(amount)
                 .filter { chapter ->
                     val owner = mangas[chapter.mangaId] ?: return@filter false
@@ -862,7 +870,10 @@ class ReaderViewModel @JvmOverloads constructor(
             )
             if (!isNextChapterDownloaded) return@launchIO
 
-            val chaptersToDownload = getNextChapters.await(manga.id, nextChapter.id!!).run {
+            val isReadable = Injekt.get<EditionFinder>().readable(manga) // MOKU
+            val upcoming = getNextChapters.await(manga.id, nextChapter.id!!)
+                .filter { isReadable(it.url, it.scanlator) }
+            val chaptersToDownload = upcoming.run {
                 if (readerPreferences.skipDupe.get()) {
                     removeDuplicates(nextChapter.toDomainChapter()!!)
                 } else {
