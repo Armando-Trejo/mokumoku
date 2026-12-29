@@ -115,7 +115,7 @@ class EditionFinder(
     private val shelves = ConcurrentHashMap<Long, List<SManga>>()
 
     /** Works left for a more complete edition in this session, to say it once: the new id and the source left. */
-    private val arrivals = LruCache<Long, String>(20)
+    private val arrivals = LruCache<Long, Arrival>(20)
     private val awaited = LruCache<Long, Unit>(5)
 
     /** The first chapter of each edition that was counted, to see whether it opens. */
@@ -272,6 +272,13 @@ class EditionFinder(
 
     /** Whether [manga] was opened in a source that has nothing in the languages of the reader. */
     fun isInOtherLanguage(manga: Manga): Boolean = isOtherLanguage(sourceManager.get(manga.source)?.lang)
+
+    /** Until the sources are loaded none is known, and every chapter would pass for readable. */
+    val isLoaded get() = sourceManager.isInitialized
+
+    suspend fun awaitSources() {
+        sourceManager.isInitialized.first { it }
+    }
 
     /** Which chapters of a work may be listed and opened: none in a language that the reader did not choose. */
     fun readable(manga: Manga): (url: String, scanlator: String?) -> Boolean {
@@ -716,7 +723,7 @@ class EditionFinder(
     }
 
     /** Opens [edition] in place of [manga]. What was saved or read goes with it. */
-    suspend fun move(manga: Manga, edition: Edition, keepsProgress: Boolean, isOwnIdea: Boolean = false): Long {
+    suspend fun move(manga: Manga, edition: Edition, keepsProgress: Boolean, isOwnIdea: Boolean = false, forLanguage: Boolean = false): Long {
         val id = MokuMemo.from(manga.memo).canonicalId ?: store.canonical.value["${manga.source}:${manga.url}"]
         val target = save(edition, id)
         preferences.carryTraceless(manga, target)
@@ -727,14 +734,18 @@ class EditionFinder(
         }
         // Only said when nobody asked for it.
         if (isOwnIdea) {
-            arrivals.put(target.id, if (manga.source == MangaDexNative.ID) "MangaDex" else sourceManager.get(manga.source)?.name.orEmpty())
+            val from = if (manga.source == MangaDexNative.ID) "MangaDex" else sourceManager.get(manga.source)?.name.orEmpty()
+            arrivals.put(target.id, Arrival(from, forLanguage))
         }
         preferences.rememberLookedFor(target.id, signature())
         return target.id
     }
 
     /** The source that was left to open this one, said only once. */
-    fun arrival(mangaId: Long): String? = arrivals.remove(mangaId)
+    fun arrival(mangaId: Long): Arrival? = arrivals.remove(mangaId)
+
+    /** Where the reader was taken from, and whether that place had nothing in their language. */
+    data class Arrival(val from: String, val forLanguage: Boolean)
 
     /** The reader already asked to read, and was waiting for this one. */
     fun readOnArrival(mangaId: Long) {

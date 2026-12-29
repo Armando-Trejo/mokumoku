@@ -709,7 +709,8 @@ private fun rememberReadable(given: MangaScreenModel.State.Success): MangaScreen
     val finder = remember { Injekt.get<EditionFinder>() }
     val preferences = remember { Injekt.get<MokuPreferences>() }
     val languages by preferences.languagesFlow.collectAsStateFlow(preferences.languages)
-    return remember(given, languages) {
+    val isLoaded by finder.isLoaded.collectAsState()
+    return remember(given, languages, isLoaded) {
         val isReadable = finder.readable(given.manga)
         val chapters = given.chapters.filter { isReadable(it.chapter.url, it.chapter.scanlator) }
         if (chapters.size == given.chapters.size) given else given.copy(chapters = chapters)
@@ -891,8 +892,9 @@ private fun ChapterRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).alpha(if (page == null) .5f else 1f)) {
+            val listed = if (hasVolumes) chapter.name.replaceFirst(VOLUME, "").removePrefix(" · ") else chapter.name
             Text(
-                (if (hasVolumes) chapter.name.replaceFirst(VOLUME, "").removePrefix(" · ") else chapter.name).ifBlank { stringResource(R.string.moku_chapter_short, chapterLabel(chapter.chapterNumber)) },
+                chapterTitle(listed).ifBlank { stringResource(R.string.moku_chapter_short, chapterLabel(chapter.chapterNumber)) },
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

@@ -738,6 +738,7 @@
     <string name="moku_better_looking">Looking for the whole series…</string>
     <string name="moku_better_choosing">Choosing the most complete edition…</string>
     <string name="moku_better_arrived">We opened this title in %1$s because %2$s has fewer chapters.</string>
+    <string name="moku_better_arrived_language">We opened this title in %1$s because %2$s doesn’t have it in your language.</string>
     <string name="moku_editions_text">The most complete first. Your progress comes along.</string>
     <string name="moku_editions_none">None of your sources has it in your languages.</string>
     <string name="moku_crop_adjust">Adjust the edges or move the frame</string>

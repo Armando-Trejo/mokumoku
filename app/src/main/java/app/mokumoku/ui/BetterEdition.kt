@@ -67,6 +67,7 @@ class BetterEdition {
 
     /** The source that was left to come here. */
     var cameFrom by mutableStateOf<String?>(null)
+    var cameForLanguage by mutableStateOf(false)
     val isBusy get() = progress != null || isMoving
 
     /** The other sources are being asked for the chapters that are missing here. */
@@ -107,7 +108,10 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
     val languages by preferences.languagesFlow.collectAsStateFlow(preferences.languages)
     val better = remember(manga.id, languages) { BetterEdition() }
     LaunchedEffect(manga.id) {
-        finder.arrival(manga.id)?.let { better.cameFrom = it }
+        finder.arrival(manga.id)?.let {
+            better.cameFrom = it.from
+            better.cameForLanguage = it.forLanguage
+        }
         if (finder.wasAwaited(manga.id)) better.willRead = true
     }
     val latest by rememberUpdatedState(state)
@@ -116,6 +120,7 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
     LaunchedEffect(manga.id, languages, state.isRefreshingData, own) {
         // The list of chapters may still be arriving.
         delay(600)
+        finder.awaitSources()
         if (state.isRefreshingData || better.found != null || better.isMoving) return@LaunchedEffect
         if (own == 0 && better.hasRetried) {
             better.hasRetried = false
@@ -170,7 +175,7 @@ fun rememberBetterEdition(state: MangaScreenModel.State.Success, hasStarted: Boo
             } else {
                 better.isMoving = true
                 val id = withContext(Dispatchers.IO) {
-                    finder.move(manga, edition, keepsProgress = isSettled, isOwnIdea = true)
+                    finder.move(manga, edition, keepsProgress = isSettled, isOwnIdea = true, forLanguage = hasNothing)
                 }
                 if (better.willRead) finder.readOnArrival(id)
                 navigator.replace(MangaScreen(id, fromSource = true))
@@ -268,7 +273,7 @@ fun BetterEditionCard(better: BetterEdition, manga: Manga, hasStarted: Boolean, 
             }
             else -> Text(
                 stringResource(
-                    R.string.moku_better_arrived,
+                    if (better.cameForLanguage) R.string.moku_better_arrived_language else R.string.moku_better_arrived,
                     remember(manga.source) { Injekt.get<SourceManager>().getOrStub(manga.source).name },
                     better.cameFrom.orEmpty(),
                 ),

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.mokumoku.theme.MokuSheet
 import app.mokumoku.theme.MokuTheme
+import app.mokumoku.ui.chapterTitle
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.MangaChapterListItem
 import eu.kanade.tachiyomi.R
@@ -98,7 +99,7 @@ fun ChapterListDialog(
                         } else {
                             Modifier
                         },
-                        title = chapterItem.chapter.name,
+                        title = chapterTitle(chapterItem.chapter.name), // MOKU
                         date = chapterItem.chapter.dateUpload
                             .takeIf { it > 0L }
                             ?.let {

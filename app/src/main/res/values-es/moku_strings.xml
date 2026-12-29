@@ -738,6 +738,7 @@
     <string name="moku_better_looking">Buscando la serie completa…</string>
     <string name="moku_better_choosing">Eligiendo la edición más completa…</string>
     <string name="moku_better_arrived">Abrimos este título en %1$s porque en %2$s hay menos capítulos.</string>
+    <string name="moku_better_arrived_language">Abrimos este título en %1$s porque %2$s no lo tiene en tu idioma.</string>
     <string name="moku_editions_text">La más completa va primero. Tu avance se conserva.</string>
     <string name="moku_editions_none">Ninguna de tus fuentes tiene el título en tus idiomas.</string>
     <string name="moku_crop_adjust">Ajusta los bordes o mueve el recuadro</string>

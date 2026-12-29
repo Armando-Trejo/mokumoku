@@ -70,6 +70,7 @@ import app.mokumoku.reader.capture
 import app.mokumoku.source.EditionFinder
 import app.mokumoku.source.SourceSwitcher
 import app.mokumoku.theme.hasRoomForTwoPages
+import app.mokumoku.ui.chapterTitle
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.hippo.unifile.UniFile
@@ -333,7 +334,9 @@ class ReaderActivity : BaseActivity() {
     private suspend fun isReadable(mangaId: Long, chapterId: Long): Boolean {
         val work = Injekt.get<GetManga>().await(mangaId) ?: return true
         val chapter = Injekt.get<GetChapter>().await(chapterId) ?: return true
-        return Injekt.get<EditionFinder>().readable(work)(chapter.url, chapter.scanlator)
+        val finder = Injekt.get<EditionFinder>()
+        finder.awaitSources()
+        return finder.readable(work)(chapter.url, chapter.scanlator)
     }
 
     private fun openPageOf(mangaId: Long) {
@@ -747,7 +750,7 @@ class ReaderActivity : BaseActivity() {
             isVisible = state.menuVisible,
             place = ReaderPlace(
                 work = manga.title,
-                chapter = state.currentChapter?.chapter?.name.orEmpty(),
+                chapter = chapterTitle(state.currentChapter?.chapter?.name.orEmpty()),
                 page = state.currentPage,
                 pageText = state.currentPageText.ifEmpty { state.currentPage.toString() },
                 pages = state.totalPages,

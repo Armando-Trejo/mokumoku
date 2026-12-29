@@ -233,7 +233,7 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             mutableState.update { it.copy(mine = mine.take(5)) }
 
             // The list inside the app understands what was meant; the sources only know exact words.
-            val found = guarded { titles.search(wanted, languages = codes) }.orEmpty()
+            val found = lookUp()
             hits = found.associateBy { it.work.mangaDexId }
             trusted.clear()
             val best = found.maxByOrNull { it.fame }
@@ -452,6 +452,25 @@ class SearchModel(initial: String) : StateScreenModel<SearchModel.State>(State(i
             }
             listOf(byList, byName, asWritten, byAuthor).map { answer -> launch { bring(answer.await()) } }.joinAll()
             byList.await() != null || byName.await() != null
+        }
+
+        /** What the list inside the app knows of [wanted], also when it is a translated name that only MangaDex has. */
+        private suspend fun lookUp(): List<TitleHit> {
+            val found = guarded { titles.search(wanted, languages = codes) }.orEmpty()
+            if (found.any { it.quality > SURE }) return found
+            val original = guarded { withTimeoutOrNull(NAMES_WAIT) { originalName() } } ?: return found
+            return guarded { titles.search(original, languages = codes) }.orEmpty().ifEmpty { found }
+        }
+
+        /** The name by which the list inside the app knows the work that [wanted] translates. */
+        private suspend fun originalName(): String? {
+            val native = native()
+            // The catalogue search leaves out what it has not in the reader's language; this one does not.
+            return native.findByTitle(wanted).take(TRUSTED).firstNotNullOfOrNull { (work, _) ->
+                val id = work.url.substringAfterLast('/')
+                val listed = names.byId(id) ?: return@firstNotNullOfOrNull null
+                listed.title.takeIf { native.namesIn(id).any(::isClose) }
+            }
         }
 
         /** MangaDex also searches by translated names: what it answers first is meant, even if written another way. */

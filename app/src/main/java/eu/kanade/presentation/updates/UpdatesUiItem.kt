@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mokumoku.ui.chapterTitle
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadIndicator
 import eu.kanade.presentation.manga.components.DotSeparatorText
@@ -398,7 +399,7 @@ private fun UpdatesUiItem(
                         Spacer(modifier = Modifier.width(2.dp))
                     }
                     Text(
-                        text = update.chapterName,
+                        text = chapterTitle(update.chapterName), // MOKU
                         maxLines = 1,
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalContentColor.current.copy(alpha = textAlpha),

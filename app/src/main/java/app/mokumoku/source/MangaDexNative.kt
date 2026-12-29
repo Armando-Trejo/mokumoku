@@ -358,6 +358,7 @@ class MangaDexNative : HttpSource() {
     suspend fun findByTitle(title: String): List<Pair<SManga, List<String>>> {
         val url = apiUrl("manga") {
             addQueryParameter("title", title)
+            addQueryParameter("order[relevance]", "desc")
             addQueryParameter("limit", "10")
             addIncludes()
             ALL_RATINGS.forEach { addQueryParameter("contentRating[]", it) }
